@@ -8,6 +8,7 @@ import { authHeaders, registerUser, type TestUser } from "./helpers/auth.js";
 import { createGroup } from "./helpers/groups.js";
 import { FakePushProvider } from "../src/infrastructure/push/fake-push-provider.js";
 import { fakeExpoToken } from "./helpers/push.js";
+import { createJourney, expireJourney } from "./helpers/journeys.js";
 
 /**
  * Redaction (Phase 9): o logger real é ligado e a saída capturada em memória.
@@ -160,5 +161,35 @@ describe("Redaction de logs", () => {
     expect(completed?.statusCode).toBe(200);
     expect(completed?.userId).toBe(user.userId);
     expect(JSON.stringify(completed)).not.toContain(user.accessToken);
+  });
+
+  it("journey_marked_overdue é logado em info com IDs, sem destino, nome ou e-mail", async () => {
+    const owner = await registerUser(app, { name: "Nome Muito Pessoal" });
+    const groupId = await createGroup(app, owner);
+    const journey = await createJourney(app, owner, groupId, {
+      destinationLabel: "Rua Secreta 123",
+    });
+    await expireJourney(cleaner.sql, journey.id);
+    captured = [];
+
+    expect(await app.journeyScheduler.runOnce()).toBe(1);
+
+    const entry = captured
+      .map((line) => {
+        try {
+          return JSON.parse(line) as Record<string, unknown>;
+        } catch {
+          return null;
+        }
+      })
+      .find((item) => item?.event === "journey_marked_overdue");
+    expect(entry).toBeTruthy();
+    expect(entry?.level).toBe(30); // info: visível em produção
+    expect(entry?.journeyId).toBe(journey.id);
+    expect(entry?.groupId).toBe(groupId);
+    const text = loggedText();
+    for (const forbidden of ["Rua Secreta", "Nome Muito Pessoal", owner.email]) {
+      expect(text).not.toContain(forbidden);
+    }
   });
 });

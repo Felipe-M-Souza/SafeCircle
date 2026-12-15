@@ -111,6 +111,21 @@ describe("E2E trajeto", () => {
       token: bruno.accessToken,
     });
     expect(overdue.json.status).toBe("OVERDUE");
+
+    // Regressão RC (JOURNEY-OVERDUE-ANDROID-01): a Home da dona usa
+    // GET /journeys?status=ACTIVE|OVERDUE — o trajeto sai de "em andamento" e
+    // NÃO vira ARRIVED sozinho.
+    const ownerActive = await api.call<unknown[]>("GET", "/journeys?status=ACTIVE", {
+      token: ana.accessToken,
+    });
+    const ownerOverdue = await api.call<Array<{ id: string; arrivedAt: string | null }>>(
+      "GET",
+      "/journeys?status=OVERDUE",
+      { token: ana.accessToken },
+    );
+    expect(ownerActive.json).toEqual([]);
+    expect(ownerOverdue.json.map((j) => j.id)).toEqual([journeyId]);
+    expect(ownerOverdue.json[0]?.arrivedAt).toBeNull();
     await waitUntil(async () => {
       const [row] = await sql<{ status: string }[]>`
         SELECT status FROM outbox_events
@@ -123,10 +138,29 @@ describe("E2E trajeto", () => {
     const alerts = await api.call<unknown[]>("GET", "/alerts", { token: bruno.accessToken });
     expect(alerts.json).toEqual([]);
 
+    // Efeitos únicos: o scheduler real rodou vários ciclos desde o vencimento.
+    const effects = await sql<{ event_type: string; count: number }[]>`
+      SELECT event_type, count(*)::int AS count FROM outbox_events
+       WHERE aggregate_id = ${journeyId} AND event_type LIKE '%JOURNEY_OVERDUE'
+       GROUP BY event_type ORDER BY event_type
+    `;
+    expect(effects).toEqual([
+      { event_type: "AUDIT_JOURNEY_OVERDUE", count: 1 },
+      { event_type: "PUSH_JOURNEY_OVERDUE", count: 1 },
+      { event_type: "REALTIME_JOURNEY_OVERDUE", count: 1 },
+    ]);
+    expect(socketBruno.events.filter((e) => e.type === "JOURNEY_OVERDUE")).toHaveLength(1);
+
+    // OVERDUE -> ARRIVED quando a dona confirma que está em segurança.
     const arrived = await api.call<{ status: string }>("POST", `/journeys/${journeyId}/arrive`, {
       token: ana.accessToken,
     });
     expect(arrived.json.status).toBe("ARRIVED");
+    await socketBruno.waitFor((e) => e.type === "JOURNEY_ARRIVED");
+    const final = await api.call<{ status: string }>("GET", `/journeys/${journeyId}`, {
+      token: ana.accessToken,
+    });
+    expect(final.json.status).toBe("ARRIVED");
     await socketBruno.close();
   });
 });
