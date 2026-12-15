@@ -9,17 +9,44 @@ gerar um APK Android de preview instalável. Sem publicação em loja, sem
 
 | Item          | Valor                                                                   |
 | ------------- | ----------------------------------------------------------------------- |
-| Conta Expo    | `felipe_melo_souza` (confirmada por `eas whoami`)                       |
-| Projeto EAS   | `@felipe_melo_souza/safecircle` — criado em 2026-09-16, não existia     |
+| Conta Expo    | `felipemsouza` (desde 2026-12-15; ver "Migração de conta EAS")          |
+| Projeto EAS   | `@felipemsouza/safecircle` — criado em 2026-12-15, não existia          |
 | Slug          | `safecircle`                                                            |
-| `projectId`   | `d61985af-730f-4bb3-91ba-92c22abd57e4`                                  |
-| Dashboard     | https://expo.dev/accounts/felipe_melo_souza/projects/safecircle         |
+| `projectId`   | `4e5dd797-7485-46fc-b1a1-dfdeabec6803`                                  |
+| Dashboard     | https://expo.dev/accounts/felipemsouza/projects/safecircle              |
 | Identidade    | `com.safecircle.app` (Android e iOS), scheme `safecircle`               |
 | Expo SDK      | 57 (`expo ~57.0.23`, React Native 0.86)                                 |
 | EAS CLI usado | `eas-cli/24.6.0`, via `pnpm dlx eas-cli@latest` (sem instalação global) |
 
 O app Expo vive em `apps/mobile/`; todos os comandos EAS rodam a partir dele.
 Os arquivos `app.json` e `eas.json` ficam nesse diretório.
+
+## Migração de conta EAS (2026-12-15)
+
+O projeto original, `@felipe_melo_souza/safecircle` (`projectId`
+`d61985af-730f-4bb3-91ba-92c22abd57e4`), ficou inacessível: não há mais acesso
+à conta `felipe_melo_souza`. Ele fica só como referência histórica. Nada foi
+transferido, apagado ou alterado nele.
+
+- Novo vínculo: `@felipemsouza/safecircle`, `projectId`
+  `4e5dd797-7485-46fc-b1a1-dfdeabec6803`. Só `owner` e `extra.eas.projectId`
+  mudaram no `app.json`.
+- `android.package` (`com.safecircle.app`), nome, ícone, splash, versão e
+  profiles do `eas.json` **não mudaram**.
+- **Assinatura nova.** A keystore Android do projeto antigo é inacessível. O
+  novo projeto tem uma keystore nova, gerada e guardada pelo EAS na primeira
+  build. Ela passa a ser a credencial oficial das builds Android.
+- **Builds antigas não atualizam para as novas.** Um APK assinado pela chave
+  antiga precisa ser desinstalado uma vez antes de instalar o primeiro APK do
+  projeto novo. Isso apaga os dados locais do app; é preciso entrar de novo.
+  Daí em diante, builds com a chave nova atualizam normalmente.
+- Variáveis do ambiente `preview` não foram herdadas e foram recriadas no
+  projeto novo: só `EXPO_PUBLIC_API_URL` (ver abaixo).
+- **Push no Android:** a entrega pela Expo usa a chave FCM V1 (conta de
+  serviço do Firebase `safecircle-9dedd`, o mesmo de `google-services.json`)
+  cadastrada nas credenciais do projeto EAS. O projeto novo não herda essa
+  chave. Enquanto ela não for enviada em expo.dev → projeto → Credentials →
+  Android → FCM V1, push para aparelhos Android não é entregue.
 
 ## Autenticação
 
@@ -99,10 +126,28 @@ Correções feitas pelo Expo Doctor:
 
 ## Credenciais Android
 
-Primeira build Android do projeto: o EAS gera e guarda a keystore na conta
-Expo. Ela não é exportada, não é versionada e nenhuma senha é registrada aqui.
-`eas credentials` mostra o que existe; não use `--clear-credentials` sem
-decisão explícita.
+A keystore Android do projeto `@felipemsouza/safecircle` foi gerada pelo EAS
+(EAS-managed) na primeira build, em 2026-12-15, e é a credencial oficial das
+builds Android daqui em diante:
+
+- nunca regenerar, substituir ou apagar no EAS; não usar
+  `--clear-credentials`;
+- nunca versionar `credentials.json` nem `*.jks` (o `.gitignore` não é motivo
+  para relaxar: confira `git status` antes de qualquer commit);
+- nenhuma senha é registrada aqui.
+
+**Backup local obrigatório**, feito na máquina do responsável (nunca no
+repositório, em chat ou em nuvem sem decisão explícita):
+
+```bash
+cd apps/mobile
+pnpm dlx eas-cli@latest credentials --platform android
+# escolher o profile preview-apk → Keystore → Download credentials
+```
+
+Mover o `credentials.json` e o `.jks` baixados para fora do repositório,
+por exemplo `Documents\SafeCircle-Credentials\android\`, e manter uma
+segunda cópia criptografada e offline.
 
 ## Gerar o APK
 
@@ -113,9 +158,9 @@ pnpm dlx eas-cli@latest build --platform android --profile preview-apk
 
 Acompanhe até o status final (`FINISHED`, `FAILED` ou `CANCELED`); entrar na
 fila (`QUEUED`) não é sucesso. As builds ficam em
-https://expo.dev/accounts/felipe_melo_souza/projects/safecircle/builds.
+https://expo.dev/accounts/felipemsouza/projects/safecircle/builds.
 
-## Build desta entrega
+## Builds históricas (projeto antigo `@felipe_melo_souza`, assinatura antiga)
 
 Status: **APK BUILT — DEVICE INSTALLATION PENDING**.
 

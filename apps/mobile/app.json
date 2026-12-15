@@ -88,10 +88,10 @@
     ],
     "extra": {
       "eas": {
-        "projectId": "d61985af-730f-4bb3-91ba-92c22abd57e4"
+        "projectId": "4e5dd797-7485-46fc-b1a1-dfdeabec6803"
       },
       "googleMapsApiKeyConfigured": true
     },
-    "owner": "felipe_melo_souza"
+    "owner": "felipemsouza"
   }
 }
