@@ -2,7 +2,8 @@ import * as Location from "expo-location";
 import * as TaskManager from "expo-task-manager";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { AuthContext } from "../../auth/AuthContext";
-import type { LiveLocationPoint, LiveLocationState } from "../../lib/api";
+import * as Maps from "react-native-maps";
+import { ApiError, type LiveLocationPoint, type LiveLocationState } from "../../lib/api";
 import { LIVE_LOCATION_TASK } from "../../live-location/background-location";
 import {
   resetLiveLocationRegistry,
@@ -412,6 +413,70 @@ describe("LiveLocationSection — primeira posição na mesma tela", () => {
     );
     // Nunca exibe coordenadas cruas.
     expect(screen.queryByText(/-23|-46/)).not.toBeOnTheScreen();
+  });
+
+  it("modo avião → reconexão: não finge envio; ao voltar envia SÓ o ponto mais recente", async () => {
+    const { api, stored } = serverApi();
+    const maps = (Maps as unknown as { __maps: { camera: unknown }[] }).__maps;
+    maps.length = 0;
+    const online = jest.mocked(api.sendLiveLocation).getMockImplementation()!;
+    await renderWithAuth(<LiveLocationSection alert={creatorAlert()} isCreator />, { api });
+    await activate();
+
+    // Online: 1º ponto confirmado.
+    await act(async () => deliverGps(-23.55, -46.63));
+    await waitFor(() => expect(screen.getByTestId("live-location-marker")).toBeOnTheScreen());
+    await waitFor(() => expect(maps.at(-1)?.camera).toMatchObject({ latitude: -23.55 }));
+    expect(stored).toHaveLength(1);
+
+    // Modo avião: todo envio falha por rede.
+    jest
+      .mocked(api.sendLiveLocation)
+      .mockRejectedValue(new ApiError("NETWORK", "Não foi possível conectar ao servidor.", 0));
+    await act(async () => jest.advanceTimersByTime(5_000));
+    await act(async () => deliverGps(-23.56, -46.64));
+    expect(
+      await screen.findByText("Sem conexão. A última posição será enviada quando a rede voltar."),
+    ).toBeOnTheScreen();
+
+    // O GPS continua produzindo; só o mais recente fica pendente.
+    await act(async () => jest.advanceTimersByTime(5_000));
+    await act(async () => deliverGps(-23.57, -46.65));
+    await act(async () => jest.advanceTimersByTime(10_000));
+
+    // Honesto: nada novo foi aceito; o mapa continua no último ponto CONFIRMADO.
+    expect(stored).toHaveLength(1);
+    expect(maps.at(-1)?.camera).toMatchObject({ latitude: -23.55, longitude: -46.63 });
+    expect(screen.getByTestId("live-location-marker")).toBeOnTheScreen();
+    const failedCalls = jest.mocked(api.sendLiveLocation).mock.calls.slice(1);
+    expect(failedCalls.length).toBeGreaterThanOrEqual(2);
+    const pendingId = failedCalls.at(-1)![1].clientUpdateId;
+    expect(failedCalls.at(-1)![1].latitude).toBe(-23.57);
+    const readsBeforeReconnect = jest.mocked(api.getLiveLocation).mock.calls.length;
+
+    // Rede volta: o retry usa o MESMO clientUpdateId do ponto pendente.
+    jest.mocked(api.sendLiveLocation).mockImplementation(online);
+    await act(async () => jest.advanceTimersByTime(5_000));
+
+    await waitFor(() => expect(stored).toHaveLength(2));
+    const lastCall = jest.mocked(api.sendLiveLocation).mock.calls.at(-1)!;
+    expect(lastCall[1].clientUpdateId).toBe(pendingId);
+    // Só o ponto mais recente foi entregue; o intermediário nunca chega.
+    expect(stored.map((p) => p.latitude)).toEqual([-23.55, -23.57]);
+    expect(
+      screen.queryByText("Sem conexão. A última posição será enviada quando a rede voltar."),
+    ).not.toBeOnTheScreen();
+    expect(screen.getByText("Ativa")).toBeOnTheScreen();
+    await waitFor(() =>
+      expect(maps.at(-1)?.camera).toMatchObject({ latitude: -23.57, longitude: -46.65 }),
+    );
+    // Reconciliação REST após o envio aceito.
+    await waitFor(() =>
+      expect(jest.mocked(api.getLiveLocation).mock.calls.length).toBeGreaterThan(
+        readsBeforeReconnect,
+      ),
+    );
+    expect(maps).toHaveLength(1);
   });
 
   it("a leitura REST falha: a posição já gravada continua visível (estado local válido)", async () => {

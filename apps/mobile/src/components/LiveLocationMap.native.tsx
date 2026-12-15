@@ -23,6 +23,9 @@ function regionFor(point: LiveLocationPoint): Region {
   };
 }
 
+/** Duração da animação de câmera quando a pessoa está "seguindo" a posição. */
+const FOLLOW_ANIMATION_MS = 300;
+
 /**
  * Mapa (react-native-maps) com a posição mais recente, círculo de precisão e
  * trilha recente limitada. Centraliza no primeiro ponto; depois só recentra
@@ -34,18 +37,6 @@ function regionFor(point: LiveLocationPoint): Region {
  * posição no app de mapas do sistema, sem montar o MapView.
  */
 export function LiveLocationMap({ latest, trail, stale }: LiveLocationMapProps): React.JSX.Element {
-  const mapRef = useRef<MapView | null>(null);
-  const [following, setFollowing] = useState(true);
-  const centeredOnceRef = useRef(false);
-
-  useEffect(() => {
-    if (!latest) return;
-    if (!centeredOnceRef.current || following) {
-      centeredOnceRef.current = true;
-      mapRef.current?.animateToRegion(regionFor(latest), 300);
-    }
-  }, [latest, following]);
-
   if (!latest) {
     return (
       <View style={styles.placeholder} testID="live-location-map-empty">
@@ -71,6 +62,50 @@ export function LiveLocationMap({ latest, trail, stale }: LiveLocationMapProps):
     );
   }
 
+  return <NativeMap latest={latest} trail={trail} stale={stale} />;
+}
+
+/**
+ * O MapView em si. Fica num componente próprio para que cada montagem (1º ponto
+ * de uma sessão) comece com o estado de prontidão zerado, sem remontar a cada
+ * ponto novo.
+ *
+ * Bugfix RC (aparelho, 2026-12-15): na transição "sem ponto" → 1º ponto, o
+ * MapView nativo é criado já com a posição na tela, mas o mapa do Google ainda
+ * não existe. No Android, `animateToRegion` antes disso é descartado em
+ * silêncio (`MapView.java`: `if (map == null) return;`), e o código antigo
+ * marcava "já centralizou" mesmo assim, sem tentar de novo. Agora a câmera só é
+ * aplicada depois de `onMapReady`; até lá, a região desejada fica pendente (o
+ * `latest` mais recente) e é aplicada de uma vez quando o mapa fica pronto.
+ */
+function NativeMap({
+  latest,
+  trail,
+  stale,
+}: {
+  latest: LiveLocationPoint;
+  trail: LiveLocationPoint[];
+  stale: boolean;
+}): React.JSX.Element {
+  const mapRef = useRef<MapView | null>(null);
+  const [mapReady, setMapReady] = useState(false);
+  const [following, setFollowing] = useState(true);
+  const centeredOnceRef = useRef(false);
+
+  useEffect(() => {
+    // Antes do onMapReady qualquer comando de câmera seria perdido no Android.
+    if (!mapReady) return;
+    if (!centeredOnceRef.current) {
+      // 1ª centralização: imediata, sem animação.
+      centeredOnceRef.current = true;
+      mapRef.current?.animateToRegion(regionFor(latest), 0);
+      return;
+    }
+    if (following) {
+      mapRef.current?.animateToRegion(regionFor(latest), FOLLOW_ANIMATION_MS);
+    }
+  }, [latest, following, mapReady]);
+
   return (
     <View style={styles.container}>
       <MapView
@@ -78,6 +113,7 @@ export function LiveLocationMap({ latest, trail, stale }: LiveLocationMapProps):
         style={styles.map}
         testID="live-location-map"
         initialRegion={regionFor(latest)}
+        onMapReady={() => setMapReady(true)}
         onPanDrag={() => setFollowing(false)}
         showsPointsOfInterests={false}
         showsBuildings={false}
@@ -113,6 +149,7 @@ export function LiveLocationMap({ latest, trail, stale }: LiveLocationMapProps):
           style={styles.centerButton}
           onPress={() => setFollowing(true)}
           accessibilityRole="button"
+          testID="live-location-center"
         >
           <Text style={styles.centerText}>{strings.liveLocation.center}</Text>
         </Pressable>

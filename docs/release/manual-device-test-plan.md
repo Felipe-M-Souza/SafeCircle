@@ -255,6 +255,57 @@ plano, com notificação fixa; fechar o app encerra.
 Automação: `LiveLocationSection.test.tsx` ("primeira posição na mesma tela") e
 `JourneyLiveLocationSection.test.tsx` (regressão RC).
 
+## 17. Bugfix RC 2 — mapa nativo no 1º ponto, prazo de 10 min, modo avião
+
+Pré-requisito: APK gerado a partir do commit desta correção (versionCode ≥ 3),
+instalado como atualização sobre o versionCode 2.
+
+### LIVE-LOCATION-FIRST-NATIVE-MAP-ANDROID-02 — Google Map aparece na mesma tela
+
+| Passo | Ação                                               | Esperado                                                                | AF           |
+| ----- | -------------------------------------------------- | ----------------------------------------------------------------------- | ------------ |
+| 1     | Abrir um trajeto ativo (com localização permitida) | Seção "Localização" com CTA de ativar                                   | NOT EXECUTED |
+| 2     | Ativar a localização ao vivo                       | "Ativa", "Obtendo localização…"                                         | NOT EXECUTED |
+| 3     | **Não sair da tela**                               | —                                                                       | NOT EXECUTED |
+| 4     | Aguardar a primeira posição                        | Some "Obtendo localização…"                                             | NOT EXECUTED |
+| 5     | Conferir "Última atualização"                      | "agora" / poucos segundos                                               | NOT EXECUTED |
+| 6     | Conferir "Precisão aproximada"                     | Valor em metros                                                         | NOT EXECUTED |
+| 7     | Conferir o mapa                                    | Google Map desenhado (ruas/tiles) **na mesma tela**, nada de área vazia | NOT EXECUTED |
+| 8     | Conferir o marcador                                | Marcador vermelho no ponto atual                                        | NOT EXECUTED |
+| 9     | Conferir a centralização                           | Mapa centralizado no marcador, zoom de rua                              | NOT EXECUTED |
+| 10    | Andar alguns metros e esperar novo ponto           | —                                                                       | NOT EXECUTED |
+| 11    | Conferir a atualização                             | Marcador e câmera se movem, sem piscar/recriar o mapa                   | NOT EXECUTED |
+| 12    | Parar ("PARAR" → "Sim, parar")                     | CTA volta                                                               | NOT EXECUTED |
+| 13    | Ativar novamente                                   | "Obtendo localização…" de novo                                          | NOT EXECUTED |
+| 14    | Aguardar o 1º ponto, sem navegar                   | Mapa, marcador e centralização aparecem na mesma tela                   | NOT EXECUTED |
+
+### JOURNEY-CUSTOM-DURATION-ANDROID-01 — prazo personalizado
+
+| Passo | Ação                                                   | Esperado                                                                  | AF           |
+| ----- | ------------------------------------------------------ | ------------------------------------------------------------------------- | ------------ |
+| 1     | Novo trajeto → "Personalizado" → `9`                   | "Informe um prazo entre 10 minutos e 24 horas."; botão desabilitado       | NOT EXECUTED |
+| 2     | `10` → INICIAR → ler a confirmação por ~30 s → Iniciar | Trajeto criado (sem "Horário de chegada inválido")                        | NOT EXECUTED |
+| 3     | Conferir o prazo do trajeto criado                     | ~10 **minutos** à frente (hora mostrada na confirmação = hora do trajeto) | NOT EXECUTED |
+| 4     | Encerrar e criar com `11`                              | Aceito                                                                    | NOT EXECUTED |
+| 5     | Encerrar e criar com `1440`                            | Aceito; prazo ~24 h à frente                                              | NOT EXECUTED |
+| 6     | Novo trajeto com `1441`                                | Mensagem de prazo inválido; botão desabilitado                            | NOT EXECUTED |
+
+### LIVE-LOCATION-OFFLINE-RECONNECT-ANDROID-01 — modo avião e reconexão
+
+| Passo | Ação                                                        | Esperado                                                                                   | AF           |
+| ----- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ------------ |
+| 1     | Com compartilhamento ativo e online, ver o 1º ponto no mapa | Mapa + "Última atualização" recentes                                                       | NOT EXECUTED |
+| 2     | Ligar o modo avião                                          | —                                                                                          | NOT EXECUTED |
+| 3     | Aguardar ~10 s                                              | "Sem conexão. A última posição será enviada quando a rede voltar."                         | NOT EXECUTED |
+| 4     | Andar / aguardar novas posições                             | Mapa fica no último ponto **confirmado**; "Última atualização" envelhece (não finge envio) | NOT EXECUTED |
+| 5     | Desligar o modo avião                                       | Em poucos segundos o aviso some; volta "Ativa"                                             | NOT EXECUTED |
+| 6     | Conferir a tela                                             | Marcador/câmera vão para a posição mais recente; "Última atualização" volta a "agora"      | NOT EXECUTED |
+| 7     | Conferir no outro aparelho do grupo                         | Aparece só a posição atual, sem rajada de pontos antigos                                   | NOT EXECUTED |
+
+Automação: `LiveLocationMap.native.test.tsx` (ciclo de vida do MapView),
+`NewJourneyScreen.test.tsx` (prazo personalizado), `LiveLocationSection.test.tsx`
+("modo avião → reconexão") e `LiveLocationUploader.test.ts`.
+
 ## Registro de execução
 
 | Data | Aparelho / SO | Build (profile, versionCode) | Executor | Itens PASS | Itens FAIL | Observações |

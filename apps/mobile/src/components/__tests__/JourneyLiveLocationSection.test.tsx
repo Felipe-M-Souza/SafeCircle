@@ -1,6 +1,7 @@
 import * as Location from "expo-location";
 import * as TaskManager from "expo-task-manager";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
+import * as Maps from "react-native-maps";
 import type { LiveLocationPoint, LiveLocationState, SafeJourney } from "../../lib/api";
 import { LIVE_LOCATION_TASK } from "../../live-location/background-location";
 import {
@@ -200,6 +201,21 @@ describe("JourneyLiveLocationSection", () => {
 
     await waitFor(() => expect(screen.getByTestId("live-location-marker")).toBeOnTheScreen());
     expect(screen.queryByText("Obtendo localização…")).not.toBeOnTheScreen();
+    // Não basta o Marker na árvore: o mapa nativo ficou pronto e a câmera foi
+    // aplicada DEPOIS do onMapReady, no ponto real (bugfix RC 2026-12-15).
+    const map = (
+      Maps as unknown as {
+        __maps: {
+          ready: boolean;
+          camera: unknown;
+          cameraCalls: { applied: boolean }[];
+        }[];
+      }
+    ).__maps.at(-1)!;
+    expect(map.ready).toBe(true);
+    expect(map.cameraCalls.length).toBeGreaterThan(0);
+    expect(map.cameraCalls.every((call) => call.applied)).toBe(true);
+    expect(map.camera).toMatchObject({ latitude: -23.55, longitude: -46.63 });
     await act(async () => stopAllLiveLocation({ notifyBackend: false }));
   });
 });

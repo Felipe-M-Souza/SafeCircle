@@ -41,19 +41,84 @@ jest.mock("expo-task-manager", () => {
 });
 
 // Phase 6 — mapa: componente nativo substituído por Views simples.
+// Bugfix RC (2026-12-15): o mock imita o ciclo de vida real do react-native-maps:
+// - `onMapReady` chega de forma assíncrona depois da montagem (getMapAsync);
+// - os filhos (Marker, Circle, Polyline) só são renderizados depois de pronto,
+//   como em `MapView.tsx` (`childrenNodes = isReady ? children : null`);
+// - comando de câmera antes de pronto é DESCARTADO, como no Android
+//   (`MapView.java`: `if (map == null) return;`).
+// Os testes inspecionam `__maps` (instâncias montadas) e podem desligar a
+// prontidão automática com `__setAutoReady(false)` para controlar o momento.
 jest.mock("react-native-maps", () => {
   const React = jest.requireActual<typeof import("react")>("react");
   const { View } = jest.requireActual<typeof import("react-native")>("react-native");
   interface MockProps {
     children?: React.ReactNode;
     testID?: string;
+    onMapReady?: () => void;
+    onPanDrag?: () => void;
+    initialRegion?: unknown;
   }
-  interface MockMapHandle {
-    animateToRegion: () => void;
+  interface MockCameraCall {
+    region: unknown;
+    duration: number | undefined;
+    applied: boolean;
   }
-  const MapView = React.forwardRef<MockMapHandle, MockProps>(function MockMapView(props, ref) {
-    React.useImperativeHandle(ref, () => ({ animateToRegion: jest.fn() }));
-    return React.createElement(View, { testID: props.testID ?? "map-view" }, props.children);
+  interface MockMapInstance {
+    ready: boolean;
+    mounted: boolean;
+    initialRegion: unknown;
+    cameraCalls: MockCameraCall[];
+    /** Câmera efetivamente aplicada (última chamada feita com o mapa pronto). */
+    camera: unknown;
+    fireMapReady: () => void;
+  }
+  const maps: MockMapInstance[] = [];
+  let autoReady = true;
+
+  const MapView = React.forwardRef<unknown, MockProps>(function MockMapView(props, ref) {
+    const [ready, setReady] = React.useState(false);
+    const onMapReadyRef = React.useRef(props.onMapReady);
+    onMapReadyRef.current = props.onMapReady;
+    const instanceRef = React.useRef<MockMapInstance | null>(null);
+    if (!instanceRef.current) {
+      const instance: MockMapInstance = {
+        ready: false,
+        mounted: true,
+        initialRegion: props.initialRegion,
+        cameraCalls: [],
+        camera: props.initialRegion,
+        fireMapReady: () => {
+          if (instance.ready || !instance.mounted) return;
+          instance.ready = true;
+          setReady(true);
+          onMapReadyRef.current?.();
+        },
+      };
+      instanceRef.current = instance;
+      maps.push(instance);
+    }
+    const instance = instanceRef.current;
+    React.useImperativeHandle(ref, () => ({
+      animateToRegion: (region: unknown, duration?: number) => {
+        const applied = instance.ready;
+        instance.cameraCalls.push({ region, duration, applied });
+        if (applied) instance.camera = region;
+      },
+    }));
+    React.useEffect(() => {
+      if (autoReady) {
+        void Promise.resolve().then(() => instance.fireMapReady());
+      }
+      return () => {
+        instance.mounted = false;
+      };
+    }, [instance]);
+    return React.createElement(
+      View,
+      { testID: props.testID ?? "map-view", onPanDrag: props.onPanDrag } as object,
+      ready ? props.children : null,
+    );
   });
   const stub = (name: string) => {
     const Component = (props: MockProps) =>
@@ -67,6 +132,10 @@ jest.mock("react-native-maps", () => {
     Marker: stub("map-marker"),
     Circle: stub("map-circle"),
     Polyline: stub("map-polyline"),
+    __maps: maps,
+    __setAutoReady: (value: boolean) => {
+      autoReady = value;
+    },
   };
 });
 
