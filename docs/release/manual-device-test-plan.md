@@ -196,6 +196,37 @@ Automação: `apps/mobile/src/screens/__tests__/AuthenticatedApp.androidBack.tes
 (listener `hardwareBackPress`, sem aparelho) e o flow Maestro
 `apps/mobile/e2e/android-back.yaml` (botão físico via `back`, exige build nativa).
 
+## 15. Bugfix RC — check-in vencido
+
+Mesmo padrão do §14: ao zerar, o app mostra o estado intermediário e consulta o
+backend com backoff curto e limitado até o servidor confirmar OVERDUE. O
+check-in **nunca** vira "seguro" sem o toque do dono.
+
+### CHECKIN-OVERDUE-ANDROID-01 — check-in vence e fica "não confirmado", nunca "seguro"
+
+Pré-requisito: APK gerado a partir do commit da correção; API com o scheduler
+ativo (produção/preview); um segundo aparelho com outro membro do grupo.
+Check-ins têm prazo mínimo de 5 minutos.
+
+| Passo | Ação                                                                                        | Esperado                                                                                                                         | AF           |
+| ----- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| 1     | Criar um check-in curto (Personalizado, 5 min)                                              | Home: "Check-in ativo", "Confirme até HH:mm", "Faltam X min"                                                                     | NOT EXECUTED |
+| 2     | Deixar o app **aberto na Home** até o prazo                                                 | Ao zerar: some "Check-in ativo" e "Faltam…"; aparece "Prazo atingido" / "Prazo encerrado. Aguardando confirmação do servidor..." | NOT EXECUTED |
+| 3     | Aguardar até ~1 min                                                                         | Muda para "Check-in não confirmado", "Seu check-in venceu sem confirmação.", "Confirme quando estiver em segurança."             | NOT EXECUTED |
+| 4     | Conferir que nada indica segurança                                                          | Nunca aparece "Confirmou que está bem" sem o toque do dono; nenhum texto quebrado (ex.: "O prazo de venceu")                     | NOT EXECUTED |
+| 5     | No outro aparelho (membro)                                                                  | Push "Check-in não confirmado"; "Ver check-in" mostra "O prazo de NOME venceu sem confirmação."                                  | NOT EXECUTED |
+| 6     | No aparelho do dono, tocar "ESTOU BEM"                                                      | Card volta para "INICIAR CHECK-IN"; detalhe: "Confirmou que está bem"                                                            | NOT EXECUTED |
+| 7     | Verificar SAFE pelo grupo (outro aparelho)                                                  | Check-in aparece como "Confirmou que está bem"                                                                                   | NOT EXECUTED |
+| 8     | Repetir com o app **em segundo plano** no vencimento e voltar depois                        | Ao voltar: "Check-in não confirmado" em poucos segundos                                                                          | NOT EXECUTED |
+| 9     | Repetir com o app **fechado** no vencimento e abrir depois                                  | Ao abrir: "Check-in não confirmado" (sem passar por "ativo")                                                                     | NOT EXECUTED |
+| 10    | Repetir com o app aberto em **"Ver check-in"** (detalhe) no vencimento                      | "Prazo atingido" → "O prazo venceu sem confirmação"                                                                              | NOT EXECUTED |
+| 11    | Repetir com o **modo avião** ligado no vencimento; desligar depois de ~2 min                | Sem rede fica no estado intermediário (nunca "seguro"); ao reconectar/voltar ao app, converge para "Check-in não confirmado"     | NOT EXECUTED |
+| 12    | Relógio do aparelho adiantado 5 min (manual, sem hora automática), criar check-in de 10 min | Contador segue o servidor (Faltam ≈10 min, não 5); vencimento decidido pelo servidor                                             | NOT EXECUTED |
+
+Automação: `CheckinsHomeSection.test.tsx`, `CheckinDetailsScreen.test.tsx`,
+`i18n/__tests__/overdue-copy.test.ts` (mobile); `checkin-scheduler.test.ts`
+(API) e `e2e/checkin.e2e.ts` (scheduler real).
+
 ## Registro de execução
 
 | Data | Aparelho / SO | Build (profile, versionCode) | Executor | Itens PASS | Itens FAIL | Observações |
