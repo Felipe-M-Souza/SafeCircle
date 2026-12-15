@@ -112,6 +112,32 @@ docs desatualizadas que ainda diziam "só com o app aberto" foram alinhadas.
 | `pnpm security:audit`                 | PASS — 0 high / 0 critical (27 moderate, 5 low)                                                                                                                              |
 | LIVE-LOCATION-FIRST-RENDER-ANDROID-01 | NOT EXECUTED — exige aparelho; roteiro em `manual-device-test-plan.md` §16                                                                                                   |
 
+## Bugfix RC 2 — mapa nativo, prazo de 10 min, modo avião (2026-12-15)
+
+Mapa: a posição já estava na tela, mas o MapView nativo era montado na
+transição "sem ponto" → 1º ponto e o comando de câmera saía antes do
+`onMapReady`. No Android isso é descartado em silêncio (`MapView.java`:
+`if (map == null) return;`) e o código marcava "já centralizou" mesmo assim. A
+câmera agora só é aplicada depois do `onMapReady`, com a região pendente mais
+recente, sem remontar o mapa a cada ponto. O mock de `react-native-maps` passou
+a imitar o ciclo real (pronto assíncrono, filhos só depois de pronto, câmera
+antes de pronto descartada).
+
+Prazo: o valor já era convertido para minutos. A recusa vinha da borda: prazo
+absoluto calculado com um relógio de até 30 s de atraso (`useNow(30_000)`), no
+relógio do aparelho, e validado pelo servidor como `< 10 min` estrito no
+instante em que recebe. Agora o prazo usa o relógio do servidor, é calculado no
+toque em "Iniciar", tem margem de 15 s só no mínimo, e fica congelado com a
+`Idempotency-Key` para retry após erro de rede.
+
+| Suíte                                      | Resultado                                                                                                                                                                    |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm release:check`                       | PASS — lint, format, typecheck, build; API 43 arquivos / 542 testes; mobile 47 suítes / 301 testes; `e2e:api` 22 cenários; `db:check`, drizzle-kit check, `release:blockers` |
+| `pnpm security:audit`                      | PASS — 0 high / 0 critical (27 moderate, 5 low)                                                                                                                              |
+| LIVE-LOCATION-FIRST-NATIVE-MAP-ANDROID-02  | NOT EXECUTED — exige aparelho; roteiro em `manual-device-test-plan.md` §17                                                                                                   |
+| JOURNEY-CUSTOM-DURATION-ANDROID-01         | NOT EXECUTED — exige aparelho; §17                                                                                                                                           |
+| LIVE-LOCATION-OFFLINE-RECONNECT-ANDROID-01 | NOT EXECUTED — exige aparelho; §17                                                                                                                                           |
+
 ## NOT EXECUTED — e por quê
 
 | Item                                                          | Motivo                                                                                                                                                                             |
