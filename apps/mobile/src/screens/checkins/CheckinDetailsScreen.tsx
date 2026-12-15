@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "../../auth/AuthContext";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { Screen } from "../../components/Screen";
 import { strings, translateApiError } from "../../i18n/pt-BR";
 import { type SafetyCheckin } from "../../lib/api";
+import { useDeadlineResync } from "../../lib/deadline-resync";
+import { useServerNow } from "../../lib/server-clock";
 import { formatTime, secondsUntil } from "../../lib/time";
-import { useNow } from "../../live-location/useLiveLocation";
 import type { RealtimeEvent } from "../../realtime/events";
 import { useRealtimeEvents } from "../../realtime/RealtimeProvider";
 import { colors } from "../../theme/colors";
@@ -15,8 +16,9 @@ import type { Nav } from "../../navigation/types";
 /**
  * Detalhe do check-in (Phase 7).
  *
- * - O contador é visual; ao zerar, consulta o backend e aguarda o estado
- *   autoritativo (nunca marca OVERDUE localmente).
+ * - O contador é visual (relógio estimado do servidor); ao zerar, mostra o
+ *   estado intermediário e consulta o backend com backoff curto e limitado
+ *   até ele confirmar (nunca marca OVERDUE nem SAFE localmente).
  * - Dono: ESTOU BEM (ACTIVE/OVERDUE) e CANCELAR (ACTIVE, com confirmação).
  * - Membros em OVERDUE: aviso honesto — não confirma emergência; orientação
  *   sem incentivar confronto.
@@ -32,13 +34,12 @@ export function CheckinDetailsScreen({
 }): React.JSX.Element {
   const { api, user } = useAuth();
   const t = strings.checkins;
-  const now = useNow(1000);
+  const now = useServerNow(1000);
   const [checkin, setCheckin] = useState<SafetyCheckin | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
-  const zeroReloadedRef = useRef(false);
 
   const load = useCallback(async () => {
     try {
@@ -66,13 +67,9 @@ export function CheckinDetailsScreen({
   useRealtimeEvents(onEvent, load);
 
   const remaining = checkin ? secondsUntil(checkin.dueAt, now) : 0;
-  useEffect(() => {
-    if (checkin?.status === "ACTIVE" && remaining <= 0 && !zeroReloadedRef.current) {
-      zeroReloadedRef.current = true;
-      void load();
-    }
-    if (checkin?.status !== "ACTIVE") zeroReloadedRef.current = false;
-  }, [checkin, remaining, load]);
+  // Prazo zerado localmente e servidor ainda em ACTIVE: resync limitado.
+  const deadlineReached = checkin?.status === "ACTIVE" && remaining <= 0;
+  useDeadlineResync(deadlineReached && checkin ? checkin.id : null, load);
 
   async function run(action: () => Promise<SafetyCheckin>, message: string) {
     setBusy(true);
@@ -108,10 +105,18 @@ export function CheckinDetailsScreen({
   return (
     <Screen title={t.detailsTitle} onBack={() => nav.goBack()}>
       <Text
-        style={isOverdue ? styles.overdue : isActive ? styles.statusOn : styles.statusDone}
+        style={
+          isOverdue || deadlineReached
+            ? styles.overdue
+            : isActive
+              ? styles.statusOn
+              : styles.statusDone
+        }
         accessibilityRole="header"
       >
-        {t.statusLabels[checkin.status] ?? checkin.status}
+        {deadlineReached
+          ? t.deadlineReachedTitle
+          : (t.statusLabels[checkin.status] ?? checkin.status)}
       </Text>
 
       {feedback ? (
@@ -122,7 +127,12 @@ export function CheckinDetailsScreen({
 
       {isActive ? <Text style={styles.countdown}>{t.remaining(remaining)}</Text> : null}
 
-      {isOverdue && isOwner ? <Text style={styles.body}>{t.ownerOverdue}</Text> : null}
+      {isOverdue && isOwner ? (
+        <>
+          <Text style={styles.body}>{t.ownerOverdue}</Text>
+          <Text style={styles.body}>{t.ownerOverdueAction}</Text>
+        </>
+      ) : null}
       {isOverdue && !isOwner ? (
         <View style={styles.notice} accessibilityRole="alert">
           <Text style={styles.noticeTitle}>{t.overdueTitle}</Text>

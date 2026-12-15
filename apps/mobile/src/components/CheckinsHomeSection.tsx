@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "../auth/AuthContext";
 import { strings, translateApiError } from "../i18n/pt-BR";
 import { type SafetyCheckin } from "../lib/api";
+import { useDeadlineResync } from "../lib/deadline-resync";
+import { useServerNow } from "../lib/server-clock";
 import { formatTime, secondsUntil } from "../lib/time";
-import { useNow } from "../live-location/useLiveLocation";
 import { isCheckinEvent, type RealtimeEvent } from "../realtime/events";
 import { useRealtimeEvents } from "../realtime/RealtimeProvider";
 import { colors } from "../theme/colors";
@@ -14,20 +15,20 @@ import { PrimaryButton } from "./PrimaryButton";
 /**
  * Seção "Check-in de segurança" da Home (Phase 7).
  *
- * O contador é apenas visual: quando chega a zero o app consulta o backend e
- * aguarda o estado autoritativo — nunca marca OVERDUE por conta própria.
- * Recarrega a cada evento realtime de check-in, a cada (re)conexão e ao
- * voltar ao primeiro plano.
+ * O contador é apenas visual (no relógio estimado do servidor): ao chegar a
+ * zero o card deixa de dizer "ativo", mostra o estado intermediário e consulta
+ * o backend com backoff curto e limitado até ele confirmar OVERDUE — nunca
+ * marca OVERDUE (nem SAFE) por conta própria. Recarrega também a cada evento
+ * realtime de check-in, a cada (re)conexão e ao voltar ao primeiro plano.
  */
 export function CheckinsHomeSection({ nav }: { nav: Nav }): React.JSX.Element {
   const { api } = useAuth();
   const t = strings.checkins;
-  const now = useNow(1000);
+  const now = useServerNow(1000);
   const [checkins, setCheckins] = useState<SafetyCheckin[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
-  const zeroReloadedRef = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -62,13 +63,9 @@ export function CheckinsHomeSection({ nav }: { nav: Nav }): React.JSX.Element {
   const current = checkins?.[0] ?? null;
   const remaining = current ? secondsUntil(current.dueAt, now) : 0;
 
-  // Contador zerou: consulta o backend uma vez por check-in (sem mudar status local).
-  useEffect(() => {
-    if (current?.status === "ACTIVE" && remaining <= 0 && zeroReloadedRef.current !== current.id) {
-      zeroReloadedRef.current = current.id;
-      void load();
-    }
-  }, [current, remaining, load]);
+  // Prazo zerado localmente e servidor ainda em ACTIVE: resync limitado.
+  const deadlineReached = current?.status === "ACTIVE" && remaining <= 0;
+  useDeadlineResync(deadlineReached && current ? current.id : null, load);
 
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
@@ -92,8 +89,17 @@ export function CheckinsHomeSection({ nav }: { nav: Nav }): React.JSX.Element {
 
       {current ? (
         <View style={styles.block}>
-          <Text style={current.status === "OVERDUE" ? styles.overdue : styles.statusOn}>
-            {current.status === "OVERDUE" ? t.overdueTitle : t.activeTitle}
+          <Text
+            style={
+              current.status === "OVERDUE" || deadlineReached ? styles.overdue : styles.statusOn
+            }
+            accessibilityRole="header"
+          >
+            {current.status === "OVERDUE"
+              ? t.overdueTitle
+              : deadlineReached
+                ? t.deadlineReachedTitle
+                : t.activeTitle}
           </Text>
           <Text style={styles.body}>{current.groupName}</Text>
           {current.status === "ACTIVE" ? (
@@ -102,7 +108,10 @@ export function CheckinsHomeSection({ nav }: { nav: Nav }): React.JSX.Element {
               <Text style={styles.muted}>{t.remaining(remaining)}</Text>
             </>
           ) : (
-            <Text style={styles.muted}>{t.ownerOverdue}</Text>
+            <>
+              <Text style={styles.muted}>{t.ownerOverdue}</Text>
+              <Text style={styles.body}>{t.ownerOverdueAction}</Text>
+            </>
           )}
 
           <PrimaryButton

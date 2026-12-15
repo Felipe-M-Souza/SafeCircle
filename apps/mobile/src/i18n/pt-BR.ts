@@ -130,6 +130,9 @@ export const ptBR = {
     start: "INICIAR CHECK-IN",
     activeTitle: "Check-in ativo",
     overdueTitle: "Check-in não confirmado",
+    // Contador zerou, mas o servidor ainda não confirmou o vencimento: nunca
+    // "ativo" e nunca "seguro" — só o estado intermediário honesto.
+    deadlineReachedTitle: "Prazo atingido",
     confirmBy: (time: string) => `Confirme até ${time}`,
     remaining: (totalSeconds: number) => {
       if (totalSeconds <= 0) return "Prazo encerrado. Aguardando confirmação do servidor...";
@@ -176,7 +179,15 @@ export const ptBR = {
     cancelledAt: "Cancelado às",
     overdueAt: "Vencido às",
     ownerOverdue: "Seu check-in venceu sem confirmação.",
-    memberOverdue: (name: string) => `O prazo de ${name} venceu sem confirmação.`,
+    ownerOverdueAction: "Confirme quando estiver em segurança.",
+    // Nome vazio (conta excluída, perfil incompleto) não pode virar
+    // "O prazo de  venceu sem confirmação.".
+    memberOverdue: (name: string) => {
+      const who = name.trim();
+      return who
+        ? `O prazo de ${who} venceu sem confirmação.`
+        : "O prazo do check-in venceu sem confirmação.";
+    },
     memberOverdueNote: "Isso não confirma uma emergência. Tente entrar em contato de forma segura.",
     memberOverdueGuidance:
       "Se houver indícios de risco imediato, considere acionar os serviços oficiais de emergência.",
@@ -254,7 +265,12 @@ export const ptBR = {
     ownerOverdue: "O prazo esperado passou sem confirmação.",
     ownerOverdueAction: "Confirme quando estiver em segurança.",
     ownerOverdueNote: "Isso não confirma uma emergência.",
-    memberOverdue: (name: string) => `O prazo de chegada de ${name} passou sem confirmação.`,
+    memberOverdue: (name: string) => {
+      const who = name.trim();
+      return who
+        ? `O prazo de chegada de ${who} passou sem confirmação.`
+        : "O prazo de chegada passou sem confirmação.";
+    },
     memberOverdueNote: "Isso não confirma uma emergência. Tente entrar em contato de forma segura.",
     memberOverdueGuidance:
       "Se houver indícios de risco imediato, considere acionar os serviços oficiais de emergência.",
