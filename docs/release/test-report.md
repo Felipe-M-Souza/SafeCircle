@@ -63,6 +63,21 @@ limpo**: SIGTERM → socket fechado com 1001/`SERVER_SHUTDOWN` e logs
 antes do hub; corrigido com um hook `preClose` próprio registrado antes do
 plugin (teste de integração `tests/realtime-shutdown.test.ts`).
 
+## Bugfix RC — trajeto vencido e Voltar do Android (2026-12-15)
+
+Ambiente: Linux (container de desenvolvimento), Node 22, PostgreSQL 16 local
+descartável. Sem aparelho/emulador: os itens de device estão em
+`manual-device-test-plan.md` §14 como `NOT EXECUTED`.
+
+| Suíte                                      | Resultado                                                                                                                                                                                                                                                                |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm validate`                            | PASS — API 43 arquivos / 536 testes; mobile 46 suítes / 255 testes; lint, format, typecheck, build                                                                                                                                                                       |
+| `pnpm e2e:api`                             | PASS — 8 arquivos, 22 cenários (inclui atraso → OVERDUE → ARRIVED com outbox única)                                                                                                                                                                                      |
+| `pnpm db:check` (com `DATABASE_URL`)       | PASS                                                                                                                                                                                                                                                                     |
+| `pnpm release:blockers`, drizzle-kit check | PASS                                                                                                                                                                                                                                                                     |
+| `pnpm security:audit`                      | FAIL — advisories high/critical publicados depois do último audit, em dependências transitivas (shell-quote, cross-spawn, node-forge, ws, zod, vite, sharp, brace-expansion, source-map-js). Lockfile não alterado por este bugfix; tratar em PR próprio de dependências |
+| Maestro `android-back.yaml`                | NOT EXECUTED — sem emulador/aparelho                                                                                                                                                                                                                                     |
+
 ## NOT EXECUTED — e por quê
 
 | Item                                                          | Motivo                                                                                                                                                                             |

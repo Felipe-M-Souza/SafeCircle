@@ -150,6 +150,52 @@ Legenda de colunas: A = Android emulador atual · A-1 = Android versão anterior
 | 13.3 | Font scaling grande: telas críticas continuam usáveis     | NOT EXECUTED | NOT EXECUTED |
 | 13.4 | UI inteira em pt-BR                                       | NOT EXECUTED | NOT EXECUTED |
 
+## 14. Bugfix RC — trajeto vencido e Voltar do Android
+
+Defeitos achados em validação real do APK. A correção tem cobertura
+automatizada (API, E2E da API e testes de navegação/UI no Jest), mas o
+comportamento final só se prova no aparelho, com um APK novo.
+
+### JOURNEY-OVERDUE-ANDROID-01 — trajeto vence e fica "atrasado", nunca "chegou"
+
+Pré-requisito: APK gerado a partir do commit da correção; API com o
+scheduler ativo (produção/preview). Trajetos têm prazo mínimo de 10 minutos.
+
+| Passo | Ação                                                                                       | Esperado                                                                                                                           | AF           |
+| ----- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| 1     | Criar um trajeto curto (Personalizado, 10 min)                                             | Home: "Trajeto em andamento", "Chegada prevista: HH:mm", "Faltam X min"                                                            | NOT EXECUTED |
+| 2     | Deixar o app **aberto na Home** até o horário previsto                                     | Ao zerar: some "Trajeto em andamento" e "Faltam…"; aparece "Horário de chegada atingido" / "Aguardando confirmação do servidor..." | NOT EXECUTED |
+| 3     | Aguardar até ~1 min                                                                        | Muda para "Trajeto não confirmado", "O prazo esperado passou sem confirmação.", "Confirme quando estiver em segurança."            | NOT EXECUTED |
+| 4     | Conferir que nada indica chegada                                                           | Nunca aparece "Chegada confirmada com segurança." sem o toque do usuário; outro membro recebe push "Trajeto não confirmado"        | NOT EXECUTED |
+| 5     | Tocar "CHEGUEI EM SEGURANÇA"                                                               | Card volta para "INICIAR TRAJETO"; em "Ver trajeto"/grupo: "Chegada confirmada com segurança."                                     | NOT EXECUTED |
+| 6     | Verificar ARRIVED pelo grupo (outro aparelho)                                              | Trajeto aparece como chegada confirmada                                                                                            | NOT EXECUTED |
+| 7     | Repetir com o app **em segundo plano** no vencimento e voltar ao primeiro plano depois     | Ao voltar: "Trajeto não confirmado" em poucos segundos                                                                             | NOT EXECUTED |
+| 8     | Repetir com o app **fechado** no vencimento e abrir depois                                 | Ao abrir: "Trajeto não confirmado" (sem passar por "em andamento")                                                                 | NOT EXECUTED |
+| 9     | Repetir com o app aberto em **"Ver trajeto"** (detalhe) no vencimento                      | "Horário de chegada atingido" → "Chegada não confirmada"                                                                           | NOT EXECUTED |
+| 10    | Repetir com o **modo avião** ligado no vencimento; desligar depois de ~2 min               | Sem rede fica no estado intermediário (nunca "chegou"); ao reconectar/voltar ao app, converge para "Trajeto não confirmado"        | NOT EXECUTED |
+| 11    | Relógio do aparelho adiantado 5 min (manual, sem hora automática), criar trajeto de 10 min | Contador segue o servidor (Faltam ≈10 min, não 5); vencimento decidido pelo servidor                                               | NOT EXECUTED |
+
+### ANDROID-BACK-01 — botão/gesto Voltar respeita a pilha de telas
+
+| Passo | Ação                                                                            | Esperado                                                  | AF           |
+| ----- | ------------------------------------------------------------------------------- | --------------------------------------------------------- | ------------ |
+| 1     | Home → "Alertas ativos" → Voltar (botão físico ou gesto)                        | Volta para a Home; o app não fecha                        | NOT EXECUTED |
+| 2     | Home → "Meus grupos" → Voltar                                                   | Volta para a Home                                         | NOT EXECUTED |
+| 3     | Home → "Meus grupos" → grupo → "Convidar pessoa" → Voltar, Voltar, Voltar       | Convidar → grupo → Meus grupos → Home, uma por vez        | NOT EXECUTED |
+| 4     | Home → "Convites recebidos" → Voltar                                            | Volta para a Home                                         | NOT EXECUTED |
+| 5     | Home → "Ver trajeto" → Voltar                                                   | Volta para a Home                                         | NOT EXECUTED |
+| 6     | Home → "Ver check-in" (check-in ativo) → Voltar                                 | Volta para a Home                                         | NOT EXECUTED |
+| 7     | Home → "Alertas ativos" → alerta → Voltar, Voltar                               | Detalhe → lista → Home, uma por vez                       | NOT EXECUTED |
+| 8     | Home → "Excluir minha conta" → Voltar                                           | Volta para a Home (conta intacta)                         | NOT EXECUTED |
+| 9     | Novo trajeto/check-in/grupo: criar → tela de detalhe → Voltar                   | Volta para a Home (o formulário já enviado não reaparece) | NOT EXECUTED |
+| 10    | App fechado; tocar um push (trajeto atrasado / check-in vencido / SOS) → Voltar | Detalhe → Home; só o próximo Voltar sai do app            | NOT EXECUTED |
+| 11    | Tela de Cadastro → Voltar                                                       | Volta para o Login                                        | NOT EXECUTED |
+| 12    | Na **Home** (raiz) ou no **Login** → Voltar                                     | Somente aqui o Android pode sair do app                   | NOT EXECUTED |
+
+Automação: `apps/mobile/src/screens/__tests__/AuthenticatedApp.androidBack.test.tsx`
+(listener `hardwareBackPress`, sem aparelho) e o flow Maestro
+`apps/mobile/e2e/android-back.yaml` (botão físico via `back`, exige build nativa).
+
 ## Registro de execução
 
 | Data | Aparelho / SO | Build (profile, versionCode) | Executor | Itens PASS | Itens FAIL | Observações |
