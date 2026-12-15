@@ -1,4 +1,5 @@
 import { API_BASE_URL } from "../config";
+import { noteServerDate } from "./server-clock";
 
 /**
  * Cliente HTTP centralizado (README §17).
@@ -121,6 +122,8 @@ async function doFetch<T>(path: string, init: RequestInit): Promise<T> {
   } catch {
     throw new ApiError("NETWORK", "Não foi possível conectar ao servidor.", 0);
   }
+  // Relógio do servidor para os contadores (o backend é a autoridade de tempo).
+  noteServerDate(response.headers?.get?.("date"));
   return parse<T>(response);
 }
 

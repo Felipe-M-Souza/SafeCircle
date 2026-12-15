@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StyleSheet } from "react-native";
+import { useHardwareBack } from "./src/navigation/useHardwareBack";
 import { colors } from "./src/theme/colors";
 import { AuthProvider, useAuth } from "./src/auth/AuthContext";
 import { ErrorBoundary } from "./src/components/ErrorBoundary";
@@ -19,6 +20,14 @@ import { SplashScreen } from "./src/screens/SplashScreen";
 function Root(): React.JSX.Element {
   const { status } = useAuth();
   const [authScreen, setAuthScreen] = useState<"login" | "register">("login");
+
+  // Voltar do Android no Cadastro leva ao Login (a raiz pré-login); no Login,
+  // na Splash ou na área autenticada (que tem a própria pilha) não consome.
+  useHardwareBack(() => {
+    if (status !== "unauthenticated" || authScreen !== "register") return false;
+    setAuthScreen("login");
+    return true;
+  });
 
   // Ao entrar no estado não autenticado (inclusive após logout), volta ao Login.
   useEffect(() => {

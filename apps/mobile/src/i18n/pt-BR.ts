@@ -192,6 +192,9 @@ export const ptBR = {
     start: "INICIAR TRAJETO",
     activeTitle: "Trajeto em andamento",
     overdueTitle: "Trajeto não confirmado",
+    // Contador zerou, mas o servidor ainda não confirmou o vencimento: nunca
+    // "em andamento" e nunca "chegou" — só o estado intermediário honesto.
+    deadlineReachedTitle: "Horário de chegada atingido",
     destination: (label: string) => `Destino: ${label}`,
     noDestination: "Sem destino informado",
     expectedArrival: (time: string) => `Chegada prevista: ${time}`,
@@ -249,6 +252,7 @@ export const ptBR = {
     cancelledAt: "Cancelado às",
     overdueAt: "Vencido às",
     ownerOverdue: "O prazo esperado passou sem confirmação.",
+    ownerOverdueAction: "Confirme quando estiver em segurança.",
     ownerOverdueNote: "Isso não confirma uma emergência.",
     memberOverdue: (name: string) => `O prazo de chegada de ${name} passou sem confirmação.`,
     memberOverdueNote: "Isso não confirma uma emergência. Tente entrar em contato de forma segura.",

@@ -310,3 +310,149 @@ describe("Retenção de trajetos", () => {
     expect(await deleteExpiredJourneys(app.db)).toBe(0);
   });
 });
+
+/**
+ * Regressão RC (JOURNEY-OVERDUE-ANDROID-01): em aparelho, um trajeto vencido
+ * continuava "em andamento". O servidor precisa vencer sozinho — e nunca
+ * presumir chegada em segurança.
+ */
+describe("Regressão RC — vencimento do trajeto", () => {
+  async function outboxCount(journeyId: string, eventType: string): Promise<number> {
+    const [row] = await cleaner.sql<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM outbox_events
+       WHERE aggregate_id = ${journeyId} AND event_type = ${eventType}
+    `;
+    return row?.count ?? 0;
+  }
+
+  it("ACTIVE vencido vira OVERDUE (nunca ARRIVED); ARRIVED/CANCELLED vencidos não mudam", async () => {
+    const owner = await registerUser(app, { name: "Ana" });
+    const arrivedUser = await registerUser(app);
+    const cancelledUser = await registerUser(app);
+    const groupId = await createGroup(app, owner, "Família");
+    await addMember(app, owner, groupId, arrivedUser);
+    await addMember(app, owner, groupId, cancelledUser);
+
+    const active = await createJourney(app, owner, groupId, { destinationLabel: "Casa" });
+    const arrived = await createJourney(app, arrivedUser, groupId);
+    const cancelled = await createJourney(app, cancelledUser, groupId);
+    expect((await journeyAction(app, arrivedUser, arrived.id, "arrive")).statusCode).toBe(200);
+    expect((await journeyAction(app, cancelledUser, cancelled.id, "cancel")).statusCode).toBe(200);
+    for (const id of [active.id, arrived.id, cancelled.id]) await expireJourney(cleaner.sql, id);
+    await drainOutbox(app);
+
+    expect(await app.journeyScheduler.runOnce()).toBe(1);
+
+    const row = await statusOf(active.id);
+    expect(row.status).toBe("OVERDUE");
+    expect(row.overdue_at).toBeInstanceOf(Date);
+    const [flags] = await cleaner.sql<{ arrived_at: Date | null }[]>`
+      SELECT arrived_at FROM safe_journeys WHERE id = ${active.id}
+    `;
+    expect(flags?.arrived_at).toBeNull();
+    expect((await statusOf(arrived.id)).status).toBe("ARRIVED");
+    expect((await statusOf(arrived.id)).overdue_at).toBeNull();
+    expect((await statusOf(cancelled.id)).status).toBe("CANCELLED");
+    expect((await statusOf(cancelled.id)).overdue_at).toBeNull();
+
+    // Nenhum efeito de atraso para ARRIVED/CANCELLED.
+    for (const id of [arrived.id, cancelled.id]) {
+      expect(await outboxCount(id, "PUSH_JOURNEY_OVERDUE")).toBe(0);
+      expect(await outboxCount(id, "REALTIME_JOURNEY_OVERDUE")).toBe(0);
+    }
+  });
+
+  it("a Home do dono enxerga OVERDUE pelas mesmas consultas REST (status=ACTIVE/OVERDUE)", async () => {
+    const owner = await registerUser(app);
+    const groupId = await createGroup(app, owner);
+    const journey = await createJourney(app, owner, groupId);
+    await expireJourney(cleaner.sql, journey.id);
+    await app.journeyScheduler.runOnce();
+
+    const activeList = await app.inject({
+      method: "GET",
+      url: "/journeys?status=ACTIVE",
+      headers: authHeaders(owner),
+    });
+    const overdueList = await app.inject({
+      method: "GET",
+      url: "/journeys?status=OVERDUE",
+      headers: authHeaders(owner),
+    });
+    expect(activeList.json()).toEqual([]);
+    expect(overdueList.json()).toHaveLength(1);
+    expect(overdueList.json()[0]).toMatchObject({
+      id: journey.id,
+      status: "OVERDUE",
+      arrivedAt: null,
+    });
+  });
+
+  it("efeitos únicos: outbox com 1 push/1 realtime/1 auditoria mesmo com execuções repetidas e concorrentes", async () => {
+    const owner = await registerUser(app);
+    const member = await registerUser(app);
+    const groupId = await createGroup(app, owner);
+    await addMember(app, owner, groupId, member);
+    const journey = await createJourney(app, owner, groupId);
+    await expireJourney(cleaner.sql, journey.id);
+
+    // Duas instâncias (multi-instance): só uma vence o trajeto.
+    const other = new JourneyScheduler({ db: app.db, log: app.log, onOverdue: () => undefined });
+    const [mine, theirs] = await Promise.all([app.journeyScheduler.runOnce(), other.runOnce()]);
+    expect(mine + theirs).toBe(1);
+    expect(await app.journeyScheduler.runOnce()).toBe(0);
+    await drainOutbox(app);
+    expect(await app.journeyScheduler.runOnce()).toBe(0);
+
+    expect(await outboxCount(journey.id, "PUSH_JOURNEY_OVERDUE")).toBe(1);
+    expect(await outboxCount(journey.id, "REALTIME_JOURNEY_OVERDUE")).toBe(1);
+    expect(await outboxCount(journey.id, "AUDIT_JOURNEY_OVERDUE")).toBe(1);
+  });
+
+  it("ex-membro não recebe push nem realtime do atraso", async () => {
+    const owner = await registerUser(app);
+    const member = await registerUser(app);
+    const former = await registerUser(app);
+    const groupId = await createGroup(app, owner);
+    await addMember(app, owner, groupId, member);
+    await addMember(app, owner, groupId, former);
+    const memberToken = (await registerActiveDevice(app, member)).token;
+    const formerToken = (await registerActiveDevice(app, former)).token;
+    const formerClient = await connectRealtime(wsUrl, former.accessToken);
+    openClients.push(formerClient);
+
+    const left = await app.inject({
+      method: "DELETE",
+      url: `/groups/${groupId}/members/me`,
+      headers: authHeaders(former),
+    });
+    expect(left.statusCode).toBe(204);
+    const journey = await createJourney(app, owner, groupId);
+    await drainOutbox(app);
+    formerClient.events.length = 0;
+
+    await expireJourney(cleaner.sql, journey.id);
+    await app.journeyScheduler.runOnce();
+    await drainOutbox(app);
+
+    expect(push.recipients).toEqual([memberToken]);
+    expect(push.recipients).not.toContain(formerToken);
+    await formerClient.expectNoEvent((e) => e.type === "JOURNEY_OVERDUE");
+  });
+
+  it("OVERDUE -> ARRIVED pelo dono depois do vencimento; o scheduler não volta a mexer", async () => {
+    const owner = await registerUser(app);
+    const groupId = await createGroup(app, owner);
+    const journey = await createJourney(app, owner, groupId);
+    await expireJourney(cleaner.sql, journey.id);
+    await app.journeyScheduler.runOnce();
+    expect((await statusOf(journey.id)).status).toBe("OVERDUE");
+
+    const arrived = await journeyAction(app, owner, journey.id, "arrive");
+    expect(arrived.statusCode).toBe(200);
+    expect(arrived.json()).toMatchObject({ status: "ARRIVED" });
+    expect(typeof arrived.json().overdueAt).toBe("string");
+    expect(await app.journeyScheduler.runOnce()).toBe(0);
+    expect((await statusOf(journey.id)).status).toBe("ARRIVED");
+  });
+});

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { AuthContext } from "../../../auth/AuthContext";
 import { ApiError, type SafeJourney } from "../../../lib/api";
+import { DEADLINE_RESYNC_DELAYS_MS } from "../../../lib/deadline-resync";
 import { resetLiveLocationRegistry } from "../../../live-location/LiveLocationController";
 import { RealtimeContext } from "../../../realtime/RealtimeProvider";
 import {
@@ -34,6 +35,15 @@ function journey(overrides: Partial<SafeJourney> = {}): SafeJourney {
   };
 }
 const other = { id: "user-2", name: "Maria" };
+
+/** Avança o relógio em passos, re-renderizando entre um tique e outro. */
+async function advance(ms: number, stepMs = 1000): Promise<void> {
+  for (let elapsed = 0; elapsed < ms; elapsed += stepMs) {
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(Math.min(stepMs, ms - elapsed));
+    });
+  }
+}
 
 describe("JourneyDetailsScreen", () => {
   beforeEach(() => {
@@ -86,10 +96,43 @@ describe("JourneyDetailsScreen", () => {
       jest.advanceTimersByTime(4000);
     });
     await waitFor(() => expect(api.getJourney).toHaveBeenCalledTimes(2));
-    expect(screen.getByText("A caminho")).toBeOnTheScreen();
+    // Nem "A caminho" nem "chegou": estado intermediário até o servidor decidir.
+    expect(screen.getByText("Horário de chegada atingido")).toBeOnTheScreen();
+    expect(screen.queryByText("A caminho")).not.toBeOnTheScreen();
+    expect(screen.queryByText("Chegada confirmada com segurança.")).not.toBeOnTheScreen();
     expect(
       screen.getByText("Prazo encerrado. Aguardando confirmação do servidor..."),
     ).toBeOnTheScreen();
+  });
+
+  it("contador zerado com scheduler atrasado: resync com backoff converge para OVERDUE e para", async () => {
+    const soon = journey({ expectedArrivalAt: new Date(NOW.getTime() + 3000).toISOString() });
+    const server = { overdue: false };
+    const api = createMockApi({
+      getJourney: jest.fn(async () =>
+        server.overdue
+          ? { ...soon, status: "OVERDUE" as const, overdueAt: soon.expectedArrivalAt }
+          : soon,
+      ),
+    });
+    await renderWithAuth(<JourneyDetailsScreen nav={createMockNav()} journeyId="journey-1" />, {
+      api,
+    });
+    expect(await screen.findByText("Faltam 3 s")).toBeOnTheScreen();
+
+    await advance(4000);
+    expect(api.getJourney).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Horário de chegada atingido")).toBeOnTheScreen();
+
+    server.overdue = true;
+    await advance(DEADLINE_RESYNC_DELAYS_MS[1]!);
+    expect(api.getJourney).toHaveBeenCalledTimes(3);
+    expect(screen.getByText("Chegada não confirmada")).toBeOnTheScreen();
+    expect(screen.getByText("Confirme quando estiver em segurança.")).toBeOnTheScreen();
+    expect(screen.getByText("CHEGUEI EM SEGURANÇA")).toBeOnTheScreen();
+
+    await advance(5 * 60_000, 10_000);
+    expect(api.getJourney).toHaveBeenCalledTimes(3);
   });
 
   it("dono em OVERDUE confirma chegada (OVERDUE -> ARRIVED)", async () => {

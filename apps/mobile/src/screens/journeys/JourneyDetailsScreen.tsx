@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "../../auth/AuthContext";
 import { JourneyLiveLocationSection } from "../../components/JourneyLiveLocationSection";
@@ -7,8 +7,9 @@ import { Screen } from "../../components/Screen";
 import { getJourneyLiveLocationController } from "../../live-location/LiveLocationController";
 import { strings, translateApiError } from "../../i18n/pt-BR";
 import { type SafeJourney } from "../../lib/api";
+import { useDeadlineResync } from "../../lib/deadline-resync";
+import { useServerNow } from "../../lib/server-clock";
 import { formatTime, secondsUntil } from "../../lib/time";
-import { useNow } from "../../live-location/useLiveLocation";
 import { isJourneyEvent, type RealtimeEvent } from "../../realtime/events";
 import { useRealtimeEvents } from "../../realtime/RealtimeProvider";
 import { colors } from "../../theme/colors";
@@ -17,8 +18,9 @@ import type { Nav } from "../../navigation/types";
 /**
  * Detalhe do trajeto (Phase 8).
  *
- * - O contador é visual; ao zerar, consulta o backend e aguarda o estado
- *   autoritativo (nunca marca OVERDUE localmente).
+ * - O contador é visual (relógio estimado do servidor); ao zerar, mostra o
+ *   estado intermediário e consulta o backend com backoff curto e limitado
+ *   até ele confirmar (nunca marca OVERDUE nem ARRIVED localmente).
  * - Dono: CHEGUEI EM SEGURANÇA (ACTIVE/OVERDUE) e CANCELAR (com confirmação).
  * - Membros em OVERDUE: aviso honesto — não confirma emergência.
  * - Eventos realtime do trajeto (exceto localização, tratada pela seção),
@@ -33,13 +35,12 @@ export function JourneyDetailsScreen({
 }): React.JSX.Element {
   const { api, user } = useAuth();
   const t = strings.journeys;
-  const now = useNow(1000);
+  const now = useServerNow(1000);
   const [journey, setJourney] = useState<SafeJourney | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
-  const zeroReloadedRef = useRef(false);
 
   const load = useCallback(async () => {
     try {
@@ -74,13 +75,9 @@ export function JourneyDetailsScreen({
   useRealtimeEvents(onEvent, load);
 
   const remaining = journey ? secondsUntil(journey.expectedArrivalAt, now) : 0;
-  useEffect(() => {
-    if (journey?.status === "ACTIVE" && remaining <= 0 && !zeroReloadedRef.current) {
-      zeroReloadedRef.current = true;
-      void load();
-    }
-    if (journey?.status !== "ACTIVE") zeroReloadedRef.current = false;
-  }, [journey, remaining, load]);
+  // Prazo zerado localmente e servidor ainda em ACTIVE: resync limitado.
+  const deadlineReached = journey?.status === "ACTIVE" && remaining <= 0;
+  useDeadlineResync(deadlineReached && journey ? journey.id : null, load);
 
   async function run(action: () => Promise<SafeJourney>, message: string) {
     setBusy(true);
@@ -120,10 +117,18 @@ export function JourneyDetailsScreen({
   return (
     <Screen title={t.detailsTitle} onBack={() => nav.goBack()}>
       <Text
-        style={isOverdue ? styles.overdue : isActive ? styles.statusOn : styles.statusDone}
+        style={
+          isOverdue || deadlineReached
+            ? styles.overdue
+            : isActive
+              ? styles.statusOn
+              : styles.statusDone
+        }
         accessibilityRole="header"
       >
-        {t.statusLabels[journey.status] ?? journey.status}
+        {deadlineReached
+          ? t.deadlineReachedTitle
+          : (t.statusLabels[journey.status] ?? journey.status)}
       </Text>
 
       {feedback ? (
@@ -138,6 +143,7 @@ export function JourneyDetailsScreen({
         <View style={styles.notice} accessibilityRole="alert">
           <Text style={styles.noticeTitle}>{t.overdueTitle}</Text>
           <Text style={styles.body}>{t.ownerOverdue}</Text>
+          <Text style={styles.body}>{t.ownerOverdueAction}</Text>
           <Text style={styles.muted}>{t.ownerOverdueNote}</Text>
         </View>
       ) : null}
