@@ -45,6 +45,7 @@ Flows que criam contas usam e-mails únicos gerados na hora, no mesmo domínio.
 | `groups.yaml`           | Ana cria grupo e convida Bruno; Bruno aceita e aparece como membro       |
 | `sos-smoke.yaml`        | Ana aciona o SOS (segurar), vê o alerta, encerra                         |
 | `account-deletion.yaml` | conta nova sem bloqueios: consequências → senha → confirmação → login público |
+| `android-back.yaml`     | Voltar físico do Android: sub-tela → Home, pilha profunda, Cadastro → Login; só a raiz sai (bugfix RC ANDROID-BACK-01) |
 
 ## Estado desta entrega
 

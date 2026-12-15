@@ -1,0 +1,56 @@
+# E2E — Voltar do Android (bugfix RC ANDROID-BACK-01)
+# Botão físico/gesto Voltar volta uma tela; só a Home (raiz) deixa o app sair.
+# Usa a conta da Ana do seed (pnpm e2e:seed). Somente Android (`back`).
+appId: com.safecircle.app
+env:
+  ANA: ana.e2e@safecircle.test
+  PASSWORD: senha-e2e-segura-123
+---
+- launchApp:
+    clearState: true
+
+# Cadastro -> Voltar -> Login (antes do login o app também não fecha).
+- tapOn: "Criar conta"
+- assertVisible: "Crie sua conta"
+- back
+- assertVisible: "Entre na sua conta"
+
+- tapOn: "E-mail"
+- inputText: ${ANA}
+- tapOn: "Senha"
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: "login-submit"
+- assertVisible: "Olá, Ana E2E."
+
+# Home -> Alertas ativos -> Voltar -> Home
+- tapOn: "Alertas ativos"
+- assertNotVisible: "Olá, Ana E2E."
+- back
+- assertVisible: "Olá, Ana E2E."
+
+# Home -> Meus grupos -> Criar grupo -> Voltar -> Meus grupos -> Voltar -> Home
+- tapOn: "Meus grupos"
+- tapOn: "+ Criar grupo"
+- assertVisible: "Criar grupo de confiança"
+- back
+- assertVisible: "+ Criar grupo"
+- back
+- assertVisible: "Olá, Ana E2E."
+
+# Home -> Convites recebidos -> Voltar -> Home
+- tapOn: "Convites recebidos"
+- assertVisible: "Convites"
+- back
+- assertVisible: "Olá, Ana E2E."
+
+# Home -> Excluir minha conta -> Voltar -> Home (nada é excluído)
+- tapOn:
+    id: "home-delete-account"
+- back
+- assertVisible: "Olá, Ana E2E."
+
+# Home (raiz): o Voltar é do sistema — o app vai para segundo plano.
+- back
+- assertNotVisible: "Olá, Ana E2E."

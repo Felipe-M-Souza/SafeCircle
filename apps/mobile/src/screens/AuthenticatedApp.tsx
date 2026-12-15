@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Nav, Screen } from "../navigation/types";
+import { useHardwareBack } from "../navigation/useHardwareBack";
 import {
   consumePendingTarget,
   subscribeNotificationOpen,
@@ -35,13 +36,22 @@ function screenFor(target: PendingTarget): Screen {
  * Uma notificação tocada (alerta ou check-in vencido) abre a tela do
  * recurso — na montagem (app aberto pela notificação ou login após o toque)
  * ou imediatamente, se a área autenticada já estiver visível. A tela busca o
- * estado atual na API, que revalida a autorização.
+ * estado atual na API, que revalida a autorização. A Home fica sempre na base
+ * da pilha (inclusive no cold start por push), então Voltar a partir do
+ * recurso leva à Home, não para fora do app.
+ *
+ * Voltar do Android (botão/gesto): com tela anterior na pilha, volta uma tela
+ * (mesmo efeito do "‹ Voltar" do cabeçalho); só na Home — a raiz real — o
+ * sistema pode sair do app.
  */
 export function AuthenticatedApp(): React.JSX.Element {
   const [stack, setStack] = useState<Screen[]>(() => {
     const pending = consumePendingTarget();
     return pending ? [{ name: "home" }, screenFor(pending)] : [{ name: "home" }];
   });
+
+  const stackRef = useRef(stack);
+  stackRef.current = stack;
 
   useEffect(
     () =>
@@ -61,6 +71,12 @@ export function AuthenticatedApp(): React.JSX.Element {
     }),
     [],
   );
+
+  useHardwareBack(() => {
+    if (stackRef.current.length <= 1) return false; // raiz: o Android pode sair
+    nav.goBack();
+    return true;
+  });
 
   const current = stack[stack.length - 1] ?? { name: "home" };
 
