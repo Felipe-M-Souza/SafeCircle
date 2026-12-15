@@ -33,7 +33,10 @@ export const checkinSchedulerPlugin = fp(
       onOverdue: (checkin) => {
         // Métrica local; o efeito externo já está durável na outbox.
         checkinTransitionsTotal.inc({ transition: "overdue" });
-        app.log.debug(
+        // Nível info (antes debug, invisível em produção): a transição
+        // ACTIVE -> OVERDUE precisa ser rastreável nos logs do Railway. Só
+        // IDs — nunca nome, e-mail ou localização.
+        app.log.info(
           { event: "checkin_marked_overdue", checkinId: checkin.id, groupId: checkin.groupId },
           "Check-in vencido registrado",
         );

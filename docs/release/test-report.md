@@ -78,6 +78,21 @@ descartável. Sem aparelho/emulador: os itens de device estão em
 | `pnpm security:audit`                      | FAIL — advisories high/critical publicados depois do último audit, em dependências transitivas (shell-quote, cross-spawn, node-forge, ws, zod, vite, sharp, brace-expansion, source-map-js). Lockfile não alterado por este bugfix; tratar em PR próprio de dependências |
 | Maestro `android-back.yaml`                | NOT EXECUTED — sem emulador/aparelho                                                                                                                                                                                                                                     |
 
+## Bugfix RC — check-in vencido (2026-12-15)
+
+Causa raiz: igual à do trajeto. O backend já vencia o check-in (scheduler a
+cada 15 s, update condicional, outbox na mesma transação). Mas o mobile fazia
+uma única consulta REST ao zerar, antes do scheduler. Sem evento realtime, a
+tela ficava em "Check-in ativo". A correção reutiliza `useDeadlineResync` e o
+relógio do servidor, adiciona o estado intermediário "Prazo atingido" e evita
+o texto "O prazo de venceu" quando o nome vem vazio.
+
+| Suíte                      | Resultado                                                                                                                                                                                                                            |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm release:check`       | PASS — lint, format, typecheck, build; API 43 arquivos / 542 testes; mobile 47 suítes / 270 testes; `e2e:api` 22 cenários (check-in: ACTIVE → OVERDUE → SAFE, um evento por tipo); `db:check`, drizzle-kit check, `release:blockers` |
+| `pnpm security:audit`      | PASS — 0 high / 0 critical (27 moderate, 5 low; ver `docs/security/vulnerability-waivers.md`)                                                                                                                                        |
+| CHECKIN-OVERDUE-ANDROID-01 | NOT EXECUTED — exige aparelho; roteiro em `manual-device-test-plan.md` §15                                                                                                                                                           |
+
 ## NOT EXECUTED — e por quê
 
 | Item                                                          | Motivo                                                                                                                                                                             |

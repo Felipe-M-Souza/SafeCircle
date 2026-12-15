@@ -5,7 +5,7 @@ import { drainOutbox } from "./helpers/outbox.js";
 import { createCleaner } from "./helpers/test-db.js";
 import { authHeaders, registerUser, type TestUser } from "./helpers/auth.js";
 import { addMember, createGroup } from "./helpers/groups.js";
-import { createCheckin, expireCheckin, getCheckin } from "./helpers/checkins.js";
+import { checkinAction, createCheckin, expireCheckin, getCheckin } from "./helpers/checkins.js";
 import { registerActiveDevice } from "./helpers/push.js";
 import {
   connectRealtime,
@@ -328,5 +328,152 @@ describe("Retenção de check-ins", () => {
     const rows = await cleaner.sql<{ id: string }[]>`SELECT id FROM safety_checkins ORDER BY id`;
     expect(rows.map((r) => r.id).sort()).toEqual([recentCancelled.id, active.id].sort());
     expect(await deleteExpiredCheckins(app.db)).toBe(0);
+  });
+});
+
+/**
+ * Regressão RC (CHECKIN-OVERDUE-ANDROID-01): em aparelho, um check-in vencido
+ * continuava "ativo" na tela. O servidor precisa vencer sozinho — e nunca
+ * presumir que a pessoa está bem.
+ */
+describe("Regressão RC — vencimento do check-in", () => {
+  async function outboxCount(checkinId: string, eventType: string): Promise<number> {
+    const [row] = await cleaner.sql<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM outbox_events
+       WHERE aggregate_id = ${checkinId} AND event_type = ${eventType}
+    `;
+    return row?.count ?? 0;
+  }
+
+  it("ACTIVE vencido vira OVERDUE (nunca SAFE); SAFE/CANCELLED vencidos não mudam", async () => {
+    const owner = await registerUser(app, { name: "Ana" });
+    const safeUser = await registerUser(app);
+    const cancelledUser = await registerUser(app);
+    const groupId = await createGroup(app, owner, "Família");
+    await addMember(app, owner, groupId, safeUser);
+    await addMember(app, owner, groupId, cancelledUser);
+
+    const active = await createCheckin(app, owner, groupId);
+    const safe = await createCheckin(app, safeUser, groupId);
+    const cancelled = await createCheckin(app, cancelledUser, groupId);
+    expect((await checkinAction(app, safeUser, safe.id, "safe")).statusCode).toBe(200);
+    expect((await checkinAction(app, cancelledUser, cancelled.id, "cancel")).statusCode).toBe(200);
+    for (const id of [active.id, safe.id, cancelled.id]) await expireCheckin(cleaner.sql, id);
+    await drainOutbox(app);
+
+    expect(await app.checkinScheduler.runOnce()).toBe(1);
+
+    const row = await statusOf(active.id);
+    expect(row.status).toBe("OVERDUE");
+    expect(row.overdue_at).toBeInstanceOf(Date);
+    const [flags] = await cleaner.sql<{ confirmed_at: Date | null }[]>`
+      SELECT confirmed_at FROM safety_checkins WHERE id = ${active.id}
+    `;
+    expect(flags?.confirmed_at).toBeNull();
+    expect((await statusOf(safe.id)).status).toBe("SAFE");
+    expect((await statusOf(safe.id)).overdue_at).toBeNull();
+    expect((await statusOf(cancelled.id)).status).toBe("CANCELLED");
+    expect((await statusOf(cancelled.id)).overdue_at).toBeNull();
+
+    // Nenhum efeito de vencimento para SAFE/CANCELLED.
+    for (const id of [safe.id, cancelled.id]) {
+      expect(await outboxCount(id, "PUSH_CHECKIN_OVERDUE")).toBe(0);
+      expect(await outboxCount(id, "REALTIME_CHECKIN_OVERDUE")).toBe(0);
+    }
+  });
+
+  it("a Home do dono enxerga OVERDUE pelas mesmas consultas REST (status=ACTIVE/OVERDUE)", async () => {
+    const owner = await registerUser(app);
+    const groupId = await createGroup(app, owner);
+    const checkin = await createCheckin(app, owner, groupId);
+    await expireCheckin(cleaner.sql, checkin.id);
+    await app.checkinScheduler.runOnce();
+
+    const activeList = await app.inject({
+      method: "GET",
+      url: "/checkins?status=ACTIVE",
+      headers: authHeaders(owner),
+    });
+    const overdueList = await app.inject({
+      method: "GET",
+      url: "/checkins?status=OVERDUE",
+      headers: authHeaders(owner),
+    });
+    expect(activeList.json()).toEqual([]);
+    expect(overdueList.json()).toHaveLength(1);
+    expect(overdueList.json()[0]).toMatchObject({
+      id: checkin.id,
+      status: "OVERDUE",
+      confirmedAt: null,
+    });
+  });
+
+  it("efeitos únicos: outbox com 1 push/1 realtime/1 auditoria mesmo com execuções repetidas e concorrentes", async () => {
+    const owner = await registerUser(app);
+    const member = await registerUser(app);
+    const groupId = await createGroup(app, owner);
+    await addMember(app, owner, groupId, member);
+    const checkin = await createCheckin(app, owner, groupId);
+    await expireCheckin(cleaner.sql, checkin.id);
+
+    // Duas instâncias (multi-instance): só uma vence o check-in.
+    const other = new CheckinScheduler({ db: app.db, log: app.log, onOverdue: () => undefined });
+    const [mine, theirs] = await Promise.all([app.checkinScheduler.runOnce(), other.runOnce()]);
+    expect(mine + theirs).toBe(1);
+    expect(await app.checkinScheduler.runOnce()).toBe(0);
+    await drainOutbox(app);
+    expect(await app.checkinScheduler.runOnce()).toBe(0);
+
+    expect(await outboxCount(checkin.id, "PUSH_CHECKIN_OVERDUE")).toBe(1);
+    expect(await outboxCount(checkin.id, "REALTIME_CHECKIN_OVERDUE")).toBe(1);
+    expect(await outboxCount(checkin.id, "AUDIT_CHECKIN_OVERDUE")).toBe(1);
+  });
+
+  it("ex-membro não recebe push nem realtime do vencimento", async () => {
+    const owner = await registerUser(app);
+    const member = await registerUser(app);
+    const former = await registerUser(app);
+    const groupId = await createGroup(app, owner);
+    await addMember(app, owner, groupId, member);
+    await addMember(app, owner, groupId, former);
+    const memberToken = (await registerActiveDevice(app, member)).token;
+    const formerToken = (await registerActiveDevice(app, former)).token;
+    const formerClient = await connectRealtime(wsUrl, former.accessToken);
+    openClients.push(formerClient);
+
+    const left = await app.inject({
+      method: "DELETE",
+      url: `/groups/${groupId}/members/me`,
+      headers: authHeaders(former),
+    });
+    expect(left.statusCode).toBe(204);
+    const checkin = await createCheckin(app, owner, groupId);
+    await drainOutbox(app);
+    formerClient.events.length = 0;
+
+    await expireCheckin(cleaner.sql, checkin.id);
+    await app.checkinScheduler.runOnce();
+    await drainOutbox(app);
+
+    expect(push.recipients).toEqual([memberToken]);
+    expect(push.recipients).not.toContain(formerToken);
+    await formerClient.expectNoEvent((e) => e.type === "CHECKIN_OVERDUE");
+  });
+
+  it("OVERDUE -> SAFE pelo dono depois do vencimento; o scheduler não volta a mexer", async () => {
+    const owner = await registerUser(app);
+    const groupId = await createGroup(app, owner);
+    const checkin = await createCheckin(app, owner, groupId);
+    await expireCheckin(cleaner.sql, checkin.id);
+    await app.checkinScheduler.runOnce();
+    expect((await statusOf(checkin.id)).status).toBe("OVERDUE");
+
+    const safe = await checkinAction(app, owner, checkin.id, "safe");
+    expect(safe.statusCode).toBe(200);
+    expect(safe.json()).toMatchObject({ status: "SAFE" });
+    expect(typeof safe.json().overdueAt).toBe("string");
+    expect(typeof safe.json().confirmedAt).toBe("string");
+    expect(await app.checkinScheduler.runOnce()).toBe(0);
+    expect((await statusOf(checkin.id)).status).toBe("SAFE");
   });
 });

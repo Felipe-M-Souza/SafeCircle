@@ -2,6 +2,7 @@ import { AppState, type AppStateStatus } from "react-native";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { AuthContext } from "../../../auth/AuthContext";
 import { ApiError, type SafetyCheckin } from "../../../lib/api";
+import { DEADLINE_RESYNC_DELAYS_MS } from "../../../lib/deadline-resync";
 import { RealtimeContext } from "../../../realtime/RealtimeProvider";
 import {
   createAuthValue,
@@ -31,6 +32,15 @@ function checkin(overrides: Partial<SafetyCheckin> = {}): SafetyCheckin {
   };
 }
 const other = { id: "user-2", name: "Maria" };
+
+/** Avança o relógio em passos, re-renderizando entre um tique e outro. */
+async function advance(ms: number, stepMs = 1000): Promise<void> {
+  for (let elapsed = 0; elapsed < ms; elapsed += stepMs) {
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(Math.min(stepMs, ms - elapsed));
+    });
+  }
+}
 
 describe("CheckinDetailsScreen", () => {
   beforeEach(() => {
@@ -87,7 +97,10 @@ describe("CheckinDetailsScreen", () => {
       jest.advanceTimersByTime(4000);
     });
     await waitFor(() => expect(api.getCheckin).toHaveBeenCalledTimes(2));
-    expect(screen.getByText("Aguardando confirmação")).toBeOnTheScreen();
+    // Nem "Aguardando confirmação" (ativo) nem "seguro": estado intermediário.
+    expect(screen.getByText("Prazo atingido")).toBeOnTheScreen();
+    expect(screen.queryByText("Aguardando confirmação")).not.toBeOnTheScreen();
+    expect(screen.queryByText("Confirmou que está bem")).not.toBeOnTheScreen();
     expect(
       screen.getByText("Prazo encerrado. Aguardando confirmação do servidor..."),
     ).toBeOnTheScreen();
@@ -108,7 +121,37 @@ describe("CheckinDetailsScreen", () => {
     });
     expect(await screen.findByText("O prazo venceu sem confirmação")).toBeOnTheScreen();
     expect(screen.getByText("Seu check-in venceu sem confirmação.")).toBeOnTheScreen();
+    expect(screen.getByText("Confirme quando estiver em segurança.")).toBeOnTheScreen();
     await view.unmount();
+  });
+
+  it("contador zerado com scheduler atrasado e sem realtime: resync com backoff converge para OVERDUE e para", async () => {
+    const soon = checkin({ dueAt: new Date(NOW.getTime() + 3000).toISOString() });
+    const server = { overdue: false };
+    const api = createMockApi({
+      getCheckin: jest.fn(async () =>
+        server.overdue ? { ...soon, status: "OVERDUE" as const, overdueAt: soon.dueAt } : soon,
+      ),
+    });
+    await renderWithAuth(<CheckinDetailsScreen nav={createMockNav()} checkinId="checkin-1" />, {
+      api,
+    });
+    expect(await screen.findByText("Faltam 3 s")).toBeOnTheScreen();
+
+    await advance(4000);
+    expect(api.getCheckin).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Prazo atingido")).toBeOnTheScreen();
+
+    server.overdue = true;
+    await advance(DEADLINE_RESYNC_DELAYS_MS[1]!);
+    expect(api.getCheckin).toHaveBeenCalledTimes(3);
+    expect(screen.getByText("O prazo venceu sem confirmação")).toBeOnTheScreen();
+    expect(screen.getByText("Confirme quando estiver em segurança.")).toBeOnTheScreen();
+    expect(screen.getByText("ESTOU BEM")).toBeOnTheScreen();
+    expect(screen.queryByText(/^Faltam/)).not.toBeOnTheScreen();
+
+    await advance(5 * 60_000, 10_000);
+    expect(api.getCheckin).toHaveBeenCalledTimes(3);
   });
 
   it("dono em OVERDUE confirma ESTOU BEM (OVERDUE -> SAFE); sem cancelar", async () => {
@@ -150,6 +193,25 @@ describe("CheckinDetailsScreen", () => {
     ).toBeOnTheScreen();
     expect(screen.queryByText("ESTOU BEM")).not.toBeOnTheScreen();
     expect(screen.queryByText(/perigo/i)).not.toBeOnTheScreen();
+  });
+
+  it("membro com nome vazio: o aviso não fica com texto quebrado", async () => {
+    const api = createMockApi({
+      getCheckin: jest.fn(async () =>
+        checkin({
+          user: { id: "user-3", name: "  " },
+          status: "OVERDUE",
+          overdueAt: NOW.toISOString(),
+        }),
+      ),
+    });
+    await renderWithAuth(<CheckinDetailsScreen nav={createMockNav()} checkinId="checkin-1" />, {
+      api,
+    });
+    expect(await screen.findByText("Check-in não confirmado")).toBeOnTheScreen();
+    expect(screen.getByText("O prazo do check-in venceu sem confirmação.")).toBeOnTheScreen();
+    expect(screen.queryByText(/O prazo de\s+venceu/)).not.toBeOnTheScreen();
+    expect(screen.queryByText(/\s{2,}/)).not.toBeOnTheScreen();
   });
 
   it("evento realtime do check-in e ressincronização recarregam via REST; erro em pt-BR", async () => {
