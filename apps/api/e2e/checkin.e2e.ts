@@ -91,6 +91,21 @@ describe("E2E check-in", () => {
     expect(overdue.json.status).toBe("OVERDUE");
     expect(overdue.json.overdueAt).not.toBeNull();
 
+    // Regressão RC (CHECKIN-OVERDUE-ANDROID-01): a Home da dona usa
+    // GET /checkins?status=ACTIVE|OVERDUE — o check-in sai de "ativo" e NÃO
+    // vira SAFE sozinho.
+    const ownerActive = await api.call<unknown[]>("GET", "/checkins?status=ACTIVE", {
+      token: ana.accessToken,
+    });
+    const ownerOverdue = await api.call<Array<{ id: string; confirmedAt: string | null }>>(
+      "GET",
+      "/checkins?status=OVERDUE",
+      { token: ana.accessToken },
+    );
+    expect(ownerActive.json).toEqual([]);
+    expect(ownerOverdue.json.map((c) => c.id)).toEqual([checkinId]);
+    expect(ownerOverdue.json[0]?.confirmedAt).toBeNull();
+
     // O push do vencimento saiu pela outbox (provedor noop marca como enviado).
     await waitUntil(async () => {
       const [row] = await sql<{ status: string }[]>`
@@ -100,13 +115,30 @@ describe("E2E check-in", () => {
       return row?.status === "PROCESSED";
     }, 20_000);
 
-    // Confirmar depois de vencido continua possível.
+    // Efeitos únicos: o scheduler real rodou vários ciclos desde o vencimento.
+    const effects = await sql<{ event_type: string; count: number }[]>`
+      SELECT event_type, count(*)::int AS count FROM outbox_events
+       WHERE aggregate_id = ${checkinId} AND event_type LIKE '%CHECKIN_OVERDUE'
+       GROUP BY event_type ORDER BY event_type
+    `;
+    expect(effects).toEqual([
+      { event_type: "AUDIT_CHECKIN_OVERDUE", count: 1 },
+      { event_type: "PUSH_CHECKIN_OVERDUE", count: 1 },
+      { event_type: "REALTIME_CHECKIN_OVERDUE", count: 1 },
+    ]);
+    expect(socketBruno.events.filter((e) => e.type === "CHECKIN_OVERDUE")).toHaveLength(1);
+
+    // Confirmar depois de vencido continua possível: OVERDUE -> SAFE.
     const safe = await api.call<{ status: string }>("POST", `/checkins/${checkinId}/safe`, {
       token: ana.accessToken,
     });
     expect(safe.status).toBe(200);
     expect(safe.json.status).toBe("SAFE");
     await socketBruno.waitFor((e) => e.type === "CHECKIN_SAFE");
+    const final = await api.call<{ status: string }>("GET", `/checkins/${checkinId}`, {
+      token: bruno.accessToken,
+    });
+    expect(final.json.status).toBe("SAFE");
     await socketBruno.close();
   });
 

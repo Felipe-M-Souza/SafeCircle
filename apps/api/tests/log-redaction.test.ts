@@ -8,6 +8,7 @@ import { authHeaders, registerUser, type TestUser } from "./helpers/auth.js";
 import { createGroup } from "./helpers/groups.js";
 import { FakePushProvider } from "../src/infrastructure/push/fake-push-provider.js";
 import { fakeExpoToken } from "./helpers/push.js";
+import { createCheckin, expireCheckin } from "./helpers/checkins.js";
 import { createJourney, expireJourney } from "./helpers/journeys.js";
 
 /**
@@ -189,6 +190,34 @@ describe("Redaction de logs", () => {
     expect(entry?.groupId).toBe(groupId);
     const text = loggedText();
     for (const forbidden of ["Rua Secreta", "Nome Muito Pessoal", owner.email]) {
+      expect(text).not.toContain(forbidden);
+    }
+  });
+
+  it("checkin_marked_overdue é logado em info com IDs, sem nome ou e-mail", async () => {
+    const owner = await registerUser(app, { name: "Nome Muito Pessoal" });
+    const groupId = await createGroup(app, owner);
+    const checkin = await createCheckin(app, owner, groupId);
+    await expireCheckin(cleaner.sql, checkin.id);
+    captured = [];
+
+    expect(await app.checkinScheduler.runOnce()).toBe(1);
+
+    const entry = captured
+      .map((line) => {
+        try {
+          return JSON.parse(line) as Record<string, unknown>;
+        } catch {
+          return null;
+        }
+      })
+      .find((item) => item?.event === "checkin_marked_overdue");
+    expect(entry).toBeTruthy();
+    expect(entry?.level).toBe(30); // info: visível em produção
+    expect(entry?.checkinId).toBe(checkin.id);
+    expect(entry?.groupId).toBe(groupId);
+    const text = loggedText();
+    for (const forbidden of ["Nome Muito Pessoal", owner.email]) {
       expect(text).not.toContain(forbidden);
     }
   });
