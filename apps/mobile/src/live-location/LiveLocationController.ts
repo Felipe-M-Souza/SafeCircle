@@ -2,6 +2,7 @@ import { strings, translateErrorCode, translateApiError } from "../i18n/pt-BR";
 import {
   ApiError,
   type ApiClient,
+  type LiveLocationPoint,
   type LiveLocationState,
   type LiveLocationUpdateInput,
 } from "../lib/api";
@@ -62,6 +63,15 @@ export interface SharingSnapshot {
   state: SharingState;
   /** Instante (ms) do último envio bem-sucedido. */
   lastSentAt: number | null;
+  /**
+   * Último ponto que o backend **aceitou e gravou** nesta sessão (RC bugfix).
+   * Permite à própria tela mostrar a posição assim que ela existe, sem depender
+   * do evento realtime nem de sair e voltar. Nunca é inventado: só é preenchido
+   * depois de um envio bem-sucedido, com a amostra real do GPS.
+   */
+  lastPoint: LiveLocationPoint | null;
+  /** Instante (ms) em que o compartilhamento ficou ativo; mede a espera pelo 1º ponto. */
+  activeSince: number | null;
   /** Mensagem pt-BR quando a ativação falhou ou a sessão foi encerrada por erro. */
   error: string | null;
   permission: LiveLocationPermission | null;
@@ -79,6 +89,8 @@ export class LiveLocationController {
   private snapshot: SharingSnapshot = {
     state: "INACTIVE",
     lastSentAt: null,
+    lastPoint: null,
+    activeSince: null,
     error: null,
     permission: null,
   };
@@ -125,7 +137,13 @@ export class LiveLocationController {
   /** Ativa o compartilhamento (após o consentimento explícito na UI). */
   async start(): Promise<boolean> {
     if (this.isActive() || this.snapshot.state === "STARTING") return true;
-    this.update({ state: "STARTING", error: null });
+    this.update({
+      state: "STARTING",
+      error: null,
+      lastSentAt: null,
+      lastPoint: null,
+      activeSince: null,
+    });
 
     const permission = await this.requestPermission();
     if (permission !== "granted") {
@@ -149,19 +167,27 @@ export class LiveLocationController {
       return false;
     }
 
-    this.uploader = new LiveLocationUploader({
+    // Callbacks só valem para o uploader DESTA sessão: um envio em voo de uma
+    // sessão anterior (parar → ativar de novo) não pode restaurar o ponto velho
+    // nem mexer no estado da sessão nova.
+    const uploader: LiveLocationUploader = new LiveLocationUploader({
       send: (point) => this.transport.send(point),
       now: this.now,
-      onSent: (_point, sentAt) => this.update({ lastSentAt: sentAt }),
+      onSent: (point, sentAt) => {
+        if (this.uploader !== uploader) return;
+        this.update({ lastSentAt: sentAt, lastPoint: toPointView(point, sentAt) });
+      },
       onStatus: (status: UploaderStatus) => {
-        if (!this.isActive()) return;
+        if (this.uploader !== uploader || !this.isActive()) return;
         this.update({ state: status === "degraded" ? "DEGRADED" : "ACTIVE" });
       },
       onFatal: (error) => {
+        if (this.uploader !== uploader) return;
         // Backend recusou definitivamente (sessão/alerta encerrado, sem permissão).
         void this.stop({ notifyBackend: false, error: translateErrorCode(error.code) });
       },
     });
+    this.uploader = uploader;
 
     try {
       this.watcher = await this.watch((sample) => this.uploader?.enqueue(sample));
@@ -172,7 +198,7 @@ export class LiveLocationController {
       return false;
     }
 
-    this.update({ state: "ACTIVE", permission, error: null });
+    this.update({ state: "ACTIVE", permission, error: null, activeSince: this.now() });
     return true;
   }
 
@@ -188,7 +214,12 @@ export class LiveLocationController {
     this.uploader?.stop();
     this.uploader = null;
     if (wasRunning || this.snapshot.state === "STARTING") {
-      this.update({ state: "STOPPED", error: options.error ?? null });
+      this.update({
+        state: "STOPPED",
+        error: options.error ?? null,
+        lastPoint: null,
+        activeSince: null,
+      });
     }
     if (options.notifyBackend !== false && wasRunning) {
       try {
@@ -214,6 +245,20 @@ export class LiveLocationController {
       // Erro de rede: mantém; o uploader já lida com falhas temporárias.
     }
   }
+}
+
+/** Ponto aceito pelo backend, no formato que a tela já renderiza. */
+function toPointView(point: LiveLocationUpdateInput, sentAt: number): LiveLocationPoint {
+  return {
+    latitude: point.latitude,
+    longitude: point.longitude,
+    accuracy: point.accuracy ?? null,
+    altitude: point.altitude ?? null,
+    heading: point.heading ?? null,
+    speed: point.speed ?? null,
+    capturedAt: point.capturedAt,
+    receivedAt: new Date(sentAt).toISOString(),
+  };
 }
 
 // ------------------------------------------------------------------

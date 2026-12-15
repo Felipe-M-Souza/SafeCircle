@@ -64,17 +64,17 @@ Legenda de colunas: A = Android emulador atual · A-1 = Android versão anterior
 
 ## 5. Tela bloqueada e segundo plano (ADR 0015)
 
-| #   | Teste                                                                        | A            | A-1          | AF           | iS           | iF           |
-| --- | ---------------------------------------------------------------------------- | ------------ | ------------ | ------------ | ------------ | ------------ |
-| 5.1 | UI diz que a localização é atualizada enquanto o app está aberto             | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED |
-| 5.2 | App em segundo plano → updates **param** (por design); ao voltar, retomam    | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED |
-| 5.3 | Tela bloqueada → idem                                                        | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED |
-| 5.4 | Com o compartilhamento ligado, aparece a notificação fixa do SafeCircle      | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED |
-| 5.5 | Tela bloqueada por 5 min: o outro aparelho continua vendo a posição avançar  | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED |
-| 5.6 | App em segundo plano (outro app aberto): a posição continua atualizando      | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED |
-| 5.7 | Parar o compartilhamento remove a notificação fixa imediatamente             | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED |
-| 5.8 | Fechar o app (swipe) encerra o compartilhamento e a notificação              | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED |
-| 5.9 | Sem compartilhamento ativo, nenhuma notificação fixa e nenhum consumo de GPS | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED |
+| #   | Teste                                                                                   | A            | A-1          | AF           | iS           | iF           |
+| --- | --------------------------------------------------------------------------------------- | ------------ | ------------ | ------------ | ------------ | ------------ |
+| 5.1 | UI diz que a posição segue com a tela bloqueada/segundo plano e cita a notificação fixa | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED |
+| 5.2 | App em segundo plano → updates **continuam** (serviço em primeiro plano)                | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED |
+| 5.3 | Tela bloqueada → updates continuam; notificação fixa visível                            | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED |
+| 5.4 | Com o compartilhamento ligado, aparece a notificação fixa do SafeCircle                 | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED |
+| 5.5 | Tela bloqueada por 5 min: o outro aparelho continua vendo a posição avançar             | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED |
+| 5.6 | App em segundo plano (outro app aberto): a posição continua atualizando                 | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED |
+| 5.7 | Parar o compartilhamento remove a notificação fixa imediatamente                        | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED |
+| 5.8 | Fechar o app (swipe) encerra o compartilhamento e a notificação                         | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED |
+| 5.9 | Sem compartilhamento ativo, nenhuma notificação fixa e nenhum consumo de GPS            | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED | NOT EXECUTED |
 
 ## 6. Push real (SOS, check-in vencido, trajeto atrasado — cada um)
 
@@ -226,6 +226,34 @@ Check-ins têm prazo mínimo de 5 minutos.
 Automação: `CheckinsHomeSection.test.tsx`, `CheckinDetailsScreen.test.tsx`,
 `i18n/__tests__/overdue-copy.test.ts` (mobile); `checkin-scheduler.test.ts`
 (API) e `e2e/checkin.e2e.ts` (scheduler real).
+
+## 16. Bugfix RC — localização ao vivo aparece na mesma tela
+
+### LIVE-LOCATION-FIRST-RENDER-ANDROID-01 — 1ª posição sem sair e voltar
+
+Pré-requisito: APK gerado a partir do commit da correção; um alerta ativo (ou
+um trajeto com localização ao vivo ligada) criado pelo aparelho em teste.
+Comportamento oficial (ADR 0015): o compartilhamento só começa com o app aberto
+e por toque da pessoa; depois continua com a tela bloqueada ou em segundo
+plano, com notificação fixa; fechar o app encerra.
+
+| Passo | Ação                                                                  | Esperado                                                                                               | AF           |
+| ----- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------ |
+| 1     | Abrir a tela do alerta (seção "Localização ao vivo")                  | CTA "ATIVAR LOCALIZAÇÃO AO VIVO"                                                                       | NOT EXECUTED |
+| 2     | Ativar e consentir ("Compartilhar"), aceitando a permissão            | "Ativa", "Obtendo localização…", mapa vazio (sem coordenada inventada); notificação fixa do SafeCircle | NOT EXECUTED |
+| 3     | **Não sair da tela**                                                  | —                                                                                                      | NOT EXECUTED |
+| 4     | Aguardar a primeira posição (normalmente poucos segundos ao ar livre) | O mapa aparece **na mesma tela**, com marcador; some "Obtendo localização…"                            | NOT EXECUTED |
+| 5     | Conferir os dados                                                     | "Última atualização há X s" e "Precisão aproximada: N m" coerentes                                     | NOT EXECUTED |
+| 6     | Tocar em centralizar no mapa                                          | Mapa volta à posição atual                                                                             | NOT EXECUTED |
+| 7     | Parar ("PARAR" → "Sim, parar")                                        | CTA volta; notificação fixa some                                                                       | NOT EXECUTED |
+| 8     | Ativar de novo                                                        | Volta a "Obtendo localização…" e o mapa aparece de novo sem sair da tela                               | NOT EXECUTED |
+| 9     | Repetir com o **GPS desligado** no início                             | Após ~30 s: "Ainda sem posição do GPS…"; ao ligar o GPS, o mapa aparece sem sair da tela               | NOT EXECUTED |
+| 10    | Repetir com a permissão **negada** e depois concedida (Configurações) | Negada: mensagem clara e nada "ativo"; concedida: passos 2–4 funcionam                                 | NOT EXECUTED |
+| 11    | Com o compartilhamento ligado, bloquear a tela por 2 min e voltar     | No outro aparelho a posição avançou; na volta, a própria tela mostra a posição atual                   | NOT EXECUTED |
+| 12    | Repetir os passos 1–5 na tela do **trajeto** (localização ligada)     | Mesmo comportamento                                                                                    | NOT EXECUTED |
+
+Automação: `LiveLocationSection.test.tsx` ("primeira posição na mesma tela") e
+`JourneyLiveLocationSection.test.tsx` (regressão RC).
 
 ## Registro de execução
 

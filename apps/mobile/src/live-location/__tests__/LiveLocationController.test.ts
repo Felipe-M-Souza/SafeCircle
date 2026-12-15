@@ -115,6 +115,41 @@ describe("LiveLocationController", () => {
     expect(controller.getSnapshot().lastSentAt).not.toBeNull();
   });
 
+  it("envio em voo de uma sessão anterior não restaura o ponto velho após parar e ativar de novo", async () => {
+    const { api, controller, emit } = setup();
+    let resolveOld: (() => void) | null = null;
+    api.sendLiveLocation.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveOld = () => resolve({ sessionId: "session-1", point: {} as LiveLocationPoint });
+        }),
+    );
+    expect(await controller.start()).toBe(true);
+    emit(sample);
+    await flushPromises();
+    expect(resolveOld).not.toBeNull();
+
+    await controller.stop();
+    expect(await controller.start()).toBe(true);
+    expect(controller.getSnapshot()).toMatchObject({ lastPoint: null, lastSentAt: null });
+
+    // A resposta atrasada da sessão anterior chega agora: deve ser ignorada.
+    resolveOld!();
+    await flushPromises();
+    expect(controller.getSnapshot()).toMatchObject({
+      state: "ACTIVE",
+      lastPoint: null,
+      lastSentAt: null,
+    });
+
+    // O 1º ponto da sessão nova continua aparecendo normalmente.
+    emit({ ...sample, capturedAt: "2026-09-11T20:01:00.000Z" });
+    await flushPromises();
+    expect(controller.getSnapshot().lastPoint).toMatchObject({
+      capturedAt: "2026-09-11T20:01:00.000Z",
+    });
+  });
+
   it("erro do backend ao iniciar é traduzido e nada fica ligado", async () => {
     const { api, controller, watch } = setup();
     api.startLiveLocation.mockRejectedValueOnce(new ApiError("ALERT_NOT_ACTIVE", "x", 409));

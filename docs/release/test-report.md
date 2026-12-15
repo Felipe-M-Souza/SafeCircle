@@ -93,6 +93,25 @@ o texto "O prazo de venceu" quando o nome vem vazio.
 | `pnpm security:audit`      | PASS — 0 high / 0 critical (27 moderate, 5 low; ver `docs/security/vulnerability-waivers.md`)                                                                                                                                        |
 | CHECKIN-OVERDUE-ANDROID-01 | NOT EXECUTED — exige aparelho; roteiro em `manual-device-test-plan.md` §15                                                                                                                                                           |
 
+## Bugfix RC — localização ao vivo na mesma tela (2026-12-15)
+
+Causa raiz: ao ativar, a tela fazia uma única leitura REST logo depois de
+assinar o GPS, antes de existir qualquer posição. Daí em diante só o evento
+realtime atualizava a tela. Sem esse evento (WebSocket caído ou atrasado), o
+mapa ficava vazio até sair e voltar. A correção usa o ponto aceito pelo
+backend (`onSent` do uploader) como estado local da própria tela, reconcilia
+por REST no 1º envio e depois no máximo a cada 15 s, mostra "Obtendo
+localização…" sem coordenada inventada e, após 30 s sem GPS, uma dica com
+retomada. Backend inalterado. Comportamento em segundo plano confirmado como o
+do ADR 0015 (serviço em primeiro plano, sem `ACCESS_BACKGROUND_LOCATION`);
+docs desatualizadas que ainda diziam "só com o app aberto" foram alinhadas.
+
+| Suíte                                 | Resultado                                                                                                                                                                    |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm release:check`                  | PASS — lint, format, typecheck, build; API 43 arquivos / 542 testes; mobile 47 suítes / 279 testes; `e2e:api` 22 cenários; `db:check`, drizzle-kit check, `release:blockers` |
+| `pnpm security:audit`                 | PASS — 0 high / 0 critical (27 moderate, 5 low)                                                                                                                              |
+| LIVE-LOCATION-FIRST-RENDER-ANDROID-01 | NOT EXECUTED — exige aparelho; roteiro em `manual-device-test-plan.md` §16                                                                                                   |
+
 ## NOT EXECUTED — e por quê
 
 | Item                                                          | Motivo                                                                                                                                                                             |
