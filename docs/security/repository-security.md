@@ -68,6 +68,16 @@ SHAs fixados nesta fase (verificados via API do GitHub em 2026-09-15):
 
 Dependabot (`github-actions`) propõe a atualização desses SHAs.
 
+**CodeQL desativado por inatividade.** Em repositório público, o GitHub
+desativa um workflow com `schedule` após 60 dias sem atividade no repositório
+(estado `disabled_inactivity` em Actions → CodeQL). Isso desliga também o
+gatilho `pull_request`: PRs abertos nesse intervalo ficam sem o check do
+CodeQL. Ocorreu em 2026-12-15 (run agendado #97; `main` sem commits desde
+2026-09-18), atingindo os PRs #47 e #48. Correção: Actions → CodeQL → **Enable
+workflow** e, para um PR já aberto, Actions → CodeQL → **Run workflow** na
+branch do PR (`workflow_dispatch`) ou um novo push nela. O evento perdido não é
+reprocessado sozinho.
+
 ## Revisão
 
 | Item                                                                       | Verificado em | Por |

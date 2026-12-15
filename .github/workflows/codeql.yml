@@ -8,6 +8,12 @@ on:
   schedule:
     # Segundas, 06:00 UTC: pega queries novas mesmo sem commit na semana.
     - cron: "0 6 * * 1"
+  # Recuperação manual. Em repositório público, o GitHub desativa um workflow
+  # com `schedule` após 60 dias sem atividade (estado `disabled_inactivity`), e
+  # isso desliga também o `pull_request`. Os eventos perdidos nesse intervalo
+  # não são reprocessados quando o workflow é reativado: este gatilho permite
+  # analisar a branch de um PR sem commit vazio. Não substitui o `pull_request`.
+  workflow_dispatch:
 
 # Só o necessário para publicar os resultados na aba Security (Phase 11).
 permissions:
