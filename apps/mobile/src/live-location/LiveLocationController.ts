@@ -167,20 +167,27 @@ export class LiveLocationController {
       return false;
     }
 
-    this.uploader = new LiveLocationUploader({
+    // Callbacks só valem para o uploader DESTA sessão: um envio em voo de uma
+    // sessão anterior (parar → ativar de novo) não pode restaurar o ponto velho
+    // nem mexer no estado da sessão nova.
+    const uploader: LiveLocationUploader = new LiveLocationUploader({
       send: (point) => this.transport.send(point),
       now: this.now,
-      onSent: (point, sentAt) =>
-        this.update({ lastSentAt: sentAt, lastPoint: toPointView(point, sentAt) }),
+      onSent: (point, sentAt) => {
+        if (this.uploader !== uploader) return;
+        this.update({ lastSentAt: sentAt, lastPoint: toPointView(point, sentAt) });
+      },
       onStatus: (status: UploaderStatus) => {
-        if (!this.isActive()) return;
+        if (this.uploader !== uploader || !this.isActive()) return;
         this.update({ state: status === "degraded" ? "DEGRADED" : "ACTIVE" });
       },
       onFatal: (error) => {
+        if (this.uploader !== uploader) return;
         // Backend recusou definitivamente (sessão/alerta encerrado, sem permissão).
         void this.stop({ notifyBackend: false, error: translateErrorCode(error.code) });
       },
     });
+    this.uploader = uploader;
 
     try {
       this.watcher = await this.watch((sample) => this.uploader?.enqueue(sample));
