@@ -3,11 +3,14 @@ import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { strings } from "../i18n/pt-BR";
 import type { EmergencyAlert } from "../lib/api";
 import {
+  FIRST_FIX_HINT_AFTER_MS,
   isStale,
+  pickLatestPoint,
   secondsSince,
   useLiveLocationSharing,
   useLiveLocationView,
   useNow,
+  useReconcileOnOwnUpdate,
 } from "../live-location/useLiveLocation";
 import { colors } from "../theme/colors";
 import { LiveLocationMap } from "./LiveLocationMap";
@@ -43,6 +46,14 @@ export function LiveLocationSection({
   const snapshot = sharing.snapshot;
   const sharingState = snapshot?.state ?? "INACTIVE";
   const isSharing = sharingState === "ACTIVE" || sharingState === "DEGRADED";
+  // A própria tela não depende do realtime: o 1º ponto gravado já recarrega.
+  useReconcileOnOwnUpdate(snapshot?.lastSentAt, view.reload);
+  const ownPoint = isSharing ? (snapshot?.lastPoint ?? null) : null;
+  const waitingFirstFix = isSharing && !ownPoint && !view.state?.latest;
+  const slowFirstFix =
+    waitingFirstFix &&
+    snapshot?.activeSince != null &&
+    now - snapshot.activeSince > FIRST_FIX_HINT_AFTER_MS;
 
   async function handleStart() {
     setBusy(true);
@@ -66,7 +77,7 @@ export function LiveLocationSection({
     }
   }
 
-  const latest = view.state?.latest ?? null;
+  const latest = pickLatestPoint(view.state?.latest ?? null, ownPoint);
   const stale = latest ? isStale(latest.receivedAt, now) : false;
   const serverStatus = view.state?.status ?? "INACTIVE";
 
@@ -89,6 +100,8 @@ export function LiveLocationSection({
             </Text>
             {sharingState === "DEGRADED" ? <Text style={styles.muted}>{t.degraded}</Text> : null}
             <Text style={styles.body}>{t.creatorNote}</Text>
+            {waitingFirstFix ? <Text style={styles.muted}>{t.acquiringPosition}</Text> : null}
+            {slowFirstFix ? <Text style={styles.error}>{t.noFixYet}</Text> : null}
             {snapshot?.lastSentAt ? (
               <Text style={styles.muted}>
                 {t.lastUpdate(Math.max(0, Math.round((now - snapshot.lastSentAt) / 1000)))}
@@ -168,7 +181,7 @@ export function LiveLocationSection({
       ) : null}
 
       {/* Todos: visualização (mapa + estado) */}
-      {serverStatus === "INACTIVE" ? (
+      {serverStatus === "INACTIVE" && !isSharing ? (
         isCreator ? null : (
           <Text style={styles.muted}>{t.notSharing}</Text>
         )

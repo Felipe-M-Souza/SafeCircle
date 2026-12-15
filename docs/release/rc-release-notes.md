@@ -55,9 +55,16 @@ vivo é atualizada enquanto o SafeCircle está aberto, as permissões de
 background estão bloqueadas na configuração nativa e as declarações das lojas
 dizem que não há coleta em segundo plano. Detalhes no ADR 0013 §5.
 
+> **Substituída em 2026-09-17 pelo ADR 0015:** o compartilhamento continua com
+> a tela bloqueada e em segundo plano por meio de um serviço em primeiro plano
+> (notificação fixa), sem `ACCESS_BACKGROUND_LOCATION`. Só começa com o app
+> aberto e por toque da pessoa; fechar o app encerra.
+
 ## Limitações
 
-- Localização ao vivo só com o app aberto.
+- Localização ao vivo começa só com o app aberto; continua com a tela
+  bloqueada (serviço em primeiro plano, ADR 0015) e para se o app for fechado
+  ou o sistema encerrar o processo.
 - Rate limiting e freio de login são por instância (réplicas multiplicam o teto).
 - Push é at-least-once: pode chegar duplicado raramente.
 - Coordenadas vêm do GPS do aparelho e não são verificadas (spoofing possível).
@@ -68,17 +75,17 @@ dizem que não há coleta em segundo plano. Detalhes no ADR 0013 §5.
 
 ## Known issues
 
-| ID        | Severidade | Descrição                                                                                                | Estado                |
-| --------- | ---------- | -------------------------------------------------------------------------------------------------------- | --------------------- |
-| KNOWN-001 | MEDIUM     | Rate limit por instância                                                                                 | ACCEPTED              |
-| KNOWN-002 | MEDIUM     | Push at-least-once pode duplicar raramente                                                               | ACCEPTED              |
-| KNOWN-003 | MEDIUM     | GPS pode ser spoofed                                                                                     | ACCEPTED              |
-| KNOWN-004 | MEDIUM     | Localização ao vivo só em primeiro plano                                                                 | ACCEPTED (decisão v1) |
-| KNOWN-005 | MEDIUM     | Sem troca/recuperação de senha                                                                           | ACCEPTED (Phase 13)   |
-| KNOWN-006 | LOW        | Sem MFA                                                                                                  | ACCEPTED              |
-| KNOWN-007 | LOW        | Enumeração via cadastro (409)                                                                            | ACCEPTED              |
-| KNOWN-008 | LOW        | Exportação de dados sem tela no app                                                                      | ACCEPTED (Phase 13)   |
-| KNOWN-009 | LOW        | Séries de métricas crescem com rotas/status novos (não com usuários) — 442→500 sob carga, estável depois | ACCEPTED              |
+| ID        | Severidade | Descrição                                                                                                | Estado              |
+| --------- | ---------- | -------------------------------------------------------------------------------------------------------- | ------------------- |
+| KNOWN-001 | MEDIUM     | Rate limit por instância                                                                                 | ACCEPTED            |
+| KNOWN-002 | MEDIUM     | Push at-least-once pode duplicar raramente                                                               | ACCEPTED            |
+| KNOWN-003 | MEDIUM     | GPS pode ser spoofed                                                                                     | ACCEPTED            |
+| KNOWN-004 | MEDIUM     | Localização ao vivo só em primeiro plano — substituída pelo ADR 0015 (serviço em primeiro plano)         | RESOLVED (ADR 0015) |
+| KNOWN-005 | MEDIUM     | Sem troca/recuperação de senha                                                                           | ACCEPTED (Phase 13) |
+| KNOWN-006 | LOW        | Sem MFA                                                                                                  | ACCEPTED            |
+| KNOWN-007 | LOW        | Enumeração via cadastro (409)                                                                            | ACCEPTED            |
+| KNOWN-008 | LOW        | Exportação de dados sem tela no app                                                                      | ACCEPTED (Phase 13) |
+| KNOWN-009 | LOW        | Séries de métricas crescem com rotas/status novos (não com usuários) — 442→500 sob carga, estável depois | ACCEPTED            |
 
 ## Pendências para declarar `RC READY`
 

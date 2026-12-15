@@ -476,7 +476,9 @@ Metas internas de trabalho, **não** garantia contratual:
   atual depende de ordem.
 - **Falha de auditoria não desfaz a operação** de negócio, mas desde a Phase 10
   o evento é reprocessado até entrar na trilha (12 tentativas, sem expiração).
-- **Localização ao vivo só em primeiro plano** (ADRs 0007, 0009).
+- **Localização ao vivo** começa só com o app aberto e continua com a tela
+  bloqueada por serviço em primeiro plano (notificação fixa); fechar o app ou o
+  sistema encerrar o processo para o compartilhamento (ADR 0015).
 - **Sem tracing distribuído, APM ou dashboards hospedados**: a correlação é por
   `requestId` no log e as métricas são expostas para coleta externa.
 

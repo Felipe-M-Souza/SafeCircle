@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../auth/AuthContext";
-import type { LiveLocationHistory, LiveLocationState } from "../lib/api";
+import type { LiveLocationHistory, LiveLocationPoint, LiveLocationState } from "../lib/api";
 import type { RealtimeEvent } from "../realtime/events";
 import { useRealtimeEvents } from "../realtime/RealtimeProvider";
 import {
@@ -11,6 +11,54 @@ import {
 
 /** Sem update há mais de 30 s a posição é considerada desatualizada. */
 export const STALE_AFTER_MS = 30_000;
+
+/**
+ * Reconciliação REST da própria tela de quem compartilha: imediata no primeiro
+ * ponto gravado e, depois, no máximo a cada 15 s — metade do limite de
+ * desatualização, para a tela nunca parecer parada mesmo sem realtime.
+ */
+export const OWN_RECONCILE_MIN_INTERVAL_MS = 15_000;
+
+/** Sem nenhum ponto depois disso, a tela avisa que o GPS ainda não respondeu. */
+export const FIRST_FIX_HINT_AFTER_MS = 30_000;
+
+/**
+ * RC bugfix (LIVE-LOCATION-FIRST-RENDER-ANDROID-01): a tela de quem compartilha
+ * fazia uma única consulta logo após ativar — antes de existir o primeiro ponto
+ * — e dependia só do evento realtime para descobrir a posição. Sem o evento, o
+ * mapa só aparecia saindo e voltando. Aqui ela recarrega via REST assim que o
+ * controller confirma o primeiro envio.
+ */
+export function useReconcileOnOwnUpdate(
+  lastSentAt: number | null | undefined,
+  reload: () => Promise<void>,
+): void {
+  const lastReloadRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!lastSentAt) {
+      lastReloadRef.current = null;
+      return;
+    }
+    const previous = lastReloadRef.current;
+    if (previous === null || lastSentAt - previous >= OWN_RECONCILE_MIN_INTERVAL_MS) {
+      lastReloadRef.current = lastSentAt;
+      void reload();
+    }
+  }, [lastSentAt, reload]);
+}
+
+/**
+ * Posição a exibir: a mais recente entre a do servidor e a que o próprio
+ * aparelho acabou de gravar. Nunca inventa coordenada — sem nenhuma, `null`.
+ */
+export function pickLatestPoint(
+  server: LiveLocationPoint | null,
+  own: LiveLocationPoint | null | undefined,
+): LiveLocationPoint | null {
+  if (!own) return server;
+  if (!server) return own;
+  return new Date(own.capturedAt).getTime() > new Date(server.capturedAt).getTime() ? own : server;
+}
 
 /**
  * Estado da localização ao vivo de um alerta, para quem visualiza (membros e

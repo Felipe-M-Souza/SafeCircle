@@ -220,5 +220,7 @@ executar o plano manual.
 - iOS não configurado (sem credenciais Apple); nenhuma build iOS.
 - EAS Update não foi ativado (os profiles têm `channel`, mas o app não inclui
   `expo-updates`); EAS Hosting não configurado.
-- Background location segue desligada: v1 é foreground-only (ADR 0013).
+- Sem `ACCESS_BACKGROUND_LOCATION`: a localização ao vivo começa só com o app
+  aberto e continua com a tela bloqueada por serviço em primeiro plano, com
+  notificação fixa (ADR 0015, que substituiu o foreground-only do ADR 0013).
 - Nenhum `eas submit`, nenhuma publicação em Google Play ou App Store.

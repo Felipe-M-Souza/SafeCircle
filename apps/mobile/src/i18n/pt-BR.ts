@@ -312,6 +312,11 @@ export const ptBR = {
     degraded: "Sem conexão. A última posição será enviada quando a rede voltar.",
     notSharing: "O usuário não está compartilhando localização ao vivo.",
     waitingFirstPoint: "Localização ainda não disponível.",
+    // Compartilhamento ligado, primeiro ponto ainda não gravado: nunca um
+    // mapa com coordenada inventada.
+    acquiringPosition: "Obtendo localização…",
+    noFixYet:
+      "Ainda sem posição do GPS. Confira se a localização do aparelho está ligada; se não resolver, pare e ative de novo.",
     center: "CENTRALIZAR",
     serviceNotificationTitle: "SafeCircle: compartilhando sua localização",
     serviceNotificationBody:

@@ -1,7 +1,12 @@
 import * as Location from "expo-location";
-import { fireEvent, screen, waitFor } from "@testing-library/react-native";
+import * as TaskManager from "expo-task-manager";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import type { LiveLocationPoint, LiveLocationState, SafeJourney } from "../../lib/api";
-import { resetLiveLocationRegistry } from "../../live-location/LiveLocationController";
+import { LIVE_LOCATION_TASK } from "../../live-location/background-location";
+import {
+  resetLiveLocationRegistry,
+  stopAllLiveLocation,
+} from "../../live-location/LiveLocationController";
 import { createMockApi, renderWithAuth, testUser } from "../../test-utils/renderWithAuth";
 import { JourneyLiveLocationSection } from "../JourneyLiveLocationSection";
 
@@ -128,5 +133,73 @@ describe("JourneyLiveLocationSection", () => {
     await waitFor(() => expect(api.startJourneyLiveLocation).toHaveBeenCalledWith("journey-1"));
     expect(startUpdates).toHaveBeenCalledTimes(1);
     expect(await screen.findByText("Ativa")).toBeOnTheScreen();
+  });
+
+  it("regressão RC: 1ª posição do dono aparece na mesma tela, sem remount e sem realtime", async () => {
+    const stored: LiveLocationPoint[] = [];
+    let status: LiveLocationState["status"] = "INACTIVE";
+    const api = createMockApi({
+      getJourneyLiveLocation: jest.fn(async () => liveState(status, stored.at(-1) ?? null)),
+      getJourneyLiveLocationHistory: jest.fn(async () => ({
+        sessionId: status === "INACTIVE" ? null : "session-1",
+        points: [...stored],
+      })),
+      startJourneyLiveLocation: jest.fn(async () => {
+        status = "ACTIVE";
+        return {
+          sessionId: "session-1",
+          status: "ACTIVE" as const,
+          startedAt: NOW.toISOString(),
+          stoppedAt: null,
+        };
+      }),
+      sendJourneyLiveLocation: jest.fn(async (_id: string, input) => {
+        const p = { ...point(0), latitude: input.latitude, longitude: input.longitude };
+        stored.push(p);
+        return { sessionId: "session-1", point: p };
+      }),
+    });
+    await renderWithAuth(
+      <JourneyLiveLocationSection
+        journey={journey({ user: { id: testUser.id, name: testUser.name } })}
+        isOwner
+      />,
+      { api },
+    );
+    await fireEvent.press(await screen.findByText("ATIVAR LOCALIZAÇÃO AO VIVO"));
+    expect(await screen.findByText("Obtendo localização…")).toBeOnTheScreen();
+    expect(screen.queryByTestId("live-location-marker")).not.toBeOnTheScreen();
+
+    const handler = (
+      TaskManager as unknown as {
+        __getTask: (
+          name: string,
+        ) => (body: { data?: { locations?: Location.LocationObject[] } }) => Promise<void>;
+      }
+    ).__getTask(LIVE_LOCATION_TASK);
+    await act(async () =>
+      handler({
+        data: {
+          locations: [
+            {
+              coords: {
+                latitude: -23.55,
+                longitude: -46.63,
+                accuracy: 9,
+                altitude: null,
+                heading: null,
+                speed: null,
+                altitudeAccuracy: null,
+              },
+              timestamp: Date.now(),
+            } as Location.LocationObject,
+          ],
+        },
+      }),
+    );
+
+    await waitFor(() => expect(screen.getByTestId("live-location-marker")).toBeOnTheScreen());
+    expect(screen.queryByText("Obtendo localização…")).not.toBeOnTheScreen();
+    await act(async () => stopAllLiveLocation({ notifyBackend: false }));
   });
 });
