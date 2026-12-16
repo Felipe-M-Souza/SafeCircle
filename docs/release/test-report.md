@@ -165,6 +165,27 @@ mapas" / "Tentar novamente"; instrumentação `[SafeCircle:map]` sem coordenadas
 | CHECKIN-DURATION-SERVER-ANDROID-01              | NOT EXECUTED — exige aparelho; §18                                       |
 | LIVE-LOCATION-NATIVE-RENDER-ANDROID-03          | NOT EXECUTED — exige aparelho; §18                                       |
 
+## Locais Seguros v1 (2026-12-16)
+
+Local Seguro (nome, ponto, raio 50..1000 m, até 20 por pessoa, owner-only)
+como destino do Trajeto Seguro; entrada na área detectada no servidor uma vez
+por trajeto, sem marcar ARRIVED (ADR 0017). Executado em contêiner Linux,
+Node 22, PostgreSQL local descartável.
+
+| Suíte                                                                   | Resultado                                                                                                              |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| API — `tests/safe-places.test.ts`                                       | PASS — 44 testes (CRUD, anti-IDOR, limite 20 + 25 criações concorrentes, validações, cascata, export, snapshot, borda) |
+| API — suíte completa                                                    | PASS — 44 arquivos, 594 testes                                                                                         |
+| Concorrência de pontos (6 simultâneos → 1 entrada), 3 execuções         | PASS                                                                                                                   |
+| Mutação: sem `destination_area_entered_at IS NULL` no `UPDATE`          | FAIL no teste de concorrência (prova de que ele detecta o defeito); código restaurado                                  |
+| E2E — `pnpm e2e:api` (inclui `safe-places.e2e.ts`, cenário de 9 passos) | PASS — 9 arquivos, 25 cenários                                                                                         |
+| Mobile — Jest/RNTL                                                      | PASS — 50 suítes, 336 testes                                                                                           |
+| `pnpm release:check` (lint, format, typecheck, testes, build, db, e2e)  | PASS                                                                                                                   |
+| `drizzle-kit check` / `drizzle-kit generate`                            | PASS — sem mudanças pendentes; migration `0011` só com adições                                                         |
+| `pnpm security:audit`                                                   | PASS — 0 high / 0 critical (5 low, 28 moderate; nenhuma dependência nova)                                              |
+| `npx expo-doctor`                                                       | 18/21 — 2 checagens sem rede (`cdp.expo.dev` bloqueado no ambiente) e 9 pacotes Expo desatualizados (pré-existente)    |
+| SAFE-PLACES-CRUD-ANDROID-01 / SAFE-PLACES-JOURNEY-ANDROID-01            | NOT EXECUTED — exige aparelhos; `manual-device-test-plan.md` §19                                                       |
+
 ## NOT EXECUTED — e por quê
 
 | Item                                                          | Motivo                                                                                                                                                                             |
