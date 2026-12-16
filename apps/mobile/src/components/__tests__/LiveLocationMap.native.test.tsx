@@ -1,4 +1,4 @@
-import { Linking } from "react-native";
+import { Linking, Platform } from "react-native";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import * as Maps from "react-native-maps";
 import { LiveLocationMap, MAP_LOAD_TIMEOUT_MS, MAX_AUTO_REMOUNTS } from "../LiveLocationMap.native";
@@ -238,8 +238,14 @@ const lifecycle = Maps as unknown as {
  */
 describe("LiveLocationMap (nativo) — layout, onMapLoaded, remontagem única e fallback", () => {
   let events: { event: string; data: Record<string, unknown> }[];
+  const originalOS = Platform.OS;
+  function setPlatform(os: string) {
+    Object.defineProperty(Platform, "OS", { value: os, configurable: true });
+  }
 
   beforeEach(() => {
+    // O aparelho do relato é Android (provedor Google, onde existe onMapLoaded).
+    setPlatform("android");
     jest.useFakeTimers();
     mockedAvailable.mockReturnValue(true);
     lifecycle.__maps.length = 0;
@@ -254,6 +260,7 @@ describe("LiveLocationMap (nativo) — layout, onMapLoaded, remontagem única e 
     lifecycle.__setAutoReady(true);
     lifecycle.__setAutoLoaded(true);
     jest.useRealTimers();
+    setPlatform(originalOS);
   });
 
   function mapDrawn() {
@@ -400,5 +407,21 @@ describe("LiveLocationMap (nativo) — layout, onMapLoaded, remontagem única e 
       const text = JSON.stringify(entry.data);
       expect(text).not.toMatch(/30\.5|40\.5|latitude|longitude/);
     }
+  });
+
+  it("iOS (Apple Maps não emite onMapLoaded): sem watchdog — mapa pronto nunca vira falha nem remonta", async () => {
+    setPlatform("ios");
+    const first = at(-30.5, -40.5, "2026-12-16T10:00:00.000Z");
+    await render(<LiveLocationMap latest={first} trail={[first]} stale={false} />);
+    await layoutLiveLocationMap();
+    const map = lifecycle.__maps[0]!;
+    await act(async () => map.fireMapReady());
+
+    await act(async () => jest.advanceTimersByTime(MAP_LOAD_TIMEOUT_MS * 10));
+    expect(lifecycle.__maps).toHaveLength(1);
+    expect(map.mounted).toBe(true);
+    expect(screen.getByTestId("live-location-marker")).toBeOnTheScreen();
+    expect(screen.queryByTestId("live-location-map-failed")).not.toBeOnTheScreen();
+    expect(events.some((entry) => entry.event === "map_remount")).toBe(false);
   });
 });

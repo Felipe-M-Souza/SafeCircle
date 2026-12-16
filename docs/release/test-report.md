@@ -150,7 +150,8 @@ desenhados. O app não observava `onMapLoaded`, então "pronto mas em branco"
 era indetectável e só "sair e voltar" (nova montagem) recuperava. Além disso,
 um GoogleMap criado com contêiner 0×0 depende de `updateExtraData` para aplicar
 os limites pendentes, que o `MapViewManager` do Fabric não chama. Correção:
-MapView só montado com layout válido (> 0×0), watchdog de `onMapLoaded` (8 s)
+MapView só montado com layout válido (> 0×0), watchdog de `onMapLoaded` (8 s,
+só Android — no iOS o Apple Maps não emite `onMapLoaded` e vale o `onMapReady`)
 com UMA remontagem automática, depois cartão de falha com "Abrir no app de
 mapas" / "Tentar novamente"; instrumentação `[SafeCircle:map]` sem coordenadas.
 

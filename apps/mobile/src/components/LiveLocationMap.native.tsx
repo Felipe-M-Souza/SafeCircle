@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { Linking, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
+import {
+  Linking,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type LayoutChangeEvent,
+} from "react-native";
 import MapView, { Circle, Marker, Polyline, type Region } from "react-native-maps";
 import { strings } from "../i18n/pt-BR";
 import type { LiveLocationPoint } from "../lib/api";
@@ -100,6 +108,17 @@ interface NativeMapProps {
  * A remontagem nunca depende da coordenada (sem `key` por posição) e pontos
  * novos só movem a câmera do mesmo MapView.
  */
+/**
+ * `onMapLoaded` (tiles desenhados) só existe com o provedor Google: Android
+ * sempre; no iOS o app usa Apple Maps, que nunca dispara esse evento
+ * (react-native-maps 1.27.2, `MapView.tsx`: "iOS: Google Maps only"). Sem o
+ * sinal, o watchdog transformaria um mapa bom em falha — no iOS ele fica
+ * desligado e vale o `onMapReady`.
+ */
+export function supportsTileLoadedSignal(): boolean {
+  return Platform.OS === "android";
+}
+
 function NativeMapHost({ latest, trail, stale }: NativeMapProps): React.JSX.Element {
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const [generation, setGeneration] = useState(0);
@@ -108,10 +127,11 @@ function NativeMapHost({ latest, trail, stale }: NativeMapProps): React.JSX.Elem
   const autoRemountsRef = useRef(0);
   const mountedAtRef = useRef(0);
   const hasSize = size !== null;
+  const watchdogEnabled = supportsTileLoadedSignal();
 
   // Watchdog: sem `onMapLoaded` no prazo → 1 remontagem; depois, fallback.
   useEffect(() => {
-    if (!hasSize || loaded || failed) return;
+    if (!watchdogEnabled || !hasSize || loaded || failed) return;
     const timer = setTimeout(() => {
       if (autoRemountsRef.current < MAX_AUTO_REMOUNTS) {
         autoRemountsRef.current += 1;
@@ -123,7 +143,7 @@ function NativeMapHost({ latest, trail, stale }: NativeMapProps): React.JSX.Elem
       }
     }, MAP_LOAD_TIMEOUT_MS);
     return () => clearTimeout(timer);
-  }, [hasSize, loaded, failed, generation]);
+  }, [watchdogEnabled, hasSize, loaded, failed, generation]);
 
   const onContainerLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
