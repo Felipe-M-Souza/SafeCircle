@@ -60,6 +60,11 @@ export const AUDIT_EVENT_TYPES = [
   "JOURNEY_ARRIVED",
   "JOURNEY_CANCELLED",
   "JOURNEY_OVERDUE",
+  // Locais Seguros v1 (ADR 0017) — sem nome, sem coordenadas, sem raio.
+  "JOURNEY_DESTINATION_AREA_ENTERED",
+  "SAFE_PLACE_CREATED",
+  "SAFE_PLACE_UPDATED",
+  "SAFE_PLACE_DELETED",
 ] as const;
 
 export type AuditEventType = (typeof AUDIT_EVENT_TYPES)[number];
@@ -74,7 +79,8 @@ export type AuditTargetType =
   | "ALERT"
   | "CHECKIN"
   | "JOURNEY"
-  | "LIVE_LOCATION_SESSION";
+  | "LIVE_LOCATION_SESSION"
+  | "SAFE_PLACE";
 
 /**
  * Chaves permitidas em `metadata`. Tudo fora desta lista é descartado —
@@ -95,6 +101,8 @@ export const ALLOWED_METADATA_KEYS = [
   "durationMinutes",
   "hasDestination",
   "liveLocationEnabled",
+  // Locais Seguros v1: só o TIPO do destino ("none" | "text" | "safe_place").
+  "destinationKind",
   // Phase 11: quantas sessões uma revogação em lote atingiu (número, nunca ids).
   "revokedCount",
   // Phase 12: quantos grupos (sem outros membros) foram apagados com a conta.

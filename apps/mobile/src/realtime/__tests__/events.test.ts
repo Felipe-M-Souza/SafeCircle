@@ -45,3 +45,21 @@ describe("parseRealtimeEvent", () => {
     ).toBe(false);
   });
 });
+
+describe("JOURNEY_DESTINATION_AREA_ENTERED (Locais Seguros v1)", () => {
+  it("é aceito e mantém só os IDs (coordenadas/raio descartados)", () => {
+    const event = {
+      version: 1,
+      type: "JOURNEY_DESTINATION_AREA_ENTERED",
+      eventId: "evt-area",
+      occurredAt: "2026-12-16T12:00:00.000Z",
+      data: { journeyId: "j1", groupId: "g1", userId: "u1" },
+    };
+    expect(
+      parseRealtimeEvent({
+        ...event,
+        data: { ...event.data, latitude: -23.5, longitude: -46.6, radiusMeters: 150 },
+      }),
+    ).toEqual(event);
+  });
+});

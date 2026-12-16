@@ -78,6 +78,13 @@
       "when": 1789511328874,
       "tag": "0010_security_privacy_hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797388917452,
+      "tag": "0011_safe_places",
+      "breakpoints": true
     }
   ]
 }

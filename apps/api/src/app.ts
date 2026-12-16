@@ -24,6 +24,7 @@ import { pushDevicesRoutes } from "./modules/notifications/push-devices.routes.j
 import { checkinsRoutes } from "./modules/checkins/checkins.routes.js";
 import { checkinSchedulerPlugin } from "./plugins/checkin-scheduler.js";
 import { journeysRoutes } from "./modules/journeys/journeys.routes.js";
+import { safePlacesRoutes } from "./modules/safe-places/safe-places.routes.js";
 import { journeySchedulerPlugin } from "./plugins/journey-scheduler.js";
 import { privacyRoutes } from "./modules/privacy/privacy.routes.js";
 import { outboxPlugin } from "./plugins/outbox.js";
@@ -259,6 +260,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       intervalMs: config.schedulerPollIntervalMs,
     });
     await app.register(journeysRoutes, { appConfig: config });
+    await app.register(safePlacesRoutes, { appConfig: config });
     await app.register(journeySchedulerPlugin, {
       autoStart: options.journeySchedulerAutoStart ?? config.nodeEnv !== "test",
       intervalMs: config.schedulerPollIntervalMs,

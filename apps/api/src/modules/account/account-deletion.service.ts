@@ -19,6 +19,7 @@ import {
 import type { Transaction } from "../../outbox/outbox.service.js";
 import { errors } from "../../shared/errors.js";
 import { verifyPassword } from "../auth/password.js";
+import { countSafePlaces } from "../safe-places/safe-places.service.js";
 
 /**
  * Exclusão de conta (Phase 12) — o RELEASE BLOCKER da Phase 11.
@@ -68,6 +69,8 @@ export interface DeletionImpact {
   alerts: number;
   checkins: number;
   journeys: number;
+  /** Locais Seguros apagados junto (ADR 0017; FK ON DELETE CASCADE). */
+  safePlaces: number;
   pushDevices: number;
   sessions: number;
 }
@@ -171,6 +174,7 @@ export async function getAccountDeletionPreview(
       alerts: await countWhere(db, emergencyAlerts, eq(emergencyAlerts.createdByUserId, userId)),
       checkins: await countWhere(db, safetyCheckins, eq(safetyCheckins.userId, userId)),
       journeys: await countWhere(db, safeJourneys, eq(safeJourneys.userId, userId)),
+      safePlaces: await countSafePlaces(db, userId),
       pushDevices: await countWhere(db, pushDevices, eq(pushDevices.userId, userId)),
       sessions: Number(sessions?.total ?? 0),
     },

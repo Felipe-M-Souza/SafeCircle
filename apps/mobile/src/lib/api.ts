@@ -40,6 +40,8 @@ export interface AccountDeletionPreview {
     alerts: number;
     checkins: number;
     journeys: number;
+    /** Locais Seguros (v1) — excluídos junto com a conta. */
+    safePlaces?: number;
     pushDevices: number;
     sessions: number;
   };
@@ -287,6 +289,9 @@ export interface CreateCheckinInput {
 
 export type JourneyStatus = "ACTIVE" | "ARRIVED" | "CANCELLED" | "OVERDUE";
 
+/** Origem do destino: nenhum, texto livre ou um Local Seguro (snapshot). */
+export type JourneyDestinationKind = "NONE" | "TEXT" | "SAFE_PLACE";
+
 export interface SafeJourney {
   id: string;
   groupId: string;
@@ -294,6 +299,15 @@ export interface SafeJourney {
   user: { id: string; name: string };
   status: JourneyStatus;
   destinationLabel: string | null;
+  /**
+   * Locais Seguros v1: tipo do destino e raio da área de chegada (snapshot do
+   * Local Seguro no momento da criação). A API nunca devolve as coordenadas
+   * do destino neste recurso.
+   */
+  destinationKind?: JourneyDestinationKind;
+  destinationRadiusMeters?: number | null;
+  /** Quando a pessoa entrou na área do destino — NÃO é confirmação de chegada. */
+  destinationAreaEnteredAt?: string | null;
   /** Chegada prevista absoluta (UTC) — o servidor é o relógio autoritativo. */
   expectedArrivalAt: string;
   liveLocationEnabled: boolean;
@@ -312,9 +326,36 @@ export interface SafeJourney {
 export interface CreateJourneyInput {
   groupId: string;
   destinationLabel?: string;
+  /** Local Seguro do próprio usuário (exclusivo com `destinationLabel`). */
+  destinationSafePlaceId?: string;
   /** Inteiro, 10..1440. */
   durationMinutes: number;
   liveLocationEnabled?: boolean;
+}
+
+// --- Locais Seguros (v1) ---
+
+/** Item da lista: sem coordenadas (a lista nunca precisa delas). */
+export interface SafePlaceSummary {
+  id: string;
+  name: string;
+  radiusMeters: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Detalhe (só o dono): inclui o ponto, necessário para editar no mapa. */
+export interface SafePlace extends SafePlaceSummary {
+  latitude: number;
+  longitude: number;
+}
+
+export interface SafePlaceInput {
+  name: string;
+  latitude: number;
+  longitude: number;
+  /** Inteiro, 50..1000 m. */
+  radiusMeters: number;
 }
 
 // --- Notificações Push (Phase 4) ---
@@ -573,6 +614,23 @@ export function createApiClient(bridge?: AuthBridge) {
     },
     getJourneyLiveLocationHistory(journeyId: string): Promise<LiveLocationHistory> {
       return authed<LiveLocationHistory>("GET", `/journeys/${journeyId}/live-location/history`);
+    },
+
+    // --- Locais Seguros (v1) ---
+    listSafePlaces(): Promise<SafePlaceSummary[]> {
+      return authed<SafePlaceSummary[]>("GET", "/safe-places");
+    },
+    getSafePlace(safePlaceId: string): Promise<SafePlace> {
+      return authed<SafePlace>("GET", `/safe-places/${safePlaceId}`);
+    },
+    createSafePlace(input: SafePlaceInput): Promise<SafePlace> {
+      return authed<SafePlace>("POST", "/safe-places", input);
+    },
+    updateSafePlace(safePlaceId: string, input: Partial<SafePlaceInput>): Promise<SafePlace> {
+      return authed<SafePlace>("PATCH", `/safe-places/${safePlaceId}`, input);
+    },
+    deleteSafePlace(safePlaceId: string): Promise<void> {
+      return authed<void>("DELETE", `/safe-places/${safePlaceId}`);
     },
 
     // --- Notificações Push (Phase 4) ---

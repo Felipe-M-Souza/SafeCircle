@@ -38,9 +38,22 @@ export const createJourneySchema = z
     expectedArrivalAt: z.iso
       .datetime({ offset: true, message: "Horário de chegada inválido." })
       .optional(),
+    /**
+     * Locais Seguros v1 (ADR 0017): destino = um Local Seguro DO PRÓPRIO
+     * usuário. O servidor tira um snapshot (nome, área) na criação. Exclui
+     * `destinationLabel` (texto livre): um ou outro, ou nenhum.
+     */
+    destinationSafePlaceId: z.string().uuid("Local Seguro inválido.").optional(),
     liveLocationEnabled: z.boolean().optional().default(false),
   })
   .superRefine((value, ctx) => {
+    if (value.destinationSafePlaceId !== undefined && value.destinationLabel !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["destinationSafePlaceId"],
+        message: "Escolha um Local Seguro ou digite o destino, não ambos.",
+      });
+    }
     const hasDuration = value.durationMinutes !== undefined;
     const hasAbsolute = value.expectedArrivalAt !== undefined;
     if (hasDuration === hasAbsolute) {

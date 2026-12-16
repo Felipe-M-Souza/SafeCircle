@@ -433,7 +433,11 @@ export interface JourneyEffectInput extends EffectContext {
 
 export async function enqueueJourneyCreatedEffects(
   tx: Transaction,
-  input: JourneyEffectInput & { hasDestination: boolean; liveLocationEnabled: boolean },
+  input: JourneyEffectInput & {
+    hasDestination: boolean;
+    liveLocationEnabled: boolean;
+    destinationKind?: "none" | "text" | "safe_place";
+  },
 ): Promise<void> {
   const base = { aggregateType: "JOURNEY", aggregateId: input.journeyId, groupId: input.groupId };
   await enqueueRealtime(tx, "REALTIME_JOURNEY_CREATED", {
@@ -451,6 +455,7 @@ export async function enqueueJourneyCreatedEffects(
     metadata: {
       hasDestination: input.hasDestination,
       liveLocationEnabled: input.liveLocationEnabled,
+      destinationKind: input.destinationKind ?? (input.hasDestination ? "text" : "none"),
     },
   });
 }
@@ -505,5 +510,65 @@ export async function enqueueJourneyOverdueEffects(
     targetType: "JOURNEY",
     targetId: input.journeyId,
     metadata: { source: "scheduler" },
+  });
+}
+
+/**
+ * Entrada na área do destino (Locais Seguros v1, ADR 0017): push aos membros
+ * (exceto o dono), realtime e auditoria — no MESMO COMMIT do ponto que a
+ * detectou. Payloads só com IDs: o nome do local e da pessoa são carregados na
+ * entrega do push; coordenada, raio e endereço nunca entram na outbox.
+ *
+ * NÃO é chegada: o trajeto continua ACTIVE/OVERDUE até `CHEGUEI EM SEGURANÇA`.
+ */
+export async function enqueueJourneyDestinationAreaEnteredEffects(
+  tx: Transaction,
+  input: { journeyId: string; groupId: string; ownerUserId: string; requestId?: string | null },
+): Promise<void> {
+  const base = { aggregateType: "JOURNEY", aggregateId: input.journeyId, groupId: input.groupId };
+  await enqueue(tx, "PUSH_JOURNEY_DESTINATION_AREA_ENTERED", {
+    ...base,
+    requestId: input.requestId,
+    payload: {
+      actorUserId: input.ownerUserId,
+      groupId: input.groupId,
+      resourceId: input.journeyId,
+    },
+  });
+  await enqueueRealtime(tx, "REALTIME_JOURNEY_DESTINATION_AREA_ENTERED", {
+    ...base,
+    requestId: input.requestId,
+    payload: { journeyId: input.journeyId, groupId: input.groupId, userId: input.ownerUserId },
+  });
+  await enqueueAudit(tx, "AUDIT_JOURNEY_DESTINATION_AREA_ENTERED", {
+    ...base,
+    actorUserId: input.ownerUserId,
+    targetType: "JOURNEY",
+    targetId: input.journeyId,
+    requestId: input.requestId,
+    metadata: { source: "live_location" },
+  });
+}
+
+// ------------------------------------------------------------------
+// Locais Seguros (ADR 0017)
+// ------------------------------------------------------------------
+
+/** CRUD de Local Seguro: só auditoria (sem grupo, sem nome, sem coordenadas). */
+export async function enqueueSafePlaceAuditEffect(
+  tx: Transaction,
+  input: EffectContext & {
+    action: "CREATED" | "UPDATED" | "DELETED";
+    safePlaceId: string;
+  },
+): Promise<void> {
+  await enqueueAudit(tx, `AUDIT_SAFE_PLACE_${input.action}`, {
+    aggregateType: "SAFE_PLACE",
+    aggregateId: input.safePlaceId,
+    groupId: null,
+    actorUserId: input.actorUserId,
+    targetType: "SAFE_PLACE",
+    targetId: input.safePlaceId,
+    requestId: input.requestId,
   });
 }

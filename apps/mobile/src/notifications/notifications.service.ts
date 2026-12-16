@@ -187,9 +187,11 @@ export interface CheckinNotificationData {
 
 // Phase 8 — trajeto atrasado
 export const JOURNEY_OVERDUE_NOTIFICATION_TYPE = "SAFE_JOURNEY_OVERDUE";
+// Locais Seguros v1 — entrada na área do destino (não é chegada confirmada).
+export const JOURNEY_AREA_ENTERED_NOTIFICATION_TYPE = "SAFE_JOURNEY_DESTINATION_AREA_ENTERED";
 
 export interface JourneyNotificationData {
-  type: typeof JOURNEY_OVERDUE_NOTIFICATION_TYPE;
+  type: typeof JOURNEY_OVERDUE_NOTIFICATION_TYPE | typeof JOURNEY_AREA_ENTERED_NOTIFICATION_TYPE;
   journeyId: string;
   groupId?: string;
 }
@@ -236,10 +238,13 @@ export function parseNotificationData(data: unknown): NotificationData | null {
     return parsed;
   }
 
-  if (record.type === JOURNEY_OVERDUE_NOTIFICATION_TYPE) {
+  if (
+    record.type === JOURNEY_OVERDUE_NOTIFICATION_TYPE ||
+    record.type === JOURNEY_AREA_ENTERED_NOTIFICATION_TYPE
+  ) {
     if (typeof record.journeyId !== "string" || record.journeyId.length === 0) return null;
     const parsed: JourneyNotificationData = {
-      type: JOURNEY_OVERDUE_NOTIFICATION_TYPE,
+      type: record.type,
       journeyId: record.journeyId,
     };
     if (typeof record.groupId === "string") parsed.groupId = record.groupId;

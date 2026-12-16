@@ -23,6 +23,8 @@ import type { Nav } from "../../navigation/types";
  *   até ele confirmar (nunca marca OVERDUE nem ARRIVED localmente).
  * - Dono: CHEGUEI EM SEGURANÇA (ACTIVE/OVERDUE) e CANCELAR (com confirmação).
  * - Membros em OVERDUE: aviso honesto — não confirma emergência.
+ * - Locais Seguros v1: "Destino" e "Área de chegada"; ao entrar na área, aviso
+ *   para dono/membros SEM afirmar chegada segura (só o botão confirma).
  * - Eventos realtime do trajeto (exceto localização, tratada pela seção),
  *   (re)conexão e volta ao primeiro plano recarregam via REST.
  */
@@ -113,6 +115,10 @@ export function JourneyDetailsScreen({
   const isOwner = journey.user.id === user?.id;
   const isActive = journey.status === "ACTIVE";
   const isOverdue = journey.status === "OVERDUE";
+  // Locais Seguros v1: entrar na área NÃO é chegada confirmada. O aviso só
+  // aparece enquanto o trajeto segue aberto; a chegada é sempre manual.
+  const areaEntered = Boolean(journey.destinationAreaEnteredAt) && (isActive || isOverdue);
+  const areaRadius = journey.destinationRadiusMeters ?? null;
 
   return (
     <Screen title={t.detailsTitle} onBack={() => nav.goBack()}>
@@ -139,6 +145,14 @@ export function JourneyDetailsScreen({
 
       {isActive ? <Text style={styles.countdown}>{t.remaining(remaining)}</Text> : null}
 
+      {areaEntered ? (
+        <View style={styles.areaNotice} accessibilityRole="alert" testID="journey-area-entered">
+          <Text style={styles.body}>
+            {isOwner ? t.ownerAreaEntered : t.memberAreaEntered(journey.user.name)}
+          </Text>
+        </View>
+      ) : null}
+
       {isOverdue && isOwner ? (
         <View style={styles.notice} accessibilityRole="alert">
           <Text style={styles.noticeTitle}>{t.overdueTitle}</Text>
@@ -160,6 +174,10 @@ export function JourneyDetailsScreen({
         <Row label={t.user} value={journey.user.name} />
         <Row label={t.group} value={journey.groupName} />
         <Row label={t.destinationRow} value={journey.destinationLabel ?? t.noDestination} />
+        {areaRadius !== null ? <Row label={t.areaRow} value={t.areaValue(areaRadius)} /> : null}
+        {journey.destinationAreaEnteredAt ? (
+          <Row label={t.areaEnteredAt} value={formatTime(journey.destinationAreaEnteredAt)} />
+        ) : null}
         <Row label={t.startedAt} value={formatTime(journey.startedAt)} />
         <Row label={t.expectedAt} value={formatTime(journey.expectedArrivalAt)} />
         {journey.arrivedAt ? (
@@ -252,6 +270,13 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     padding: 16,
     gap: 6,
+  },
+  areaNotice: {
+    backgroundColor: colors.surface,
+    borderColor: colors.accent,
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 16,
   },
   noticeTitle: { color: colors.primaryText, fontSize: 16, fontWeight: "800" },
   rows: { gap: 12 },

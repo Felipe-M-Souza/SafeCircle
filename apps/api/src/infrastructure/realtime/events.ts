@@ -33,6 +33,8 @@ export interface RealtimeEventDataMap {
   JOURNEY_CANCELLED: { journeyId: string; groupId: string; userId: string };
   JOURNEY_OVERDUE: { journeyId: string; groupId: string; userId: string };
   JOURNEY_LOCATION_UPDATED: { journeyId: string; groupId: string; userId: string };
+  // Locais Seguros v1 (ADR 0017): só IDs — nunca coordenada, raio, nome ou endereço.
+  JOURNEY_DESTINATION_AREA_ENTERED: { journeyId: string; groupId: string; userId: string };
 }
 
 export type RealtimeEventType = keyof RealtimeEventDataMap;

@@ -229,4 +229,116 @@ describe("JourneyDetailsScreen", () => {
     await renderWithAuth(<JourneyDetailsScreen nav={createMockNav()} journeyId="x" />, { api });
     expect(await screen.findByText("Trajeto não encontrado.")).toBeOnTheScreen();
   });
+
+  describe("Locais Seguros (v1)", () => {
+    const withPlace = {
+      destinationLabel: "Casa",
+      destinationKind: "SAFE_PLACE" as const,
+      destinationRadiusMeters: 150,
+    };
+
+    it("mostra Destino e Área de chegada, sem coordenadas", async () => {
+      const api = createMockApi({ getJourney: jest.fn(async () => journey(withPlace)) });
+      await renderWithAuth(<JourneyDetailsScreen nav={createMockNav()} journeyId="journey-1" />, {
+        api,
+      });
+      expect(await screen.findByText("Destino")).toBeOnTheScreen();
+      expect(screen.getByText("Casa")).toBeOnTheScreen();
+      expect(screen.getByText("Área de chegada")).toBeOnTheScreen();
+      expect(screen.getByText("150 m")).toBeOnTheScreen();
+      expect(screen.queryByTestId("journey-area-entered")).not.toBeOnTheScreen();
+    });
+
+    it("dono que entrou na área: pede confirmação; nunca diz que chegou em segurança", async () => {
+      const api = createMockApi({
+        getJourney: jest.fn(async () =>
+          journey({ ...withPlace, destinationAreaEnteredAt: NOW.toISOString() }),
+        ),
+      });
+      await renderWithAuth(<JourneyDetailsScreen nav={createMockNav()} journeyId="journey-1" />, {
+        api,
+      });
+      expect(
+        await screen.findByText(
+          "Você entrou na área do destino. Confirme quando estiver em segurança.",
+        ),
+      ).toBeOnTheScreen();
+      expect(screen.getByText("A caminho")).toBeOnTheScreen();
+      expect(screen.getByText("Entrou na área às")).toBeOnTheScreen();
+      expect(screen.queryByText(/chegou em segurança|chegada confirmada/i)).not.toBeOnTheScreen();
+      // A confirmação continua manual.
+      expect(screen.getByText("CHEGUEI EM SEGURANÇA")).toBeOnTheScreen();
+    });
+
+    it("membro vê a entrada na área com a confirmação ainda pendente", async () => {
+      const api = createMockApi({
+        getJourney: jest.fn(async () =>
+          journey({ ...withPlace, user: other, destinationAreaEnteredAt: NOW.toISOString() }),
+        ),
+      });
+      await renderWithAuth(<JourneyDetailsScreen nav={createMockNav()} journeyId="journey-1" />, {
+        api,
+      });
+      expect(
+        await screen.findByText(
+          "Maria entrou na área do destino. A confirmação de segurança ainda está pendente.",
+        ),
+      ).toBeOnTheScreen();
+      expect(screen.queryByText("CHEGUEI EM SEGURANÇA")).not.toBeOnTheScreen();
+      expect(screen.queryByText(/chegou em segurança/i)).not.toBeOnTheScreen();
+    });
+
+    it("trajeto já encerrado não mostra o aviso de entrada", async () => {
+      const api = createMockApi({
+        getJourney: jest.fn(async () =>
+          journey({
+            ...withPlace,
+            status: "ARRIVED",
+            arrivedAt: NOW.toISOString(),
+            destinationAreaEnteredAt: NOW.toISOString(),
+          }),
+        ),
+      });
+      await renderWithAuth(<JourneyDetailsScreen nav={createMockNav()} journeyId="journey-1" />, {
+        api,
+      });
+      expect(await screen.findByText("Chegada confirmada com segurança.")).toBeOnTheScreen();
+      expect(screen.queryByTestId("journey-area-entered")).not.toBeOnTheScreen();
+    });
+
+    it("evento realtime JOURNEY_DESTINATION_AREA_ENTERED recarrega via REST", async () => {
+      const api = createMockApi({
+        getJourney: jest
+          .fn()
+          .mockResolvedValueOnce(journey({ ...withPlace, user: other }))
+          .mockResolvedValue(
+            journey({ ...withPlace, user: other, destinationAreaEnteredAt: NOW.toISOString() }),
+          ),
+      });
+      const realtime = createMockRealtime({ resyncVersion: 1 });
+      await render(
+        <AuthContext.Provider value={createAuthValue(api)}>
+          <RealtimeContext.Provider value={realtime}>
+            <JourneyDetailsScreen nav={createMockNav()} journeyId="journey-1" />
+          </RealtimeContext.Provider>
+        </AuthContext.Provider>,
+      );
+      expect(await screen.findByText("A caminho")).toBeOnTheScreen();
+      await act(async () =>
+        realtime.emit({
+          version: 1,
+          type: "JOURNEY_DESTINATION_AREA_ENTERED",
+          eventId: "e-area",
+          occurredAt: NOW.toISOString(),
+          data: { journeyId: "journey-1", groupId: "group-1", userId: "user-2" },
+        }),
+      );
+      expect(
+        await screen.findByText(
+          "Maria entrou na área do destino. A confirmação de segurança ainda está pendente.",
+        ),
+      ).toBeOnTheScreen();
+      expect(api.getJourney).toHaveBeenCalledTimes(2);
+    });
+  });
 });

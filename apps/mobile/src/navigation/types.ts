@@ -16,6 +16,9 @@ export type Screen =
   | { name: "newJourney" }
   | { name: "journeyDetails"; journeyId: string }
   | { name: "groupJourneys"; groupId: string; groupName: string }
+  // Locais Seguros v1
+  | { name: "safePlaces" }
+  | { name: "safePlaceForm"; safePlaceId?: string }
   // Phase 12 — Exclusão de conta
   | { name: "deleteAccount" };
 

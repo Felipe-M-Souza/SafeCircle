@@ -236,4 +236,12 @@ describe("AuthenticatedHomeScreen (Phase 3)", () => {
     expect(screen.getByText("Alertas ativos")).toBeOnTheScreen();
     expect(screen.getByText("Meus grupos")).toBeOnTheScreen();
   });
+
+  it("linha Locais Seguros abre a lista do próprio usuário", async () => {
+    const api = createMockApi({ listGroups: jest.fn(async () => [familia]) });
+    const nav = createMockNav();
+    await renderWithAuth(<AuthenticatedHomeScreen nav={nav} />, { api });
+    await fireEvent.press(await screen.findByText("Locais Seguros"));
+    expect(nav.navigate).toHaveBeenCalledWith({ name: "safePlaces" });
+  });
 });

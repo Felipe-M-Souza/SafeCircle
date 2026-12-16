@@ -376,6 +376,19 @@ com o indicador azul visível, sob a permissão "Ao usar o app".
 O compartilhamento só começa com uma ação da pessoa e com o app aberto; fechar o
 app encerra. Decisões e limites em `docs/decisions/0015-background-location.md`.
 
+### Locais Seguros
+
+Lugares como "Casa" ou "Trabalho" (nome, ponto no mapa e raio de 50 a 1000 m,
+padrão 150 m; até 20 por pessoa), visíveis só para quem cadastrou. Um Local
+Seguro pode ser o destino de um Trajeto Seguro: com o compartilhamento de
+localização do trajeto ligado, o servidor detecta a entrada na área e avisa o
+grupo uma única vez ("Chegou perto do destino"), sem coordenadas. Entrar na
+área **não** encerra o trajeto: a chegada continua sendo confirmada por
+CHEGUEI EM SEGURANÇA. Não há geofence permanente, monitoramento fora de
+trajeto nem `ACCESS_BACKGROUND_LOCATION`. Decisão em
+`docs/decisions/0017-locais-seguros.md`; migration `0011_safe_places` (só
+adições).
+
 ### Site institucional e páginas legais
 
 `apps/web` é o site em `safecircle.softechconsulting.com.br`: página inicial,

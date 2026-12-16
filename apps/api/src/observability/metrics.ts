@@ -304,6 +304,21 @@ export const journeyTransitionsTotal = register(
   }),
 );
 
+/** Locais Seguros v1: contagens sem labels (nunca usuário, local, nome ou coordenada). */
+export const safePlacesCreatedTotal = register(
+  new Counter({
+    name: `${METRICS_PREFIX}safe_places_created_total`,
+    help: "Locais Seguros criados.",
+  }),
+);
+
+export const journeyDestinationAreaEnteredTotal = register(
+  new Counter({
+    name: `${METRICS_PREFIX}journey_destination_area_entered_total`,
+    help: "Entradas na área do destino (Local Seguro) durante trajetos.",
+  }),
+);
+
 export const liveLocationUpdatesTotal = register(
   new Counter({
     name: `${METRICS_PREFIX}live_location_updates_total`,

@@ -69,6 +69,7 @@ jest.mock("react-native-maps", () => {
     onMapReady?: () => void;
     onMapLoaded?: () => void;
     onPanDrag?: () => void;
+    onPress?: (event: unknown) => void;
     initialRegion?: unknown;
   }
   interface MockCameraCall {
@@ -143,7 +144,13 @@ jest.mock("react-native-maps", () => {
     }, [instance]);
     return React.createElement(
       View,
-      { testID: props.testID ?? "map-view", onPanDrag: props.onPanDrag } as object,
+      // Locais Seguros v1: `onPress` repassado para os testes simularem o toque
+      // no mapa (`fireEvent.press(map, { nativeEvent: { coordinate } })`).
+      {
+        testID: props.testID ?? "map-view",
+        onPanDrag: props.onPanDrag,
+        onPress: props.onPress,
+      } as object,
       ready ? props.children : null,
     );
   });

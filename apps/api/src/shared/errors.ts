@@ -70,7 +70,10 @@ export type ErrorCode =
   | "INVALID_JOURNEY_EXPECTED_ARRIVAL"
   | "INVALID_JOURNEY_TRANSITION"
   | "JOURNEY_LIVE_LOCATION_NOT_ACTIVE"
-  | "JOURNEY_LIVE_LOCATION_DISABLED";
+  | "JOURNEY_LIVE_LOCATION_DISABLED"
+  // Locais Seguros v1 (ADR 0017)
+  | "SAFE_PLACE_NOT_FOUND"
+  | "SAFE_PLACE_LIMIT_REACHED";
 
 export class AppError extends Error {
   readonly code: ErrorCode;
@@ -219,6 +222,16 @@ export const errors = {
       409,
       "O compartilhamento de localização do trajeto não está ativo.",
     ),
+  // Locais Seguros v1 (ADR 0017)
+  safePlaceNotFound: () =>
+    new AppError("SAFE_PLACE_NOT_FOUND", 404, "Local Seguro não encontrado."),
+  safePlaceLimitReached: (limit: number) =>
+    new AppError(
+      "SAFE_PLACE_LIMIT_REACHED",
+      409,
+      `Você já tem ${limit} Locais Seguros. Exclua um para cadastrar outro.`,
+    ),
+
   journeyLiveLocationDisabled: () =>
     new AppError(
       "JOURNEY_LIVE_LOCATION_DISABLED",

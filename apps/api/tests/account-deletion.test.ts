@@ -93,6 +93,7 @@ describe("GET /me/account-deletion (prévia)", () => {
         alerts: 1,
         checkins: 0,
         journeys: 0,
+        safePlaces: 0,
         pushDevices: 1,
         sessions: 1,
       },

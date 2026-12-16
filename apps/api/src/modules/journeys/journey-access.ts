@@ -15,6 +15,11 @@ export interface AccessibleJourney {
   userId: string;
   status: JourneyStatus;
   liveLocationEnabled: boolean;
+  /** Snapshot da área do destino (Local Seguro). Uso interno; nunca exposto. */
+  destinationLatitude: number | null;
+  destinationLongitude: number | null;
+  destinationRadiusMeters: number | null;
+  destinationAreaEnteredAt: Date | null;
 }
 
 export async function loadAccessibleJourney(
@@ -29,6 +34,10 @@ export async function loadAccessibleJourney(
       userId: safeJourneys.userId,
       status: safeJourneys.status,
       liveLocationEnabled: safeJourneys.liveLocationEnabled,
+      destinationLatitude: safeJourneys.destinationLatitude,
+      destinationLongitude: safeJourneys.destinationLongitude,
+      destinationRadiusMeters: safeJourneys.destinationRadiusMeters,
+      destinationAreaEnteredAt: safeJourneys.destinationAreaEnteredAt,
     })
     .from(safeJourneys)
     .where(eq(safeJourneys.id, journeyId))
