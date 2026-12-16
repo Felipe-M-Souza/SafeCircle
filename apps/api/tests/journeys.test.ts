@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { createTestApp } from "./helpers/app.js";
 import { drainOutbox } from "./helpers/outbox.js";
@@ -137,6 +137,74 @@ describe("Trajeto Seguro", () => {
       expect(
         (await postJourney(app, owner, { groupId, expectedArrivalAt: arriveIn(10.1) })).statusCode,
       ).toBe(201);
+    });
+
+    describe("durationMinutes (servidor calcula o prazo)", () => {
+      // Só `Date` é congelado: o relógio da rota fica controlado, timers e banco não.
+      const NOW = new Date(Math.floor(Date.now() / 1000) * 1000);
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(NOW);
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it("aceita 10, 11 e 1440; prazo = relógio do servidor + duração, exato", async () => {
+        for (const minutes of [10, 11, 1440]) {
+          const res = await postJourney(app, owner, { groupId, durationMinutes: minutes });
+          expect(res.statusCode).toBe(201);
+          const body = res.json();
+          expect(Date.parse(body.expectedArrivalAt) - NOW.getTime()).toBe(minutes * 60_000);
+          expect(body).not.toHaveProperty("durationMinutes");
+          expect((await journeyAction(app, owner, body.id, "cancel")).statusCode).toBe(200);
+        }
+      });
+
+      it("rejeita 9, 1441, decimal, texto e ausência/duplicidade de prazo (400 VALIDATION_ERROR)", async () => {
+        for (const payload of [
+          { groupId, durationMinutes: 9 },
+          { groupId, durationMinutes: 1441 },
+          { groupId, durationMinutes: 10.5 },
+          { groupId, durationMinutes: "10" },
+          { groupId, durationMinutes: 0 },
+          { groupId },
+          { groupId, durationMinutes: 30, expectedArrivalAt: arriveIn(30) },
+        ]) {
+          const res = await postJourney(app, owner, payload);
+          expect(res.statusCode).toBe(400);
+          expect(res.json().code).toBe("VALIDATION_ERROR");
+        }
+        expect(await countJourneys()).toBe(0);
+        const nine = await postJourney(app, owner, { groupId, durationMinutes: 9 });
+        expect(nine.json().details).toEqual([
+          { path: "durationMinutes", message: "O prazo mínimo do trajeto é de 10 minutos." },
+        ]);
+      });
+
+      it("idempotência pela intenção: replay devolve o mesmo trajeto mesmo minutos depois; outra duração → 409", async () => {
+        const key = randomUUID();
+        const first = await postJourney(app, owner, { groupId, durationMinutes: 10 }, key);
+        expect(first.statusCode).toBe(201);
+        // Retry tardio: o horário calculado não entra no hash.
+        vi.setSystemTime(new Date(NOW.getTime() + 3 * 60_000));
+        const retry = await postJourney(app, owner, { groupId, durationMinutes: 10 }, key);
+        expect(retry.statusCode).toBe(201);
+        expect(retry.json().id).toBe(first.json().id);
+        expect(retry.json().expectedArrivalAt).toBe(first.json().expectedArrivalAt);
+        expect(retry.headers["idempotent-replayed"]).toBe("true");
+        expect(await countJourneys()).toBe(1);
+
+        const reused = await postJourney(app, owner, { groupId, durationMinutes: 11 }, key);
+        expect(reused.statusCode).toBe(409);
+        expect(reused.json().code).toBe("IDEMPOTENCY_KEY_REUSED");
+      });
+
+      it("cliente legado (expectedArrivalAt absoluto) continua funcionando", async () => {
+        const res = await postJourney(app, owner, { groupId, expectedArrivalAt: arriveIn(30) });
+        expect(res.statusCode).toBe(201);
+        expect(Date.parse(res.json().expectedArrivalAt) - NOW.getTime()).toBe(30 * 60_000);
+      });
     });
 
     it("um trajeto não-finalizado por usuário (409 JOURNEY_ALREADY_ACTIVE), garantido no banco", async () => {

@@ -164,4 +164,47 @@ describe("E2E check-in", () => {
     expect(mine.json.filter((c) => c.id === first.json.id)).toHaveLength(1);
     await api.call("POST", `/checkins/${first.json.id}/cancel`, { token: ana.accessToken });
   });
+
+  it("RC: durationMinutes=5 é aceito; o servidor calcula o prazo e o scheduler vence", async () => {
+    const ana = await api.register("Ana", uniqueEmail("ana"));
+    const bruno = await api.register("Bruno", uniqueEmail("bruno"));
+    const groupId = await api.createGroupWith(ana, "Família", [bruno]);
+    const socketBruno = await connectWs(api.baseUrl, bruno.accessToken);
+
+    const before = Date.now();
+    const created = await api.call<{ id: string; status: string; dueAt: string }>(
+      "POST",
+      "/checkins",
+      {
+        token: ana.accessToken,
+        body: { groupId, durationMinutes: 5 },
+        idempotencyKey: randomUUID(),
+      },
+    );
+    const after = Date.now();
+    expect(created.status).toBe(201);
+    expect(created.json.status).toBe("ACTIVE");
+    const due = Date.parse(created.json.dueAt);
+    expect(due).toBeGreaterThanOrEqual(before + 5 * 60_000 - 1_000);
+    expect(due).toBeLessThanOrEqual(after + 5 * 60_000 + 1_000);
+
+    const four = await api.call<{ code: string }>("POST", "/checkins", {
+      token: bruno.accessToken,
+      body: { groupId, durationMinutes: 4 },
+      idempotencyKey: randomUUID(),
+    });
+    expect(four.status).toBe(400);
+    expect(four.json.code).toBe("VALIDATION_ERROR");
+
+    // Sem esperar 5 minutos: o prazo "vence" no banco e o scheduler real age.
+    const checkinId = created.json.id;
+    await sql`UPDATE safety_checkins SET due_at = now() - interval '1 minute' WHERE id = ${checkinId}`;
+    await socketBruno.waitFor((e) => e.type === "CHECKIN_OVERDUE", 20_000);
+    const overdue = await api.call<{ status: string }>("GET", `/checkins/${checkinId}`, {
+      token: bruno.accessToken,
+    });
+    expect(overdue.json.status).toBe("OVERDUE");
+    await api.call("POST", `/checkins/${checkinId}/safe`, { token: ana.accessToken });
+    await socketBruno.close();
+  });
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "../../auth/AuthContext";
 import { PrimaryButton } from "../../components/PrimaryButton";
@@ -7,8 +7,8 @@ import { TextField } from "../../components/TextField";
 import { strings, translateApiError } from "../../i18n/pt-BR";
 import { ApiError, type GroupSummary } from "../../lib/api";
 import { generateIdempotencyKey } from "../../lib/idempotency";
+import { useServerNow } from "../../lib/server-clock";
 import { formatTime } from "../../lib/time";
-import { useNow } from "../../live-location/useLiveLocation";
 import { colors } from "../../theme/colors";
 import type { Nav } from "../../navigation/types";
 
@@ -20,21 +20,25 @@ const MAX_MINUTES = 24 * 60;
 /**
  * Novo check-in (Phase 7): escolha do grupo e do prazo. Antes de criar, o
  * app explica exatamente o que acontece se não houver confirmação — os
- * membros serão avisados; nenhuma emergência é acionada. O `dueAt` enviado é
- * absoluto (UTC); o servidor valida com o próprio relógio.
+ * membros serão avisados; nenhuma emergência é acionada.
+ *
+ * Prazo (RC, 2026-12-16): o app envia `durationMinutes`; o SERVIDOR calcula o
+ * `dueAt` com o próprio relógio. O horário exibido aqui é só estimativa; depois
+ * de criado, vale o `dueAt` devolvido pela API.
  */
 export function NewCheckinScreen({ nav }: { nav: Nav }): React.JSX.Element {
   const { api } = useAuth();
   const t = strings.checkins;
-  const now = useNow(30_000);
+  // Só para a ESTIMATIVA exibida; o prazo real é calculado pelo servidor.
+  const now = useServerNow(1000);
   const [groups, setGroups] = useState<GroupSummary[] | null>(null);
   const [groupId, setGroupId] = useState<string | null>(null);
   const [duration, setDuration] = useState<number | typeof CUSTOM>(30);
   const [customMinutes, setCustomMinutes] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  // Uma chave por intenção de criação; reutilizada se a rede falhar.
-  const [idempotencyKey, setIdempotencyKey] = useState(() => generateIdempotencyKey());
+  // Uma chave por intenção (formulário); reutilizada se a rede falhar.
+  const intentRef = useRef<{ key: string; signature: string } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -57,23 +61,30 @@ export function NewCheckinScreen({ nav }: { nav: Nav }): React.JSX.Element {
     return Number.isFinite(parsed) ? parsed : Number.NaN;
   }, [duration, customMinutes]);
   const minutesValid = Number.isFinite(minutes) && minutes >= MIN_MINUTES && minutes <= MAX_MINUTES;
-  const dueAt = minutesValid ? new Date(now + minutes * 60_000) : null;
+  const estimatedDueAt = minutesValid ? new Date(now + minutes * 60_000) : null;
   const selectedGroup = groups?.find((group) => group.id === groupId) ?? null;
+  const signature = JSON.stringify([selectedGroup?.id ?? null, minutes]);
 
   async function handleSubmit() {
-    if (!selectedGroup || !dueAt) return;
+    if (!selectedGroup || !minutesValid) return;
+    const intent =
+      intentRef.current?.signature === signature
+        ? intentRef.current
+        : { key: generateIdempotencyKey(), signature };
+    intentRef.current = intent;
     setSubmitting(true);
     setError(null);
     try {
       const checkin = await api.createCheckin(
-        { groupId: selectedGroup.id, dueAt: dueAt.toISOString() },
-        idempotencyKey,
+        { groupId: selectedGroup.id, durationMinutes: minutes },
+        intent.key,
       );
+      intentRef.current = null;
       nav.replace({ name: "checkinDetails", checkinId: checkin.id });
     } catch (e) {
       if (e instanceof ApiError && e.code !== "NETWORK") {
         // Resposta definitiva: a próxima tentativa é uma nova intenção.
-        setIdempotencyKey(generateIdempotencyKey());
+        intentRef.current = null;
       }
       setError(translateApiError(e, strings.common.genericError));
     } finally {
@@ -147,10 +158,13 @@ export function NewCheckinScreen({ nav }: { nav: Nav }): React.JSX.Element {
             />
           ) : null}
 
-          {selectedGroup && dueAt ? (
-            <Text style={styles.warning}>
-              {t.warning(formatTime(dueAt.toISOString()), selectedGroup.name)}
-            </Text>
+          {selectedGroup && estimatedDueAt ? (
+            <>
+              <Text style={styles.warning}>
+                {t.warning(formatTime(estimatedDueAt.toISOString()), selectedGroup.name)}
+              </Text>
+              <Text style={styles.body}>{t.estimateNote}</Text>
+            </>
           ) : null}
 
           {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -159,7 +173,7 @@ export function NewCheckinScreen({ nav }: { nav: Nav }): React.JSX.Element {
             label={submitting ? t.creating : t.start}
             onPress={() => void handleSubmit()}
             loading={submitting}
-            disabled={!selectedGroup || !dueAt}
+            disabled={!selectedGroup || !minutesValid}
           />
         </>
       )}

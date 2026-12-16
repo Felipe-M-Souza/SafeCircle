@@ -73,6 +73,12 @@ enviar; não há como "adiantar" ou "atrasar" o vencimento pelo relógio do
 aparelho. A resposta devolve o `dueAt` aceito, e o app usa esse valor no
 contador.
 
+> **Atualização (RC, 2026-12-16) — ADR 0016:** o cliente atual envia
+> `durationMinutes` e o servidor calcula `dueAt` com o próprio relógio. O
+> envio de `dueAt` absoluto continua aceito como caminho legado (APK ≤ v3),
+> com a validação descrita acima. A idempotência passa a usar a intenção
+> lógica (sem horário calculado).
+
 ### Idempotência de criação
 
 `POST /checkins` reutiliza a infraestrutura de `Idempotency-Key` da Phase 3

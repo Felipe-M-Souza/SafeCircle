@@ -10,6 +10,10 @@ import {
 } from "../../live-location/LiveLocationController";
 import { createMockApi, renderWithAuth, testUser } from "../../test-utils/renderWithAuth";
 import { JourneyLiveLocationSection } from "../JourneyLiveLocationSection";
+import {
+  expectLiveLocationMarkerVisible,
+  layoutLiveLocationMap,
+} from "../../test-utils/liveLocationMap";
 
 const NOW = new Date("2026-09-12T21:00:00.000Z");
 const requestPermissions = jest.mocked(Location.requestForegroundPermissionsAsync);
@@ -99,6 +103,7 @@ describe("JourneyLiveLocationSection", () => {
     await renderWithAuth(<JourneyLiveLocationSection journey={journey()} isOwner={false} />, {
       api,
     });
+    await layoutLiveLocationMap();
     expect(await screen.findByTestId("live-location-map")).toBeOnTheScreen();
     expect(screen.getByText("Ativa")).toBeOnTheScreen();
     expect(screen.getByText("Precisão aproximada: 12 m")).toBeOnTheScreen();
@@ -199,7 +204,7 @@ describe("JourneyLiveLocationSection", () => {
       }),
     );
 
-    await waitFor(() => expect(screen.getByTestId("live-location-marker")).toBeOnTheScreen());
+    await expectLiveLocationMarkerVisible();
     expect(screen.queryByText("Obtendo localização…")).not.toBeOnTheScreen();
     // Não basta o Marker na árvore: o mapa nativo ficou pronto e a câmera foi
     // aplicada DEPOIS do onMapReady, no ponto real (bugfix RC 2026-12-15).

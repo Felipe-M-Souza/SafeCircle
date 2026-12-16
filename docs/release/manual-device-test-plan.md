@@ -306,6 +306,63 @@ Automação: `LiveLocationMap.native.test.tsx` (ciclo de vida do MapView),
 `NewJourneyScreen.test.tsx` (prazo personalizado), `LiveLocationSection.test.tsx`
 ("modo avião → reconexão") e `LiveLocationUploader.test.ts`.
 
+## 18. RC final — prazo pelo servidor (`durationMinutes`) e mapa nativo
+
+Pré-requisito: API de produção com o commit desta correção (deploy Railway) e
+APK de preview com versionCode ≥ 4, instalado como atualização sobre o v3.
+Para diagnóstico do mapa: `adb logcat | grep "SafeCircle:map"` (só tamanho,
+tempos e geração — nunca coordenadas).
+
+### JOURNEY-DURATION-SERVER-ANDROID-01 — prazo do trajeto calculado pelo servidor
+
+| Passo | Ação                                                   | Esperado                                                                  | AF           |
+| ----- | ------------------------------------------------------ | ------------------------------------------------------------------------- | ------------ |
+| 1     | Novo trajeto → "Personalizado" → `9`                   | Recusado no app: mensagem de prazo inválido; botão desabilitado           | NOT EXECUTED |
+| 2     | `10` → INICIAR → ler a confirmação por ~60 s → Iniciar | Confirmação diz "até cerca de …" + "Horário estimado"; trajeto **criado** | NOT EXECUTED |
+| 3     | Conferir o prazo do trajeto criado                     | ~10 min depois da criação (valor devolvido pela API)                      | NOT EXECUTED |
+| 4     | Encerrar e criar com `11`                              | Criado                                                                    | NOT EXECUTED |
+| 5     | Encerrar e criar com `1440`                            | Criado; prazo ~24 h à frente                                              | NOT EXECUTED |
+| 6     | Novo trajeto com `1441`                                | Recusado no app; botão desabilitado                                       | NOT EXECUTED |
+
+### CHECKIN-DURATION-SERVER-ANDROID-01 — prazo do check-in calculado pelo servidor
+
+| Passo | Ação                                  | Esperado                                               | AF           |
+| ----- | ------------------------------------- | ------------------------------------------------------ | ------------ |
+| 1     | Novo check-in → "Personalizado" → `4` | Recusado no app; botão desabilitado                    | NOT EXECUTED |
+| 2     | `5` → aguardar ~60 s na tela → criar  | "até cerca de …" + "Horário estimado"; check-in criado | NOT EXECUTED |
+| 3     | Conferir o prazo                      | ~5 min depois da criação                               | NOT EXECUTED |
+| 4     | Marcar "Estou bem" e criar com `6`    | Criado                                                 | NOT EXECUTED |
+| 5     | Marcar "Estou bem" e criar com `1440` | Criado; prazo ~24 h à frente                           | NOT EXECUTED |
+| 6     | Novo check-in com `1441`              | Recusado no app; botão desabilitado                    | NOT EXECUTED |
+
+### LIVE-LOCATION-NATIVE-RENDER-ANDROID-03 — Google Map desenhado no 1º ponto
+
+| Passo | Ação                                       | Esperado                                                                                                           | AF           |
+| ----- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ | ------------ |
+| 1     | Abrir um trajeto ativo                     | Seção "Localização" com CTA de ativar                                                                              | NOT EXECUTED |
+| 2     | Ativar a localização ao vivo               | "Ativa", "Obtendo localização…"                                                                                    | NOT EXECUTED |
+| 3     | **Não navegar**                            | —                                                                                                                  | NOT EXECUTED |
+| 4     | Aguardar o 1º ponto (latest)               | Some "Obtendo localização…"                                                                                        | NOT EXECUTED |
+| 5     | Conferir metadados                         | "Última atualização" recente e "Precisão aproximada"                                                               | NOT EXECUTED |
+| 6     | Conferir o mapa                            | Tiles do Google desenhados em até ~16 s; se não: cartão "Não foi possível carregar o mapa." (nunca área em branco) | NOT EXECUTED |
+| 7     | Conferir o marcador                        | Marcador no ponto atual, mapa centralizado                                                                         | NOT EXECUTED |
+| 8     | Parar ("PARAR" → "Sim, parar")             | CTA volta                                                                                                          | NOT EXECUTED |
+| 9     | Ativar novamente                           | "Obtendo localização…"                                                                                             | NOT EXECUTED |
+| 10    | Repetir 4–7 sem navegar                    | Mapa e marcador na mesma tela                                                                                      | NOT EXECUTED |
+| 11    | Bloquear e desbloquear a tela              | Mapa continua desenhado; sem tela em branco                                                                        | NOT EXECUTED |
+| 12    | Modo avião → aguardar → desligar → repetir | Mapa desenhado ou fallback com "Tentar novamente" que recupera ao voltar a rede                                    | NOT EXECUTED |
+
+Se o passo 6 falhar, anexar as linhas `[SafeCircle:map]` do logcat
+(`map_layout`, `map_mounted`, `map_ready`, `map_loaded`, `map_remount`,
+`map_fallback`): elas dizem se o contêiner teve tamanho, se o GoogleMap ficou
+pronto e se os tiles chegaram a desenhar.
+
+Automação: `LiveLocationMap.native.test.tsx` (layout zero, pronto sem tiles,
+remontagem única, fallback, retry, instrumentação sem coordenadas),
+`journeys.test.ts` / `checkins.test.ts` (limites e prazo exato),
+`journey.e2e.ts` / `checkin.e2e.ts`, `NewJourneyScreen.test.tsx`,
+`NewCheckinScreen.test.tsx`.
+
 ## Registro de execução
 
 | Data | Aparelho / SO | Build (profile, versionCode) | Executor | Itens PASS | Itens FAIL | Observações |

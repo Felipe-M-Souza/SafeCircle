@@ -4,6 +4,8 @@
  * Módulos nativos do Expo são substituídos por mocks: os testes nunca usam
  * GPS real, armazenamento seguro real nem push real (regras 02/06).
  */
+import { setMapDiagnosticsSink } from "./src/lib/map-diagnostics";
+
 jest.mock("expo-secure-store", () => ({
   getItemAsync: jest.fn(async () => null),
   setItemAsync: jest.fn(async () => undefined),
@@ -47,8 +49,17 @@ jest.mock("expo-task-manager", () => {
 //   como em `MapView.tsx` (`childrenNodes = isReady ? children : null`);
 // - comando de câmera antes de pronto é DESCARTADO, como no Android
 //   (`MapView.java`: `if (map == null) return;`).
+// - `onMapLoaded` (tiles desenhados) chega DEPOIS de `onMapReady` e pode não
+//   chegar nunca (mapa "pronto mas em branco" observado no aparelho).
 // Os testes inspecionam `__maps` (instâncias montadas) e podem desligar a
-// prontidão automática com `__setAutoReady(false)` para controlar o momento.
+// prontidão/carga automáticas com `__setAutoReady(false)` / `__setAutoLoaded(false)`
+// para controlar o momento (`fireMapReady()` / `fireMapLoaded()`).
+// Diagnóstico do mapa (`[SafeCircle:map]`) silenciado nos testes; quem quiser
+// inspecionar instala o próprio sink com `setMapDiagnosticsSink`.
+beforeEach(() => {
+  setMapDiagnosticsSink(() => undefined);
+});
+
 jest.mock("react-native-maps", () => {
   const React = jest.requireActual<typeof import("react")>("react");
   const { View } = jest.requireActual<typeof import("react-native")>("react-native");
@@ -56,6 +67,7 @@ jest.mock("react-native-maps", () => {
     children?: React.ReactNode;
     testID?: string;
     onMapReady?: () => void;
+    onMapLoaded?: () => void;
     onPanDrag?: () => void;
     initialRegion?: unknown;
   }
@@ -66,24 +78,30 @@ jest.mock("react-native-maps", () => {
   }
   interface MockMapInstance {
     ready: boolean;
+    loaded: boolean;
     mounted: boolean;
     initialRegion: unknown;
     cameraCalls: MockCameraCall[];
     /** Câmera efetivamente aplicada (última chamada feita com o mapa pronto). */
     camera: unknown;
     fireMapReady: () => void;
+    fireMapLoaded: () => void;
   }
   const maps: MockMapInstance[] = [];
   let autoReady = true;
+  let autoLoaded = true;
 
   const MapView = React.forwardRef<unknown, MockProps>(function MockMapView(props, ref) {
     const [ready, setReady] = React.useState(false);
     const onMapReadyRef = React.useRef(props.onMapReady);
     onMapReadyRef.current = props.onMapReady;
+    const onMapLoadedRef = React.useRef(props.onMapLoaded);
+    onMapLoadedRef.current = props.onMapLoaded;
     const instanceRef = React.useRef<MockMapInstance | null>(null);
     if (!instanceRef.current) {
       const instance: MockMapInstance = {
         ready: false,
+        loaded: false,
         mounted: true,
         initialRegion: props.initialRegion,
         cameraCalls: [],
@@ -93,6 +111,15 @@ jest.mock("react-native-maps", () => {
           instance.ready = true;
           setReady(true);
           onMapReadyRef.current?.();
+          if (autoLoaded) {
+            void Promise.resolve().then(() => instance.fireMapLoaded());
+          }
+        },
+        fireMapLoaded: () => {
+          // Tiles só são desenhados num mapa já pronto e ainda montado.
+          if (!instance.ready || instance.loaded || !instance.mounted) return;
+          instance.loaded = true;
+          onMapLoadedRef.current?.();
         },
       };
       instanceRef.current = instance;
@@ -135,6 +162,9 @@ jest.mock("react-native-maps", () => {
     __maps: maps,
     __setAutoReady: (value: boolean) => {
       autoReady = value;
+    },
+    __setAutoLoaded: (value: boolean) => {
+      autoLoaded = value;
     },
   };
 });
