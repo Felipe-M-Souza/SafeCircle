@@ -305,10 +305,13 @@ describe("Locais Seguros — CRUD do dono", () => {
       { event_type: string; target_id: string; metadata: unknown; group_id: string | null }[]
     >`SELECT event_type, target_id, metadata, group_id FROM audit_events
       WHERE target_type = 'SAFE_PLACE' ORDER BY created_at`;
-    expect(rows.map((row) => row.event_type)).toEqual([
+    // `created_at` da auditoria é o momento em que o worker materializa a linha;
+    // o outbox processa em lote, sem ordem garantida entre eventos. Comparar o
+    // conjunto (cada evento exatamente uma vez), não a ordem.
+    expect(rows.map((row) => row.event_type).sort()).toEqual([
       "SAFE_PLACE_CREATED",
-      "SAFE_PLACE_UPDATED",
       "SAFE_PLACE_DELETED",
+      "SAFE_PLACE_UPDATED",
     ]);
     expect(rows.every((row) => row.target_id === place.id && row.group_id === null)).toBe(true);
     const raw = JSON.stringify(rows);
