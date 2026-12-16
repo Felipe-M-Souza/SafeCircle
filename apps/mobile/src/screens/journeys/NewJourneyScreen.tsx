@@ -7,7 +7,7 @@ import { TextField } from "../../components/TextField";
 import { strings, translateApiError } from "../../i18n/pt-BR";
 import { ApiError, type GroupSummary } from "../../lib/api";
 import { generateIdempotencyKey } from "../../lib/idempotency";
-import { serverNow, useServerNow } from "../../lib/server-clock";
+import { useServerNow } from "../../lib/server-clock";
 import { formatTime } from "../../lib/time";
 import { colors } from "../../theme/colors";
 import type { Nav } from "../../navigation/types";
@@ -17,33 +17,14 @@ const CUSTOM = "custom";
 const MIN_MINUTES = 10;
 const MAX_MINUTES = 24 * 60;
 const DESTINATION_MAX = 120;
-const MIN_DURATION_MS = MIN_MINUTES * 60_000;
 
 /**
- * Margem técnica SÓ para o prazo mínimo (bugfix RC, 2026-12-15).
- *
- * O backend rejeita `expectedArrivalAt − agora(servidor) < 10 min`, medido no
- * instante em que recebe o pedido. Um prazo de exatamente +10 min calculado no
- * aparelho chega com 9m5xs (latência da rede, resolução de 1 s do cabeçalho
- * `Date`, offset de relógio abaixo de 2 s tratado como zero) e era recusado.
- * 15 s cobrem isso sem mudar o que a pessoa escolheu de forma perceptível.
- * Prazos ≥ 10 min + 15 s não recebem margem, então 1440 continua ≤ 24 h.
+ * Uma intenção de criação: a `Idempotency-Key` vale para um formulário
+ * (`signature`). Retry após erro de rede reenvia o MESMO payload com a mesma
+ * chave; mudar o formulário ou receber resposta do servidor encerra a intenção.
  */
-export const MIN_DURATION_MARGIN_MS = 15_000;
-
-/** Prazo absoluto (ms, relógio do servidor) para `minutes` a partir de `nowMs`. */
-export function arrivalFor(minutes: number, nowMs: number): number {
-  return nowMs + Math.max(minutes * 60_000, MIN_DURATION_MS + MIN_DURATION_MARGIN_MS);
-}
-
-/**
- * Uma tentativa lógica de criação: o `expectedArrivalAt` fica congelado junto
- * com a `Idempotency-Key`, para que um retry após erro de rede reenvie
- * exatamente o mesmo payload. `signature` identifica o formulário que a gerou.
- */
-interface CreateAttempt {
+interface CreateIntent {
   key: string;
-  expectedArrivalAt: string;
   signature: string;
 }
 
@@ -51,12 +32,17 @@ interface CreateAttempt {
  * Novo trajeto seguro (Phase 8): grupo, destino opcional, prazo e opt-in de
  * localização. Antes de criar, uma confirmação explica exatamente o que
  * acontece se não houver confirmação — o grupo será avisado; nenhuma
- * emergência é acionada. O `expectedArrivalAt` enviado é absoluto (UTC).
+ * emergência é acionada.
+ *
+ * Prazo (RC, 2026-12-16): o app envia `durationMinutes`; o SERVIDOR calcula
+ * `expectedArrivalAt` com o próprio relógio. O horário mostrado na confirmação
+ * é só uma estimativa visual; depois de criado, vale o `expectedArrivalAt`
+ * devolvido pela API.
  */
 export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
   const { api } = useAuth();
   const t = strings.journeys;
-  // Relógio estimado do servidor (o backend é quem valida o prazo).
+  // Só para a ESTIMATIVA exibida; o prazo real é calculado pelo servidor.
   const now = useServerNow(1000);
   const [groups, setGroups] = useState<GroupSummary[] | null>(null);
   const [groupId, setGroupId] = useState<string | null>(null);
@@ -67,7 +53,7 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const attemptRef = useRef<CreateAttempt | null>(null);
+  const intentRef = useRef<CreateIntent | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -99,36 +85,16 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
     minutes,
     shareLocation,
   ]);
-
-  /** Tentativa pendente (após erro de rede) ainda reaproveitável para este formulário. */
-  function reusableAttempt(nowMs: number): CreateAttempt | null {
-    const attempt = attemptRef.current;
-    if (!attempt || attempt.signature !== signature) return null;
-    // Se o prazo congelado já não passa na validação do servidor (que roda
-    // antes do replay idempotente), reenviar não adianta: começa outra.
-    if (Date.parse(attempt.expectedArrivalAt) - nowMs < MIN_DURATION_MS) return null;
-    return attempt;
-  }
-
-  const pending = minutesValid ? reusableAttempt(now) : null;
-  // O horário mostrado na confirmação é o mesmo que será enviado (mesma conta,
-  // mesmo relógio); com tentativa pendente, é o horário congelado dela.
-  const dueAt = minutesValid
-    ? new Date(pending ? Date.parse(pending.expectedArrivalAt) : arrivalFor(minutes, now))
-    : null;
-  const canSubmit = Boolean(selectedGroup && dueAt && destinationValid);
+  const estimatedDueAt = minutesValid ? new Date(now + minutes * 60_000) : null;
+  const canSubmit = Boolean(selectedGroup && minutesValid && destinationValid);
 
   async function handleConfirm() {
     if (!selectedGroup || !minutesValid) return;
-    // O prazo é calculado AGORA, no toque em "Iniciar" — não no valor de
-    // relógio de quando a tela de confirmação abriu.
-    const sendNow = serverNow();
-    const attempt = reusableAttempt(sendNow) ?? {
-      key: generateIdempotencyKey(),
-      expectedArrivalAt: new Date(arrivalFor(minutes, sendNow)).toISOString(),
-      signature,
-    };
-    attemptRef.current = attempt;
+    const intent =
+      intentRef.current?.signature === signature
+        ? intentRef.current
+        : { key: generateIdempotencyKey(), signature };
+    intentRef.current = intent;
     setSubmitting(true);
     setError(null);
     try {
@@ -136,18 +102,18 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
         {
           groupId: selectedGroup.id,
           destinationLabel: trimmedDestination.length > 0 ? trimmedDestination : undefined,
-          expectedArrivalAt: attempt.expectedArrivalAt,
+          durationMinutes: minutes,
           liveLocationEnabled: shareLocation,
         },
-        attempt.key,
+        intent.key,
       );
-      attemptRef.current = null;
+      intentRef.current = null;
       nav.replace({ name: "journeyDetails", journeyId: journey.id });
     } catch (e) {
-      // Erro de rede (ou desconhecido): o pedido pode ter chegado — mantém
-      // chave + payload para o retry. Resposta do servidor encerra a tentativa.
+      // Erro de rede (ou desconhecido): o pedido pode ter chegado — mantém a
+      // chave para o retry. Resposta do servidor encerra a intenção.
       if (e instanceof ApiError && e.code !== "NETWORK") {
-        attemptRef.current = null;
+        intentRef.current = null;
       }
       setConfirming(false);
       setError(translateApiError(e, strings.common.genericError));
@@ -162,10 +128,11 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
         <ActivityIndicator color={colors.primary} />
       ) : groups.length === 0 ? (
         <Text style={styles.body}>{t.noGroups}</Text>
-      ) : confirming && selectedGroup && dueAt ? (
+      ) : confirming && selectedGroup && estimatedDueAt ? (
         <View style={styles.confirmCard}>
           <Text style={styles.confirmTitle}>{t.confirmTitle}</Text>
-          <Text style={styles.body}>{t.confirmBody(formatTime(dueAt.toISOString()))}</Text>
+          <Text style={styles.body}>{t.confirmBody(formatTime(estimatedDueAt.toISOString()))}</Text>
+          <Text style={styles.muted}>{t.estimateNote}</Text>
           <Text style={styles.muted}>
             {shareLocation ? t.confirmSharingOn : t.confirmSharingOff}
           </Text>

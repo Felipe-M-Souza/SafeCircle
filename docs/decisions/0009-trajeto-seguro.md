@@ -79,6 +79,12 @@ próprio relógio**: mínimo 10 minutos e máximo 24 horas a partir de `now()`
 (`400 INVALID_JOURNEY_EXPECTED_ARRIVAL`). O app calcula o horário apenas para
 exibir e enviar; não há como adiantar o vencimento pelo relógio do aparelho.
 
+> **Atualização (RC, 2026-12-16) — ADR 0016:** o cliente atual envia
+> `durationMinutes` e o servidor calcula `expectedArrivalAt` com o próprio relógio. O
+> envio de `expectedArrivalAt` absoluto continua aceito como caminho legado (APK ≤ v3),
+> com a validação descrita acima. A idempotência passa a usar a intenção
+> lógica (sem horário calculado).
+
 ### Idempotência de criação
 
 `POST /journeys` reutiliza a infraestrutura de `Idempotency-Key` (tabela

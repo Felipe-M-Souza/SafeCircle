@@ -163,4 +163,48 @@ describe("E2E trajeto", () => {
     expect(final.json.status).toBe("ARRIVED");
     await socketBruno.close();
   });
+
+  it("RC: durationMinutes=10 é aceito; o servidor calcula o prazo e o scheduler vence", async () => {
+    const ana = await api.register("Ana", uniqueEmail("ana"));
+    const bruno = await api.register("Bruno", uniqueEmail("bruno"));
+    const groupId = await api.createGroupWith(ana, "Família", [bruno]);
+    const socketBruno = await connectWs(api.baseUrl, bruno.accessToken);
+
+    const before = Date.now();
+    const created = await api.call<{ id: string; status: string; expectedArrivalAt: string }>(
+      "POST",
+      "/journeys",
+      {
+        token: ana.accessToken,
+        body: { groupId, durationMinutes: 10, liveLocationEnabled: false },
+        idempotencyKey: randomUUID(),
+      },
+    );
+    const after = Date.now();
+    expect(created.status).toBe(201);
+    expect(created.json.status).toBe("ACTIVE");
+    // Prazo = relógio do servidor no recebimento + 10 min (mesma máquina no E2E).
+    const due = Date.parse(created.json.expectedArrivalAt);
+    expect(due).toBeGreaterThanOrEqual(before + 10 * 60_000 - 1_000);
+    expect(due).toBeLessThanOrEqual(after + 10 * 60_000 + 1_000);
+
+    const nine = await api.call<{ code: string }>("POST", "/journeys", {
+      token: bruno.accessToken,
+      body: { groupId, durationMinutes: 9 },
+      idempotencyKey: randomUUID(),
+    });
+    expect(nine.status).toBe(400);
+    expect(nine.json.code).toBe("VALIDATION_ERROR");
+
+    // Sem esperar 10 minutos: o prazo "vence" no banco e o scheduler real age.
+    const journeyId = created.json.id;
+    await sql`UPDATE safe_journeys SET expected_arrival_at = now() - interval '1 minute' WHERE id = ${journeyId}`;
+    await socketBruno.waitFor((e) => e.type === "JOURNEY_OVERDUE", 20_000);
+    const overdue = await api.call<{ status: string }>("GET", `/journeys/${journeyId}`, {
+      token: bruno.accessToken,
+    });
+    expect(overdue.json.status).toBe("OVERDUE");
+    await api.call("POST", `/journeys/${journeyId}/arrive`, { token: ana.accessToken });
+    await socketBruno.close();
+  });
 });

@@ -273,9 +273,14 @@ export interface SafetyCheckin {
   createdAt: string;
 }
 
+/**
+ * Criação de check-in: o app envia só a DURAÇÃO; o servidor calcula `dueAt`
+ * com o próprio relógio (RC, 2026-12-16). A resposta traz o `dueAt` absoluto.
+ */
 export interface CreateCheckinInput {
   groupId: string;
-  dueAt: string;
+  /** Inteiro, 5..1440. */
+  durationMinutes: number;
 }
 
 // --- Trajeto Seguro (Phase 8) ---
@@ -299,10 +304,16 @@ export interface SafeJourney {
   createdAt: string;
 }
 
+/**
+ * Criação de trajeto: o app envia só a DURAÇÃO; o servidor calcula
+ * `expectedArrivalAt` com o próprio relógio (RC, 2026-12-16). A resposta traz o
+ * `expectedArrivalAt` absoluto, que é a verdade usada depois da criação.
+ */
 export interface CreateJourneyInput {
   groupId: string;
   destinationLabel?: string;
-  expectedArrivalAt: string;
+  /** Inteiro, 10..1440. */
+  durationMinutes: number;
   liveLocationEnabled?: boolean;
 }
 

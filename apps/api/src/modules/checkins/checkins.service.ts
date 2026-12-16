@@ -200,8 +200,21 @@ export async function createCheckin(
   options: DomainActionOptions = {},
 ): Promise<{ checkin: CheckinView; replayed: boolean }> {
   await requireMembership(db, input.groupId, userId);
-  const dueAt = validateDueAt(input.dueAt, now);
-  const requestHash = hashRequestPayload({ groupId: input.groupId, dueAt: dueAt.toISOString() });
+  let dueAt: Date;
+  let requestHash: string;
+  if (input.durationMinutes !== undefined) {
+    // Duração relativa: o servidor calcula o prazo com o `now` desta operação;
+    // o hash idempotente representa a intenção (duração), não o horário.
+    dueAt = new Date(now.getTime() + input.durationMinutes * 60_000);
+    requestHash = hashRequestPayload({
+      groupId: input.groupId,
+      durationMinutes: input.durationMinutes,
+    });
+  } else {
+    // Legado: prazo absoluto enviado pelo cliente (validação de sempre).
+    dueAt = validateDueAt(input.dueAt ?? "", now);
+    requestHash = hashRequestPayload({ groupId: input.groupId, dueAt: dueAt.toISOString() });
+  }
 
   const existing = await findIdempotencyKey(db, userId, idempotencyKey);
   if (existing) return replay(db, existing, requestHash);

@@ -215,15 +215,31 @@ export async function createJourney(
   options: DomainActionOptions = {},
 ): Promise<{ journey: JourneyView; replayed: boolean }> {
   await requireMembership(db, input.groupId, userId);
-  const expectedArrivalAt = validateExpectedArrival(input.expectedArrivalAt, now);
   const destinationLabel = input.destinationLabel ?? null;
   const liveLocationEnabled = input.liveLocationEnabled;
-  const requestHash = hashRequestPayload({
-    groupId: input.groupId,
-    destinationLabel,
-    expectedArrivalAt: expectedArrivalAt.toISOString(),
-    liveLocationEnabled,
-  });
+  let expectedArrivalAt: Date;
+  let requestHash: string;
+  if (input.durationMinutes !== undefined) {
+    // Duração relativa: o servidor é a autoridade do relógio (o `now` desta
+    // operação). O hash idempotente representa a INTENÇÃO (duração), nunca o
+    // horário calculado — um retry com a mesma chave reencontra o recurso.
+    expectedArrivalAt = new Date(now.getTime() + input.durationMinutes * 60_000);
+    requestHash = hashRequestPayload({
+      groupId: input.groupId,
+      destinationLabel,
+      durationMinutes: input.durationMinutes,
+      liveLocationEnabled,
+    });
+  } else {
+    // Legado: horário absoluto enviado pelo cliente (validação de sempre).
+    expectedArrivalAt = validateExpectedArrival(input.expectedArrivalAt ?? "", now);
+    requestHash = hashRequestPayload({
+      groupId: input.groupId,
+      destinationLabel,
+      expectedArrivalAt: expectedArrivalAt.toISOString(),
+      liveLocationEnabled,
+    });
+  }
 
   const existing = await findIdempotencyKey(db, userId, idempotencyKey);
   if (existing) return replay(db, existing, requestHash);

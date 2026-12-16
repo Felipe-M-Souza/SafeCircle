@@ -160,7 +160,8 @@ export const ptBR = {
     customMinutesLabel: "Minutos (entre 5 e 1440)",
     customMinutesInvalid: "Informe um prazo entre 5 minutos e 24 horas.",
     warning: (time: string, groupName: string) =>
-      `Se você não confirmar até ${time}, os membros do grupo ${groupName} serão avisados.`,
+      `Se você não confirmar até cerca de ${time}, os membros do grupo ${groupName} serão avisados.`,
+    estimateNote: "Horário estimado: o prazo começa a contar quando o check-in é criado.",
     noGroups: "Você precisa participar de um grupo de confiança antes de iniciar um check-in.",
     creating: "Iniciando...",
     detailsTitle: "Check-in",
@@ -240,7 +241,8 @@ export const ptBR = {
       "Os membros deste grupo poderão acompanhar sua posição enquanto o trajeto estiver ativo.",
     confirmTitle: "Iniciar trajeto seguro?",
     confirmBody: (time: string) =>
-      `Seu grupo será avisado se você não confirmar a chegada até ${time}.`,
+      `Seu grupo será avisado se você não confirmar a chegada até cerca de ${time}.`,
+    estimateNote: "Horário estimado: o prazo começa a contar quando o trajeto é criado.",
     confirmSharingOn: "Compartilhamento de localização: Ativado",
     confirmSharingOff: "Compartilhamento de localização: Desativado",
     confirmStart: "Iniciar",
@@ -325,6 +327,8 @@ export const ptBR = {
     mapNotConfigured:
       "O mapa não está disponível nesta versão do app. A posição continua sendo compartilhada com o grupo.",
     openInMaps: "ABRIR NO APP DE MAPAS",
+    mapLoadFailed: "Não foi possível carregar o mapa.",
+    mapRetry: "TENTAR NOVAMENTE",
     sharingScopeNote:
       "A posição continua sendo atualizada com a tela bloqueada ou o app em segundo plano, enquanto o compartilhamento estiver ligado. Uma notificação fixa mostra isso o tempo todo, e fechar o app encerra o compartilhamento.",
   },

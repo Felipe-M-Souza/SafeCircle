@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { createTestApp } from "./helpers/app.js";
 import { drainOutbox } from "./helpers/outbox.js";
@@ -114,6 +114,72 @@ describe("Check-in de Segurança", () => {
         (await postCheckin(app, owner, { groupId: other, dueAt: dueIn(23 * 60 + 59) })).statusCode,
       ).toBe(201);
       expect(await countCheckins()).toBe(2);
+    });
+
+    describe("durationMinutes (servidor calcula o prazo)", () => {
+      // Só `Date` é congelado: o relógio da rota fica controlado, timers e banco não.
+      const NOW = new Date(Math.floor(Date.now() / 1000) * 1000);
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(NOW);
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it("aceita 5, 6 e 1440; prazo = relógio do servidor + duração, exato", async () => {
+        for (const minutes of [5, 6, 1440]) {
+          const res = await postCheckin(app, owner, { groupId, durationMinutes: minutes });
+          expect(res.statusCode).toBe(201);
+          const body = res.json();
+          expect(Date.parse(body.dueAt) - NOW.getTime()).toBe(minutes * 60_000);
+          expect(body).not.toHaveProperty("durationMinutes");
+          expect((await checkinAction(app, owner, body.id, "cancel")).statusCode).toBe(200);
+        }
+      });
+
+      it("rejeita 4, 1441, decimal, texto e ausência/duplicidade de prazo (400 VALIDATION_ERROR)", async () => {
+        for (const payload of [
+          { groupId, durationMinutes: 4 },
+          { groupId, durationMinutes: 1441 },
+          { groupId, durationMinutes: 5.5 },
+          { groupId, durationMinutes: "5" },
+          { groupId },
+          { groupId, durationMinutes: 30, dueAt: dueIn(30) },
+        ]) {
+          const res = await postCheckin(app, owner, payload);
+          expect(res.statusCode).toBe(400);
+          expect(res.json().code).toBe("VALIDATION_ERROR");
+        }
+        expect(await countCheckins()).toBe(0);
+        const four = await postCheckin(app, owner, { groupId, durationMinutes: 4 });
+        expect(four.json().details).toEqual([
+          { path: "durationMinutes", message: "O prazo mínimo do check-in é de 5 minutos." },
+        ]);
+      });
+
+      it("idempotência pela intenção: replay devolve o mesmo check-in mesmo minutos depois; outra duração → 409", async () => {
+        const key = randomUUID();
+        const first = await postCheckin(app, owner, { groupId, durationMinutes: 5 }, key);
+        expect(first.statusCode).toBe(201);
+        vi.setSystemTime(new Date(NOW.getTime() + 2 * 60_000));
+        const retry = await postCheckin(app, owner, { groupId, durationMinutes: 5 }, key);
+        expect(retry.statusCode).toBe(201);
+        expect(retry.json().id).toBe(first.json().id);
+        expect(retry.json().dueAt).toBe(first.json().dueAt);
+        expect(retry.headers["idempotent-replayed"]).toBe("true");
+        expect(await countCheckins()).toBe(1);
+
+        const reused = await postCheckin(app, owner, { groupId, durationMinutes: 6 }, key);
+        expect(reused.statusCode).toBe(409);
+        expect(reused.json().code).toBe("IDEMPOTENCY_KEY_REUSED");
+      });
+
+      it("cliente legado (dueAt absoluto) continua funcionando", async () => {
+        const res = await postCheckin(app, owner, { groupId, dueAt: dueIn(30) });
+        expect(res.statusCode).toBe(201);
+        expect(Date.parse(res.json().dueAt) - NOW.getTime()).toBe(30 * 60_000);
+      });
     });
 
     it("um ACTIVE por usuário/grupo (409 CHECKIN_ALREADY_ACTIVE), garantido no banco", async () => {

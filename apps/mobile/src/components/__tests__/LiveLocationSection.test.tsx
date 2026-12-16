@@ -19,6 +19,7 @@ import {
   testUser,
 } from "../../test-utils/renderWithAuth";
 import { LiveLocationSection } from "../LiveLocationSection";
+import { expectLiveLocationMarkerVisible } from "../../test-utils/liveLocationMap";
 
 const NOW = new Date("2026-09-11T20:10:00.000Z");
 const getPermissions = jest.mocked(Location.getForegroundPermissionsAsync);
@@ -216,8 +217,8 @@ describe("LiveLocationSection", () => {
       });
 
       expect(await screen.findByText("Ativa")).toBeOnTheScreen();
+      await expectLiveLocationMarkerVisible();
       expect(screen.getByTestId("live-location-map")).toBeOnTheScreen();
-      expect(screen.getByTestId("live-location-marker")).toBeOnTheScreen();
       expect(screen.getByTestId("live-location-trail")).toBeOnTheScreen();
       expect(screen.getByText("Última atualização há 10 s")).toBeOnTheScreen();
       expect(screen.getByText("Precisão aproximada: 12 m")).toBeOnTheScreen();
@@ -403,7 +404,7 @@ describe("LiveLocationSection — primeira posição na mesma tela", () => {
 
     await act(async () => deliverGps());
 
-    await waitFor(() => expect(screen.getByTestId("live-location-marker")).toBeOnTheScreen());
+    await expectLiveLocationMarkerVisible();
     expect(api.sendLiveLocation).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Obtendo localização…")).not.toBeOnTheScreen();
     expect(screen.getByText("Precisão aproximada: 9 m")).toBeOnTheScreen();
@@ -425,7 +426,7 @@ describe("LiveLocationSection — primeira posição na mesma tela", () => {
 
     // Online: 1º ponto confirmado.
     await act(async () => deliverGps(-23.55, -46.63));
-    await waitFor(() => expect(screen.getByTestId("live-location-marker")).toBeOnTheScreen());
+    await expectLiveLocationMarkerVisible();
     await waitFor(() => expect(maps.at(-1)?.camera).toMatchObject({ latitude: -23.55 }));
     expect(stored).toHaveLength(1);
 
@@ -486,7 +487,7 @@ describe("LiveLocationSection — primeira posição na mesma tela", () => {
     jest.mocked(api.getLiveLocation).mockRejectedValue(new Error("offline"));
 
     await act(async () => deliverGps());
-    await waitFor(() => expect(screen.getByTestId("live-location-marker")).toBeOnTheScreen());
+    await expectLiveLocationMarkerVisible();
   });
 
   it("envio recusado pelo servidor: nenhum ponto local é exibido", async () => {
@@ -514,7 +515,7 @@ describe("LiveLocationSection — primeira posição na mesma tela", () => {
     expect(screen.queryByTestId("live-location-marker")).not.toBeOnTheScreen();
 
     await act(async () => deliverGps());
-    await waitFor(() => expect(screen.getByTestId("live-location-marker")).toBeOnTheScreen());
+    await expectLiveLocationMarkerVisible();
     expect(screen.queryByText(/Ainda sem posição do GPS/)).not.toBeOnTheScreen();
   });
 
@@ -537,13 +538,13 @@ describe("LiveLocationSection — primeira posição na mesma tela", () => {
     });
     await activate();
     await act(async () => deliverGps());
-    await waitFor(() => expect(screen.getByTestId("live-location-marker")).toBeOnTheScreen());
+    await expectLiveLocationMarkerVisible();
     await first.unmount();
 
     jest.mocked(api.getLiveLocation).mockImplementation(() => new Promise(() => undefined));
     await renderWithAuth(<LiveLocationSection alert={creatorAlert()} isCreator />, { api });
     // Mesmo com o REST ainda pendente, o ponto já gravado é exibido.
-    expect(await screen.findByTestId("live-location-marker")).toBeOnTheScreen();
+    await expectLiveLocationMarkerVisible();
     expect(screen.getByText("PARAR LOCALIZAÇÃO AO VIVO")).toBeOnTheScreen();
   });
 
@@ -552,7 +553,7 @@ describe("LiveLocationSection — primeira posição na mesma tela", () => {
     await renderWithAuth(<LiveLocationSection alert={creatorAlert()} isCreator />, { api });
     await activate();
     await act(async () => deliverGps());
-    await waitFor(() => expect(screen.getByTestId("live-location-marker")).toBeOnTheScreen());
+    await expectLiveLocationMarkerVisible();
 
     await fireEvent.press(screen.getByText("PARAR LOCALIZAÇÃO AO VIVO"));
     await fireEvent.press(screen.getByText("Sim, parar"));

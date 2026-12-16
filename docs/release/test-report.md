@@ -138,6 +138,33 @@ toque em "Iniciar", tem margem de 15 s só no mínimo, e fica congelado com a
 | JOURNEY-CUSTOM-DURATION-ANDROID-01         | NOT EXECUTED — exige aparelho; §17                                                                                                                                           |
 | LIVE-LOCATION-OFFLINE-RECONNECT-ANDROID-01 | NOT EXECUTED — exige aparelho; §17                                                                                                                                           |
 
+## RC final — prazo pelo servidor e mapa nativo (2026-12-16)
+
+Prazo: trajeto e check-in passam a ser criados com `durationMinutes`
+(10..1440 / 5..1440, inteiro); o servidor calcula `expectedArrivalAt` / `dueAt`
+com o próprio relógio (ADR 0016). Horário absoluto continua aceito como
+legado. Idempotência pela intenção lógica.
+
+Mapa: `onMapReady` só indica que o GoogleMap existe, não que os tiles foram
+desenhados. O app não observava `onMapLoaded`, então "pronto mas em branco"
+era indetectável e só "sair e voltar" (nova montagem) recuperava. Além disso,
+um GoogleMap criado com contêiner 0×0 depende de `updateExtraData` para aplicar
+os limites pendentes, que o `MapViewManager` do Fabric não chama. Correção:
+MapView só montado com layout válido (> 0×0), watchdog de `onMapLoaded` (8 s,
+só Android — no iOS o Apple Maps não emite `onMapLoaded` e vale o `onMapReady`)
+com UMA remontagem automática, depois cartão de falha com "Abrir no app de
+mapas" / "Tentar novamente"; instrumentação `[SafeCircle:map]` sem coordenadas.
+
+| Suíte                                           | Resultado                                                                |
+| ----------------------------------------------- | ------------------------------------------------------------------------ |
+| API — journeys/checkins/schedulers              | PASS — 4 arquivos, 75 testes (limites, prazo exato, replay, 409, legado) |
+| E2E — `journey.e2e.ts`, `checkin.e2e.ts`        | PASS — 7 cenários, inclusive `durationMinutes` = 10 / 5 vencendo         |
+| Mobile — Jest/RNTL                              | PASS — 47 suítes, 310 testes                                             |
+| Testes novos do mapa contra o componente antigo | FAIL — 5/5 (prova de que detectam o defeito)                             |
+| JOURNEY-DURATION-SERVER-ANDROID-01              | NOT EXECUTED — exige aparelho; `manual-device-test-plan.md` §18          |
+| CHECKIN-DURATION-SERVER-ANDROID-01              | NOT EXECUTED — exige aparelho; §18                                       |
+| LIVE-LOCATION-NATIVE-RENDER-ANDROID-03          | NOT EXECUTED — exige aparelho; §18                                       |
+
 ## NOT EXECUTED — e por quê
 
 | Item                                                          | Motivo                                                                                                                                                                             |
