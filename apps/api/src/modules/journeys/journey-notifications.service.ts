@@ -45,3 +45,35 @@ export async function notifyJourneyOverdue(
   );
   return { journeyId: journey.id, ...summary };
 }
+
+/**
+ * Entrada na área do destino (Locais Seguros v1, ADR 0017). Enviado UMA vez
+ * por trajeto aos membros atuais do grupo, exceto o dono.
+ *
+ * O texto NUNCA afirma chegada em segurança: entrar no raio não é confirmação
+ * humana. Sem coordenadas, raio ou endereço — só o nome da pessoa e o nome que
+ * ela deu ao local (o mesmo já exibido como destino do trajeto).
+ */
+export const JOURNEY_AREA_ENTERED_TITLE = "Chegou perto do destino";
+export const JOURNEY_AREA_ENTERED_TYPE = "SAFE_JOURNEY_DESTINATION_AREA_ENTERED";
+
+export function journeyAreaEnteredBody(userName: string, destinationName: string | null): string {
+  const who = userName.trim() || "Um membro do seu grupo";
+  const where = destinationName?.trim();
+  return where ? `${who} entrou na área de ${where}.` : `${who} entrou na área do destino.`;
+}
+
+export function buildJourneyAreaEnteredMessage(
+  token: string,
+  journey: { id: string; groupId: string; userName: string; destinationName: string | null },
+): PushMessage {
+  return {
+    to: token,
+    title: JOURNEY_AREA_ENTERED_TITLE,
+    body: journeyAreaEnteredBody(journey.userName, journey.destinationName),
+    data: { type: JOURNEY_AREA_ENTERED_TYPE, journeyId: journey.id, groupId: journey.groupId },
+    channelId: JOURNEY_NOTIFICATION_CHANNEL,
+    priority: "high",
+    sound: "default",
+  };
+}

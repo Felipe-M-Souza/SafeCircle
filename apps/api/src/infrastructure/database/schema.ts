@@ -1,6 +1,7 @@
 import { relations, sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   doublePrecision,
   index,
   integer,
@@ -27,6 +28,8 @@ import {
  * `alert_location_updates` (a `alert_locations` da Phase 3 segue sendo a
  * localização pontual da ativação).
  * Phase 7 — Check-in de Segurança: introduz `safety_checkins`.
+ * Locais Seguros v1 (ADR 0017): introduz `safe_places` e o snapshot do destino
+ * em `safe_journeys`.
  * Identificadores internos permanecem em inglês por consistência técnica.
  */
 
@@ -516,16 +519,37 @@ export const safeJourneys = pgTable(
     arrivedAt: timestamp("arrived_at", { withTimezone: true }),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     overdueAt: timestamp("overdue_at", { withTimezone: true }),
+    // Locais Seguros v1 (ADR 0017): referência ao Local Seguro escolhido como
+    // destino (SET NULL se o local for apagado) + SNAPSHOT da área no momento
+    // da criação. O nome do local vai para `destination_label`. Editar ou
+    // apagar o local depois nunca muda um trajeto já criado. As coordenadas do
+    // snapshot ficam só no servidor (detecção de entrada); a API não as expõe.
+    destinationSafePlaceId: uuid("destination_safe_place_id").references(() => safePlaces.id, {
+      onDelete: "set null",
+    }),
+    destinationLatitude: doublePrecision("destination_latitude"),
+    destinationLongitude: doublePrecision("destination_longitude"),
+    destinationRadiusMeters: integer("destination_radius_meters"),
+    // Entrada na área do destino: gravada UMA vez (update condicional). Não é
+    // chegada — o trajeto continua até a confirmação humana.
+    destinationAreaEnteredAt: timestamp("destination_area_entered_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
+    // Snapshot da área: os três campos juntos ou nenhum.
+    check(
+      "safe_journeys_destination_area_complete",
+      sql`(${table.destinationLatitude} is null) = (${table.destinationLongitude} is null) and (${table.destinationLatitude} is null) = (${table.destinationRadiusMeters} is null)`,
+    ),
     // No máximo um trajeto não-finalizado (ACTIVE ou OVERDUE) por usuário.
     uniqueIndex("safe_journeys_unfinished_per_user_unique")
       .on(table.userId)
       .where(sql`${table.status} in ('ACTIVE', 'OVERDUE')`),
     index("safe_journeys_user_id_idx").on(table.userId),
     index("safe_journeys_group_id_idx").on(table.groupId),
+    // ON DELETE SET NULL ao apagar um Local Seguro.
+    index("safe_journeys_destination_safe_place_id_idx").on(table.destinationSafePlaceId),
     // Scheduler: ACTIVE com expected_arrival_at vencido.
     index("safe_journeys_status_expected_idx").on(table.status, table.expectedArrivalAt),
   ],
@@ -597,6 +621,42 @@ export const journeyLocationUpdates = pgTable(
     ),
     index("journey_location_updates_session_created_idx").on(table.sessionId, table.createdAt),
     index("journey_location_updates_journey_id_idx").on(table.journeyId),
+  ],
+);
+
+// ------------------------------------------------------------------
+// Locais Seguros v1 (ADR 0017)
+// ------------------------------------------------------------------
+
+/**
+ * Local Seguro: um ponto e um raio que a PRÓPRIA pessoa cadastra (ex.: "Casa")
+ * para usar como destino de um Trajeto Seguro. Dado sensível: só o dono lê,
+ * edita e apaga (anti-IDOR → 404); membros do grupo nunca listam locais de
+ * terceiros. Não há geofence permanente nem rastreamento fora de um trajeto.
+ */
+export const safePlaces = pgTable(
+  "safe_places",
+  {
+    id: uuid("id")
+      .primaryKey()
+      .default(sql`gen_random_uuid()`),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    latitude: doublePrecision("latitude").notNull(),
+    longitude: doublePrecision("longitude").notNull(),
+    radiusMeters: integer("radius_meters").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("safe_places_user_id_idx").on(table.userId),
+    // Defesa em profundidade: a validação da API repete estes limites.
+    check("safe_places_latitude_range", sql`${table.latitude} between -90 and 90`),
+    check("safe_places_longitude_range", sql`${table.longitude} between -180 and 180`),
+    check("safe_places_radius_range", sql`${table.radiusMeters} between 50 and 1000`),
+    check("safe_places_name_length", sql`char_length(${table.name}) between 1 and 60`),
   ],
 );
 
@@ -731,6 +791,14 @@ export const usersRelations = relations(users, ({ many }) => ({
   liveLocationSessions: many(alertLocationSessions),
   safetyCheckins: many(safetyCheckins),
   safeJourneys: many(safeJourneys),
+  safePlaces: many(safePlaces),
+}));
+
+export const safePlacesRelations = relations(safePlaces, ({ one }) => ({
+  user: one(users, {
+    fields: [safePlaces.userId],
+    references: [users.id],
+  }),
 }));
 
 export const safeJourneysRelations = relations(safeJourneys, ({ one, many }) => ({

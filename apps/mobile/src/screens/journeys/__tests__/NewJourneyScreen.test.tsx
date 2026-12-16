@@ -54,7 +54,9 @@ describe("NewJourneyScreen", () => {
     expect(screen.getByRole("radio", { name: "Família" })).toBeSelected();
     await fireEvent.press(screen.getByRole("radio", { name: "Amigos" }));
 
-    await fireEvent.changeText(screen.getByLabelText("Destino (opcional)"), "  Casa  ");
+    // Locais Seguros v1: o texto livre é uma das três opções de destino.
+    await fireEvent.press(screen.getByRole("radio", { name: "Texto livre" }));
+    await fireEvent.changeText(screen.getByLabelText("Destino"), "  Casa  ");
     await fireEvent.press(screen.getByText("1 hora"));
     await fireEvent.press(screen.getByLabelText("Compartilhar localização durante o trajeto"));
 
@@ -287,5 +289,113 @@ describe("NewJourneyScreen — prazo por duração (servidor calcula)", () => {
     await waitFor(() => expect(api.createJourney).toHaveBeenCalledTimes(2));
     expect(api.createJourney.mock.calls[1]![1]).not.toBe(api.createJourney.mock.calls[0]![1]);
     expect(api.createJourney.mock.calls[1]![0].durationMinutes).toBe(90);
+  });
+
+  describe("destino Local Seguro (v1)", () => {
+    const casa = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Casa",
+      radiusMeters: 150,
+      createdAt: NOW.toISOString(),
+      updatedAt: NOW.toISOString(),
+    };
+    const trabalho = { ...casa, id: "22222222-2222-4222-8222-222222222222", name: "Trabalho" };
+
+    it("opções Nenhum / Local Seguro / Texto livre; padrão Nenhum não envia destino", async () => {
+      const api = createMockApi({
+        listGroups: jest.fn(async () => [familia]),
+        createJourney: jest.fn(async () => createdJourney({ destinationLabel: null })),
+      });
+      await renderWithAuth(<NewJourneyScreen nav={createMockNav()} />, { api });
+      expect(await screen.findByRole("radio", { name: "Nenhum" })).toBeSelected();
+      expect(screen.getByRole("radio", { name: "Local Seguro" })).toBeOnTheScreen();
+      expect(screen.getByRole("radio", { name: "Texto livre" })).toBeOnTheScreen();
+
+      await fireEvent.press(screen.getByText("INICIAR TRAJETO"));
+      await fireEvent.press(await screen.findByText("Iniciar"));
+      await waitFor(() => expect(api.createJourney).toHaveBeenCalledTimes(1));
+      const [input] = api.createJourney.mock.calls[0]!;
+      expect(input).not.toHaveProperty("destinationLabel");
+      expect(input).not.toHaveProperty("destinationSafePlaceId");
+    });
+
+    it("escolhe um Local Seguro: mostra só nomes, confirma destino e área, envia o id", async () => {
+      const api = createMockApi({
+        listGroups: jest.fn(async () => [familia]),
+        listSafePlaces: jest.fn(async () => [casa, trabalho]),
+        createJourney: jest.fn(async () =>
+          createdJourney({ destinationKind: "SAFE_PLACE", destinationRadiusMeters: 150 }),
+        ),
+      });
+      const nav = createMockNav();
+      await renderWithAuth(<NewJourneyScreen nav={nav} />, { api });
+
+      await fireEvent.press(await screen.findByRole("radio", { name: "Local Seguro" }));
+      expect(screen.getByText("Casa · 150 m")).toBeOnTheScreen();
+      expect(screen.getByText("Trabalho · 150 m")).toBeOnTheScreen();
+      // Sem escolher um local, não dá para iniciar.
+      expect(screen.getByText("Escolha um Local Seguro.")).toBeOnTheScreen();
+      expect(screen.getByRole("button", { name: "INICIAR TRAJETO" })).toBeDisabled();
+      // Nunca afirma chegada segura pela área; sem localização não há detecção.
+      expect(
+        screen.getByText(/A chegada só é confirmada quando você tocar em CHEGUEI EM SEGURANÇA/),
+      ).toBeOnTheScreen();
+
+      await fireEvent.press(screen.getByRole("radio", { name: "Casa" }));
+      expect(
+        screen.getByText(
+          "Para detectar a entrada na área, ative o compartilhamento de localização durante o trajeto.",
+        ),
+      ).toBeOnTheScreen();
+      await fireEvent.press(screen.getByLabelText("Compartilhar localização durante o trajeto"));
+
+      await fireEvent.press(screen.getByText("INICIAR TRAJETO"));
+      expect(await screen.findByText("Destino: Casa")).toBeOnTheScreen();
+      expect(screen.getByText("Área de chegada: 150 m")).toBeOnTheScreen();
+      expect(screen.queryByText(/-?\d+\.\d{3,}/)).not.toBeOnTheScreen();
+
+      await fireEvent.press(screen.getByText("Iniciar"));
+      await waitFor(() => expect(api.createJourney).toHaveBeenCalledTimes(1));
+      const [input] = api.createJourney.mock.calls[0]!;
+      expect(input.destinationSafePlaceId).toBe(casa.id);
+      expect(input).not.toHaveProperty("destinationLabel");
+      expect(input.liveLocationEnabled).toBe(true);
+      expect(nav.replace).toHaveBeenCalledWith({ name: "journeyDetails", journeyId: "journey-9" });
+    });
+
+    it("sem Locais Seguros: orienta a cadastrar", async () => {
+      const nav = createMockNav();
+      await renderWithAuth(<NewJourneyScreen nav={nav} />, {
+        api: createMockApi({ listGroups: jest.fn(async () => [familia]) }),
+      });
+      await fireEvent.press(await screen.findByRole("radio", { name: "Local Seguro" }));
+      expect(screen.getByText("Você ainda não tem Locais Seguros.")).toBeOnTheScreen();
+      await fireEvent.press(screen.getByText("Cadastrar Local Seguro"));
+      expect(nav.navigate).toHaveBeenCalledWith({ name: "safePlaceForm" });
+    });
+
+    it("após erro de rede, trocar o Local Seguro gera nova Idempotency-Key", async () => {
+      const api = createMockApi({
+        listGroups: jest.fn(async () => [familia]),
+        listSafePlaces: jest.fn(async () => [casa, trabalho]),
+        createJourney: jest
+          .fn()
+          .mockRejectedValueOnce(new ApiError("NETWORK", "offline", 0))
+          .mockResolvedValue(createdJourney()),
+      });
+      await renderWithAuth(<NewJourneyScreen nav={createMockNav()} />, { api });
+      await fireEvent.press(await screen.findByRole("radio", { name: "Local Seguro" }));
+      await fireEvent.press(screen.getByRole("radio", { name: "Casa" }));
+      await fireEvent.press(screen.getByText("INICIAR TRAJETO"));
+      await fireEvent.press(await screen.findByText("Iniciar"));
+      await waitFor(() => expect(api.createJourney).toHaveBeenCalledTimes(1));
+
+      await fireEvent.press(await screen.findByRole("radio", { name: "Trabalho" }));
+      await fireEvent.press(screen.getByText("INICIAR TRAJETO"));
+      await fireEvent.press(await screen.findByText("Iniciar"));
+      await waitFor(() => expect(api.createJourney).toHaveBeenCalledTimes(2));
+      expect(api.createJourney.mock.calls[1]![0].destinationSafePlaceId).toBe(trabalho.id);
+      expect(api.createJourney.mock.calls[1]![1]).not.toBe(api.createJourney.mock.calls[0]![1]);
+    });
   });
 });

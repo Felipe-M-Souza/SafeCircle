@@ -30,6 +30,9 @@ export const REALTIME_EVENT_TYPES = [
   "JOURNEY_CANCELLED",
   "JOURNEY_OVERDUE",
   "JOURNEY_LOCATION_UPDATED",
+  // Locais Seguros v1 — só IDs (journeyId, groupId, userId); nunca lat/lon/raio.
+  // Entrar na área NÃO é chegada confirmada.
+  "JOURNEY_DESTINATION_AREA_ENTERED",
 ] as const;
 
 export type RealtimeEventType = (typeof REALTIME_EVENT_TYPES)[number];

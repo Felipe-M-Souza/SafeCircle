@@ -45,6 +45,7 @@ export const ptBR = {
     greeting: (name: string) => `Olá, ${name}.`,
     subtitle: "Sua rede de confiança",
     myGroups: "Meus grupos",
+    safePlaces: "Locais Seguros",
     receivedInvitations: "Convites recebidos",
     pendingInvitations: (count: number) =>
       count === 1 ? "1 convite pendente" : `${count} convites pendentes`,
@@ -227,6 +228,26 @@ export const ptBR = {
     groupLabel: "Grupo",
     destinationLabel: "Destino (opcional)",
     destinationPlaceholder: "Ex.: Casa, Trabalho, Rodoviária",
+    // Locais Seguros v1 — escolha do destino.
+    destinationKindLabel: "Destino",
+    destinationKinds: {
+      NONE: "Nenhum",
+      SAFE_PLACE: "Local Seguro",
+      TEXT: "Texto livre",
+    } as Record<string, string>,
+    destinationTextLabel: "Destino",
+    safePlacesLoading: "Carregando seus Locais Seguros...",
+    safePlacesEmpty: "Você ainda não tem Locais Seguros.",
+    safePlacesLoadError: "Não foi possível carregar seus Locais Seguros.",
+    createSafePlace: "Cadastrar Local Seguro",
+    chooseSafePlace: "Escolha um Local Seguro.",
+    safePlaceOption: (name: string, radius: number) => `${name} · ${radius} m`,
+    safePlaceHint:
+      "Quando você entrar na área do destino, seu grupo verá que você chegou perto. A chegada só é confirmada quando você tocar em CHEGUEI EM SEGURANÇA.",
+    safePlaceNeedsLocation:
+      "Para detectar a entrada na área, ative o compartilhamento de localização durante o trajeto.",
+    confirmDestination: (label: string) => `Destino: ${label}`,
+    confirmArea: (radius: number) => `Área de chegada: ${radius} m`,
     arrivalLabel: "Chegada prevista",
     durations: {
       30: "30 minutos",
@@ -259,6 +280,17 @@ export const ptBR = {
     user: "Quem",
     group: "Grupo",
     destinationRow: "Destino",
+    areaRow: "Área de chegada",
+    areaValue: (radius: number) => `${radius} m`,
+    areaEnteredAt: "Entrou na área às",
+    // Entrar na área NÃO é chegada confirmada: nunca dizer "chegou em segurança".
+    ownerAreaEntered: "Você entrou na área do destino. Confirme quando estiver em segurança.",
+    memberAreaEntered: (name: string) => {
+      const who = name.trim();
+      return who
+        ? `${who} entrou na área do destino. A confirmação de segurança ainda está pendente.`
+        : "A pessoa entrou na área do destino. A confirmação de segurança ainda está pendente.";
+    },
     startedAt: "Início",
     expectedAt: "Chegada prevista",
     arrivedAt: "Chegou às",
@@ -283,6 +315,50 @@ export const ptBR = {
     groupListTitle: (groupName: string) => `Trajetos de ${groupName}`,
     groupListEmpty: "Nenhum trajeto neste grupo.",
     loadError: "Não foi possível carregar os trajetos.",
+  },
+  safePlaces: {
+    title: "Locais Seguros",
+    intro: "Lugares que você usa como destino do Trajeto Seguro. Só você vê seus Locais Seguros.",
+    privacyNote:
+      "O SafeCircle não acompanha sua localização fora de um trajeto: a área só é verificada enquanto você compartilha a localização de um Trajeto Seguro.",
+    empty: "Nenhum Local Seguro cadastrado.",
+    emptyHint: "Cadastre lugares como Casa ou Trabalho para escolher como destino de um trajeto.",
+    add: "ADICIONAR LOCAL SEGURO",
+    limitReached: (limit: number) =>
+      `Você já tem ${limit} Locais Seguros. Exclua um para cadastrar outro.`,
+    radius: (meters: number) => `Raio: ${meters} m`,
+    edit: "Editar",
+    remove: "Excluir",
+    confirmRemove: (name: string) =>
+      `Excluir "${name}"? Trajetos já iniciados com este destino não são afetados.`,
+    confirmRemoveYes: "Sim, excluir",
+    keep: "Manter",
+    removed: "Local Seguro excluído.",
+    loadError: "Não foi possível carregar seus Locais Seguros.",
+    newTitle: "Novo Local Seguro",
+    editTitle: "Editar Local Seguro",
+    nameLabel: "Nome",
+    namePlaceholder: "Ex.: Casa, Trabalho, Escola",
+    nameRequired: "Informe um nome para o local.",
+    nameTooLong: "Nome muito longo (máximo de 60 caracteres).",
+    pointLabel: "Local no mapa",
+    pointHint: "Toque no mapa para escolher o ponto ou use sua localização atual.",
+    pointSelected: "Ponto escolhido no mapa.",
+    pointMissing: "Nenhum ponto escolhido ainda.",
+    useCurrentLocation: "USAR LOCALIZAÇÃO ATUAL",
+    locating: "Obtendo localização...",
+    locationUnavailable:
+      "Não foi possível obter sua localização. Toque no mapa para escolher o ponto.",
+    mapUnavailable:
+      "O mapa não está disponível neste aparelho. Use sua localização atual para definir o ponto.",
+    radiusLabel: "Raio da área de chegada",
+    radiusOption: (meters: number) => `${meters} m`,
+    radiusCustom: "Personalizado",
+    radiusCustomLabel: "Raio em metros (entre 50 e 1000)",
+    radiusInvalid: "Informe um raio entre 50 e 1000 metros.",
+    save: "SALVAR",
+    saving: "Salvando...",
+    saved: "Local Seguro salvo.",
   },
   liveLocation: {
     title: "Localização ao vivo",
@@ -469,6 +545,8 @@ export const ptBR = {
     impactAlerts: (count: number) => (count === 1 ? "1 alerta seu" : `${count} alertas seus`),
     impactCheckins: (count: number) => (count === 1 ? "1 check-in seu" : `${count} check-ins seus`),
     impactJourneys: (count: number) => (count === 1 ? "1 trajeto seu" : `${count} trajetos seus`),
+    impactSafePlaces: (count: number) =>
+      count === 1 ? "1 Local Seguro seu" : `${count} Locais Seguros seus`,
     impactDevices: (count: number) =>
       count === 1 ? "1 dispositivo de notificação" : `${count} dispositivos de notificação`,
     impactSessions: (count: number) => (count === 1 ? "1 sessão ativa" : `${count} sessões ativas`),
@@ -562,6 +640,9 @@ export const ptBR = {
     JOURNEY_LIVE_LOCATION_NOT_ACTIVE:
       "O compartilhamento de localização do trajeto não está ativo.",
     JOURNEY_LIVE_LOCATION_DISABLED: "Este trajeto não habilitou o compartilhamento de localização.",
+    // Locais Seguros v1
+    SAFE_PLACE_NOT_FOUND: "Local Seguro não encontrado.",
+    SAFE_PLACE_LIMIT_REACHED: "Você já tem 20 Locais Seguros. Exclua um para cadastrar outro.",
   } as Record<string, string>,
 } as const;
 

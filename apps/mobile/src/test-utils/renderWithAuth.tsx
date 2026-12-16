@@ -144,6 +144,11 @@ export function createMockApi(overrides: Partial<ApiClient> = {}): jest.Mocked<A
       latest: null,
     })),
     getJourneyLiveLocationHistory: jest.fn(async () => ({ sessionId: null, points: [] })),
+    listSafePlaces: jest.fn(async () => []),
+    getSafePlace: jest.fn(),
+    createSafePlace: jest.fn(),
+    updateSafePlace: jest.fn(),
+    deleteSafePlace: jest.fn(async () => undefined),
     registerPushDevice: jest.fn(async () => ({
       id: "device-1",
       platform: "IOS" as const,

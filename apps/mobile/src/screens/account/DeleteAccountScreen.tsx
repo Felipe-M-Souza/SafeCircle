@@ -72,6 +72,7 @@ export function DeleteAccountScreen({ nav }: { nav: Nav }): React.JSX.Element {
     if (impact.alerts > 0) lines.push(t.impactAlerts(impact.alerts));
     if (impact.checkins > 0) lines.push(t.impactCheckins(impact.checkins));
     if (impact.journeys > 0) lines.push(t.impactJourneys(impact.journeys));
+    if ((impact.safePlaces ?? 0) > 0) lines.push(t.impactSafePlaces(impact.safePlaces ?? 0));
     if (impact.pushDevices > 0) lines.push(t.impactDevices(impact.pushDevices));
     if (impact.sessions > 0) lines.push(t.impactSessions(impact.sessions));
     return lines;

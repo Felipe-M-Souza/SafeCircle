@@ -79,6 +79,18 @@ coleta para quando a sessão termina.
 | Trajeto (previsão, status) | `safe_journeys`                   | Deslocamento monitorado             | Membros do grupo                | 90 d após finalizar | `journey:cleanup` | média                                | Push de atraso: texto fixo + ids                  |
 | Destino textual            | `safe_journeys.destination_label` | Contexto do trajeto ("casa da mãe") | Membros do grupo; dono (export) | Junto com o trajeto | idem              | **alta** (é endereço em texto livre) | **Nunca** em push, realtime, outbox, audit ou log |
 
+## Locais Seguros (v1 — ADR 0017)
+
+| Dado                                | Tabela / coluna                                                                   | Finalidade                                 | Quem acessa                                                                  | Retenção                                  | Cleanup                      | Sensibilidade | Compartilhamento externo                                      |
+| ----------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------- | ----------------------------------------- | ---------------------------- | ------------- | ------------------------------------------------------------- |
+| Local Seguro (nome, lat/long, raio) | `safe_places`                                                                     | Destino reutilizável do trajeto            | **Só o dono** (CRUD, export). Lista sem coordenadas; detalhe só para editar  | Até o dono excluir o local ou a conta     | Cascata na exclusão da conta | **crítica**   | **Nunca** (nem push, realtime, outbox, audit, log ou métrica) |
+| Snapshot do destino no trajeto      | `safe_journeys.destination_latitude/longitude/radius_meters`, `destination_label` | Detectar entrada na área durante o trajeto | Servidor (detecção); dono (export). **Membros nunca recebem as coordenadas** | Junto com o trajeto (90 d após finalizar) | `journey:cleanup`            | **crítica**   | **Nunca**                                                     |
+| Entrada na área                     | `safe_journeys.destination_area_entered_at`                                       | Avisar "chegou perto do destino" uma vez   | Membros do grupo                                                             | Junto com o trajeto                       | idem                         | média         | Push: nome da pessoa + nome do local + ids; realtime: só ids  |
+
+A verificação de entrada acontece **somente** no servidor, ao receber um ponto
+de um compartilhamento ao vivo de trajeto já ativo (ADR 0015). Não há geofence
+no aparelho, `ACCESS_BACKGROUND_LOCATION` nem monitoramento fora de trajeto.
+
 ## Push devices
 
 | Dado             | Tabela / coluna          | Finalidade                    | Quem acessa                                                                           | Retenção                                                        | Cleanup | Sensibilidade             | Compartilhamento externo                          |

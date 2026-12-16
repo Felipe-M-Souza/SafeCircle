@@ -3,13 +3,17 @@ import type { PushMessage } from "../../infrastructure/push/push-provider.js";
 import {
   groupInvitations,
   pushDevices,
+  safeJourneys,
   trustedGroups,
   users,
 } from "../../infrastructure/database/schema.js";
 import { buildAlertPushMessage } from "../../modules/notifications/alert-notifications.service.js";
 import { buildInvitationPushMessage } from "../../modules/groups/invitation-notifications.service.js";
 import { buildCheckinOverdueMessage } from "../../modules/checkins/checkin-notifications.service.js";
-import { buildJourneyOverdueMessage } from "../../modules/journeys/journey-notifications.service.js";
+import {
+  buildJourneyAreaEnteredMessage,
+  buildJourneyOverdueMessage,
+} from "../../modules/journeys/journey-notifications.service.js";
 import {
   dispatchPush,
   loadGroupRecipientTokens,
@@ -55,6 +59,14 @@ const BUILDERS: Record<PushEventType, MessageBuilder> = {
     buildCheckinOverdueMessage(token, { id: resource.id, groupId: resource.groupId, userId: "" }),
   PUSH_JOURNEY_OVERDUE: (token, resource) =>
     buildJourneyOverdueMessage(token, { id: resource.id, groupId: resource.groupId, userId: "" }),
+  // Entrada na área usa um caminho próprio (nomes carregados na entrega).
+  PUSH_JOURNEY_DESTINATION_AREA_ENTERED: (token, resource) =>
+    buildJourneyAreaEnteredMessage(token, {
+      id: resource.id,
+      groupId: resource.groupId,
+      userName: "",
+      destinationName: null,
+    }),
   // Convite usa um caminho próprio (buildInvitationRecipients); nunca chega aqui.
   PUSH_GROUP_INVITATION_CREATED: (token, resource) =>
     buildInvitationPushMessage(token, {
@@ -71,7 +83,29 @@ const DESCRIPTIONS: Record<PushEventType, string> = {
   PUSH_CHECKIN_OVERDUE: "check-in vencido",
   PUSH_JOURNEY_OVERDUE: "trajeto atrasado",
   PUSH_GROUP_INVITATION_CREATED: "convite para grupo",
+  PUSH_JOURNEY_DESTINATION_AREA_ENTERED: "entrada na área do destino",
 };
+
+/**
+ * Entrada na área do destino: o texto precisa do nome da pessoa e do local,
+ * lidos AGORA do banco (a outbox só guarda IDs). Trajeto já finalizado ou
+ * apagado → nada a enviar: avisar "entrou na área" depois da chegada confirmada
+ * só confundiria.
+ */
+async function loadAreaEnteredJourney(ctx: OutboxHandlerContext, payload: PushPayload) {
+  const [row] = await ctx.db
+    .select({
+      status: safeJourneys.status,
+      userName: users.name,
+      destinationName: safeJourneys.destinationLabel,
+    })
+    .from(safeJourneys)
+    .innerJoin(users, eq(users.id, safeJourneys.userId))
+    .where(eq(safeJourneys.id, payload.resourceId))
+    .limit(1);
+  if (!row || (row.status !== "ACTIVE" && row.status !== "OVERDUE")) return null;
+  return row;
+}
 
 /**
  * Push de convite: destinatário é a pessoa convidada, identificada pelo e-mail
@@ -137,6 +171,12 @@ export async function handlePushEvent(
     return success;
   }
 
+  let areaJourney: Awaited<ReturnType<typeof loadAreaEnteredJourney>> = null;
+  if (eventType === "PUSH_JOURNEY_DESTINATION_AREA_ENTERED") {
+    areaJourney = await loadAreaEnteredJourney(ctx, payload);
+    if (!areaJourney) return success;
+  }
+
   // Excluir o autor é regra de produto: quem acionou não precisa do aviso.
   const tokens = await loadGroupRecipientTokens(ctx.db, payload.groupId, payload.actorUserId);
   if (tokens.length === 0) {
@@ -145,7 +185,14 @@ export async function handlePushEvent(
   }
 
   const messages = tokens.map((token) =>
-    build(token, { id: payload.resourceId, groupId: payload.groupId }),
+    areaJourney
+      ? buildJourneyAreaEnteredMessage(token, {
+          id: payload.resourceId,
+          groupId: payload.groupId,
+          userName: areaJourney.userName,
+          destinationName: areaJourney.destinationName,
+        })
+      : build(token, { id: payload.resourceId, groupId: payload.groupId }),
   );
   const summary = await dispatchPush(
     { db: ctx.db, pushProvider: ctx.pushProvider, log: ctx.log },

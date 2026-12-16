@@ -5,7 +5,7 @@ import { PrimaryButton } from "../../components/PrimaryButton";
 import { Screen } from "../../components/Screen";
 import { TextField } from "../../components/TextField";
 import { strings, translateApiError } from "../../i18n/pt-BR";
-import { ApiError, type GroupSummary } from "../../lib/api";
+import { ApiError, type GroupSummary, type SafePlaceSummary } from "../../lib/api";
 import { generateIdempotencyKey } from "../../lib/idempotency";
 import { useServerNow } from "../../lib/server-clock";
 import { formatTime } from "../../lib/time";
@@ -17,6 +17,9 @@ const CUSTOM = "custom";
 const MIN_MINUTES = 10;
 const MAX_MINUTES = 24 * 60;
 const DESTINATION_MAX = 120;
+/** Locais Seguros v1: origem do destino. */
+const DESTINATION_KINDS = ["NONE", "SAFE_PLACE", "TEXT"] as const;
+type DestinationKind = (typeof DESTINATION_KINDS)[number];
 
 /**
  * Uma intenção de criação: a `Idempotency-Key` vale para um formulário
@@ -29,7 +32,8 @@ interface CreateIntent {
 }
 
 /**
- * Novo trajeto seguro (Phase 8): grupo, destino opcional, prazo e opt-in de
+ * Novo trajeto seguro (Phase 8): grupo, destino opcional (nenhum, Local Seguro
+ * ou texto livre — Locais Seguros v1; só nomes, nunca coordenadas), prazo e opt-in de
  * localização. Antes de criar, uma confirmação explica exatamente o que
  * acontece se não houver confirmação — o grupo será avisado; nenhuma
  * emergência é acionada.
@@ -46,7 +50,12 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
   const now = useServerNow(1000);
   const [groups, setGroups] = useState<GroupSummary[] | null>(null);
   const [groupId, setGroupId] = useState<string | null>(null);
+  const [destinationKind, setDestinationKind] = useState<DestinationKind>("NONE");
   const [destination, setDestination] = useState("");
+  // `null` = ainda carregando; a lista não traz coordenadas.
+  const [safePlaces, setSafePlaces] = useState<SafePlaceSummary[] | null>(null);
+  const [safePlacesError, setSafePlacesError] = useState<string | null>(null);
+  const [safePlaceId, setSafePlaceId] = useState<string | null>(null);
   const [duration, setDuration] = useState<number | typeof CUSTOM>(30);
   const [customMinutes, setCustomMinutes] = useState("");
   const [shareLocation, setShareLocation] = useState(false);
@@ -70,23 +79,53 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
     void load();
   }, [load]);
 
+  const loadSafePlaces = useCallback(async () => {
+    try {
+      setSafePlaces(await api.listSafePlaces());
+      setSafePlacesError(null);
+    } catch (e) {
+      setSafePlaces([]);
+      setSafePlacesError(translateApiError(e, t.safePlacesLoadError));
+    }
+  }, [api, t.safePlacesLoadError]);
+
+  useEffect(() => {
+    void loadSafePlaces();
+  }, [loadSafePlaces]);
+
   const minutes = useMemo(() => {
     if (duration !== CUSTOM) return duration;
     const parsed = Number.parseInt(customMinutes, 10);
     return Number.isFinite(parsed) ? parsed : Number.NaN;
   }, [duration, customMinutes]);
   const minutesValid = Number.isFinite(minutes) && minutes >= MIN_MINUTES && minutes <= MAX_MINUTES;
-  const trimmedDestination = destination.trim();
-  const destinationValid = trimmedDestination.length <= DESTINATION_MAX;
+  const trimmedDestination = destinationKind === "TEXT" ? destination.trim() : "";
+  const selectedSafePlace =
+    destinationKind === "SAFE_PLACE"
+      ? (safePlaces?.find((place) => place.id === safePlaceId) ?? null)
+      : null;
+  const destinationValid =
+    destinationKind === "SAFE_PLACE"
+      ? selectedSafePlace !== null
+      : trimmedDestination.length <= DESTINATION_MAX;
   const selectedGroup = groups?.find((group) => group.id === groupId) ?? null;
+  // A intenção (Idempotency-Key) inclui o Local Seguro: trocar de destino é
+  // outro pedido, nunca o replay do anterior.
   const signature = JSON.stringify([
     selectedGroup?.id ?? null,
+    destinationKind,
     trimmedDestination,
+    selectedSafePlace?.id ?? null,
     minutes,
     shareLocation,
   ]);
   const estimatedDueAt = minutesValid ? new Date(now + minutes * 60_000) : null;
   const canSubmit = Boolean(selectedGroup && minutesValid && destinationValid);
+  const confirmDestinationLabel = selectedSafePlace
+    ? selectedSafePlace.name
+    : trimmedDestination.length > 0
+      ? trimmedDestination
+      : null;
 
   async function handleConfirm() {
     if (!selectedGroup || !minutesValid) return;
@@ -101,7 +140,11 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
       const journey = await api.createJourney(
         {
           groupId: selectedGroup.id,
-          destinationLabel: trimmedDestination.length > 0 ? trimmedDestination : undefined,
+          ...(selectedSafePlace
+            ? { destinationSafePlaceId: selectedSafePlace.id }
+            : trimmedDestination.length > 0
+              ? { destinationLabel: trimmedDestination }
+              : {}),
           durationMinutes: minutes,
           liveLocationEnabled: shareLocation,
         },
@@ -133,6 +176,12 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
           <Text style={styles.confirmTitle}>{t.confirmTitle}</Text>
           <Text style={styles.body}>{t.confirmBody(formatTime(estimatedDueAt.toISOString()))}</Text>
           <Text style={styles.muted}>{t.estimateNote}</Text>
+          {confirmDestinationLabel ? (
+            <Text style={styles.body}>{t.confirmDestination(confirmDestinationLabel)}</Text>
+          ) : null}
+          {selectedSafePlace ? (
+            <Text style={styles.body}>{t.confirmArea(selectedSafePlace.radiusMeters)}</Text>
+          ) : null}
           <Text style={styles.muted}>
             {shareLocation ? t.confirmSharingOn : t.confirmSharingOff}
           </Text>
@@ -171,13 +220,73 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
             })}
           </View>
 
-          <TextField
-            label={t.destinationLabel}
-            value={destination}
-            onChangeText={setDestination}
-            placeholder={t.destinationPlaceholder}
-            maxLength={DESTINATION_MAX}
-          />
+          <Text style={styles.label}>{t.destinationKindLabel}</Text>
+          <View style={styles.row} accessibilityRole="radiogroup">
+            {DESTINATION_KINDS.map((kind) => {
+              const selected = destinationKind === kind;
+              return (
+                <Pressable
+                  key={kind}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected, checked: selected }}
+                  onPress={() => setDestinationKind(kind)}
+                  style={[styles.chip, selected ? styles.chipSelected : null]}
+                >
+                  <Text style={styles.chipText}>{t.destinationKinds[kind]}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {destinationKind === "TEXT" ? (
+            <TextField
+              label={t.destinationTextLabel}
+              value={destination}
+              onChangeText={setDestination}
+              placeholder={t.destinationPlaceholder}
+              maxLength={DESTINATION_MAX}
+            />
+          ) : null}
+
+          {destinationKind === "SAFE_PLACE" ? (
+            safePlaces === null ? (
+              <Text style={styles.muted}>{t.safePlacesLoading}</Text>
+            ) : safePlaces.length === 0 ? (
+              <View style={styles.safePlacesEmpty}>
+                <Text style={styles.muted}>{safePlacesError ?? t.safePlacesEmpty}</Text>
+                <Pressable
+                  onPress={() => nav.navigate({ name: "safePlaceForm" })}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.link}>{t.createSafePlace}</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <>
+                <View style={styles.options} accessibilityRole="radiogroup">
+                  {safePlaces.map((place) => {
+                    const selected = place.id === safePlaceId;
+                    return (
+                      <Pressable
+                        key={place.id}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected, checked: selected }}
+                        accessibilityLabel={place.name}
+                        onPress={() => setSafePlaceId(place.id)}
+                        style={[styles.option, selected ? styles.optionSelected : null]}
+                      >
+                        <Text style={styles.optionText}>
+                          {t.safePlaceOption(place.name, place.radiusMeters)}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                {selectedSafePlace ? null : <Text style={styles.muted}>{t.chooseSafePlace}</Text>}
+                <Text style={styles.muted}>{t.safePlaceHint}</Text>
+              </>
+            )
+          ) : null}
 
           <Text style={styles.label}>{t.arrivalLabel}</Text>
           <View style={styles.options} accessibilityRole="radiogroup">
@@ -227,6 +336,9 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
             <Text style={styles.checkboxLabel}>{t.shareLocationLabel}</Text>
           </Pressable>
           <Text style={styles.muted}>{t.shareLocationHint}</Text>
+          {selectedSafePlace && !shareLocation ? (
+            <Text style={styles.muted}>{t.safePlaceNeedsLocation}</Text>
+          ) : null}
 
           {error ? <Text style={styles.error}>{error}</Text> : null}
 
@@ -287,5 +399,12 @@ const styles = StyleSheet.create({
   },
   confirmTitle: { color: colors.primaryText, fontSize: 18, fontWeight: "800" },
   link: { color: colors.primary, fontWeight: "700", textAlign: "center" },
+  safePlacesEmpty: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    padding: 12,
+    gap: 8,
+  },
   error: { color: colors.danger, fontSize: 14 },
 });

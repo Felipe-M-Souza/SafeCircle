@@ -208,7 +208,12 @@ describe("Auditoria de ações críticas", () => {
     await drainOutbox(app);
 
     const [row] = await auditRows("JOURNEY_CREATED");
-    expect(row!.metadata).toEqual({ hasDestination: true, liveLocationEnabled: true });
+    expect(row!.metadata).toEqual({
+      hasDestination: true,
+      liveLocationEnabled: true,
+      // Locais Seguros v1: só o TIPO do destino, nunca o texto.
+      destinationKind: "text",
+    });
     expect(JSON.stringify(row)).not.toContain("Rua Secreta");
   });
 

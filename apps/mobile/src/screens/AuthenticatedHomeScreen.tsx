@@ -260,6 +260,15 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
 
         <Pressable
           style={styles.row}
+          onPress={() => nav.navigate({ name: "safePlaces" })}
+          accessibilityRole="button"
+          disabled={busy}
+        >
+          <Text style={styles.rowText}>{t.safePlaces}</Text>
+        </Pressable>
+
+        <Pressable
+          style={styles.row}
           onPress={() => nav.navigate({ name: "invitations" })}
           accessibilityRole="button"
           disabled={busy}

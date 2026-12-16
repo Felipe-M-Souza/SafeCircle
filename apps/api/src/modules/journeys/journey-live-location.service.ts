@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { Database } from "../../infrastructure/database/client.js";
 import {
   journeyLocationSessions,
@@ -6,7 +6,11 @@ import {
   safeJourneys,
   type LiveLocationSessionStatus,
 } from "../../infrastructure/database/schema.js";
+import { journeyDestinationAreaEnteredTotal } from "../../observability/metrics.js";
+import { isWithinRadius } from "../../shared/geo.js";
+import type { Transaction } from "../../outbox/outbox.service.js";
 import {
+  enqueueJourneyDestinationAreaEnteredEffects,
   enqueueLiveLocationStartedEffects,
   enqueueLiveLocationStoppedEffects,
   enqueueLiveLocationUpdatedEffects,
@@ -29,6 +33,7 @@ import {
 import {
   loadAccessibleJourney,
   requireJourneyOwner,
+  type AccessibleJourney,
   requireLiveLocationEnabled,
   requireTrackableJourney,
 } from "./journey-access.js";
@@ -204,6 +209,63 @@ export interface SendJourneyLocationResult {
   sessionId: string;
   point: LiveLocationPointView;
   replayed: boolean;
+  /** Verdadeiro só no ponto que registrou a entrada na área do destino. */
+  destinationAreaEntered: boolean;
+}
+
+/**
+ * Entrada na área do destino (Locais Seguros v1, ADR 0017).
+ *
+ * Chamado dentro da transação que gravou um ponto NOVO. Se o ponto está a até
+ * `raio` metros do centro do snapshot, grava `destination_area_entered_at` por
+ * update CONDICIONAL (`IS NULL` e trajeto em andamento) e enfileira os efeitos
+ * no mesmo commit. O `WHERE` é reavaliado após o lock de linha do PostgreSQL:
+ * dois pontos concorrentes dentro da área nunca registram duas entradas, e um
+ * retry do mesmo ponto nem chega aqui (o ponto não é inserido de novo).
+ *
+ * O trajeto NÃO muda de status: entrar no raio não é chegar em segurança.
+ */
+async function recordDestinationAreaEntry(
+  tx: Transaction,
+  journey: AccessibleJourney,
+  point: { latitude: number; longitude: number },
+  now: Date,
+  requestId: string | null,
+): Promise<boolean> {
+  if (
+    journey.destinationLatitude === null ||
+    journey.destinationLongitude === null ||
+    journey.destinationRadiusMeters === null ||
+    journey.destinationAreaEnteredAt !== null
+  ) {
+    return false;
+  }
+  const center = {
+    latitude: journey.destinationLatitude,
+    longitude: journey.destinationLongitude,
+  };
+  if (!isWithinRadius(point, center, journey.destinationRadiusMeters)) return false;
+
+  const entered = await tx
+    .update(safeJourneys)
+    .set({ destinationAreaEnteredAt: now, updatedAt: now })
+    .where(
+      and(
+        eq(safeJourneys.id, journey.id),
+        isNull(safeJourneys.destinationAreaEnteredAt),
+        inArray(safeJourneys.status, ["ACTIVE", "OVERDUE"]),
+      ),
+    )
+    .returning({ id: safeJourneys.id });
+  if (entered.length === 0) return false;
+
+  await enqueueJourneyDestinationAreaEnteredEffects(tx, {
+    journeyId: journey.id,
+    groupId: journey.groupId,
+    ownerUserId: journey.userId,
+    requestId,
+  });
+  return true;
 }
 
 export async function sendJourneyLiveLocationUpdate(
@@ -246,7 +308,12 @@ export async function sendJourneyLiveLocationUpdate(
 
   const existing = await findExisting();
   if (existing) {
-    return { sessionId: session.id, point: toPointView(existing), replayed: true };
+    return {
+      sessionId: session.id,
+      point: toPointView(existing),
+      replayed: true,
+      destinationAreaEntered: false,
+    };
   }
 
   const latest = await findLatestPoint(db, session.id);
@@ -254,14 +321,19 @@ export async function sendJourneyLiveLocationUpdate(
     // Corrida com um retry concorrente do mesmo ponto: replay (200), nunca 429.
     const raced = await findExisting();
     if (raced) {
-      return { sessionId: session.id, point: toPointView(raced), replayed: true };
+      return {
+        sessionId: session.id,
+        point: toPointView(raced),
+        replayed: true,
+        destinationAreaEntered: false,
+      };
     }
     throw errors.locationUpdateTooFrequent();
   }
 
-  // Phase 10: ponto e evento realtime no MESMO COMMIT.
-  // Phase 10: ponto e evento realtime no MESMO COMMIT.
-  const inserted = await db.transaction(async (tx) => {
+  // Phase 10: ponto e evento realtime no MESMO COMMIT (e, se for o caso, a
+  // entrada na área do destino — Locais Seguros v1).
+  const { inserted, areaEntered } = await db.transaction(async (tx) => {
     const [row] = await tx
       .insert(journeyLocationUpdates)
       .values({
@@ -282,6 +354,7 @@ export async function sendJourneyLiveLocationUpdate(
       .returning(pointSelection);
 
     // Retry idempotente (row ausente) não republica: o evento já foi enfileirado.
+    let entered = false;
     if (row) {
       await enqueueLiveLocationUpdatedEffects(tx, {
         resource: "journey",
@@ -291,18 +364,37 @@ export async function sendJourneyLiveLocationUpdate(
         actorUserId: userId,
         requestId: options.requestId ?? null,
       });
+      entered = await recordDestinationAreaEntry(
+        tx,
+        journey,
+        { latitude: row.latitude, longitude: row.longitude },
+        now,
+        options.requestId ?? null,
+      );
     }
-    return row;
+    return { inserted: row, areaEntered: entered };
   });
 
   if (inserted) {
-    return { sessionId: session.id, point: toPointView(inserted), replayed: false };
+    // Contagem apenas — nunca usuário, local ou coordenada como label.
+    if (areaEntered) journeyDestinationAreaEnteredTotal.inc();
+    return {
+      sessionId: session.id,
+      point: toPointView(inserted),
+      replayed: false,
+      destinationAreaEntered: areaEntered,
+    };
   }
   const winner = await findExisting();
   if (!winner) {
     throw new Error("Falha ao gravar ponto de localização do trajeto.");
   }
-  return { sessionId: session.id, point: toPointView(winner), replayed: true };
+  return {
+    sessionId: session.id,
+    point: toPointView(winner),
+    replayed: true,
+    destinationAreaEntered: false,
+  };
 }
 
 export async function stopJourneyLiveLocation(

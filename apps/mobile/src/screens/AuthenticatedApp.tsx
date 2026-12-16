@@ -21,6 +21,8 @@ import { NewJourneyScreen } from "./journeys/NewJourneyScreen";
 import { JourneyDetailsScreen } from "./journeys/JourneyDetailsScreen";
 import { GroupJourneysScreen } from "./journeys/GroupJourneysScreen";
 import { DeleteAccountScreen } from "./account/DeleteAccountScreen";
+import { SafePlacesScreen } from "./safe-places/SafePlacesScreen";
+import { SafePlaceFormScreen } from "./safe-places/SafePlaceFormScreen";
 
 function screenFor(target: PendingTarget): Screen {
   if (target.kind === "alert") return { name: "alertDetails", alertId: target.alertId };
@@ -117,6 +119,10 @@ export function AuthenticatedApp(): React.JSX.Element {
       return (
         <GroupJourneysScreen nav={nav} groupId={current.groupId} groupName={current.groupName} />
       );
+    case "safePlaces":
+      return <SafePlacesScreen nav={nav} />;
+    case "safePlaceForm":
+      return <SafePlaceFormScreen nav={nav} safePlaceId={current.safePlaceId} />;
     case "deleteAccount":
       return <DeleteAccountScreen nav={nav} />;
     case "home":

@@ -5,7 +5,13 @@ import { AuthContext, type AuthContextValue } from "../../auth/AuthContext";
 import { createAuthValue, createMockApi, testUser } from "../../test-utils/renderWithAuth";
 import { registerCurrentDevice } from "../device-registration";
 import { NotificationsProvider, useNotifications } from "../NotificationsProvider";
-import { consumePendingAlertId, resetPendingAlert, subscribeAlertOpen } from "../pending-alert";
+import {
+  consumePendingAlertId,
+  consumePendingTarget,
+  resetPendingAlert,
+  subscribeAlertOpen,
+  subscribeNotificationOpen,
+} from "../pending-alert";
 
 jest.mock("../device-registration", () => ({
   registerCurrentDevice: jest.fn(async () => "registered"),
@@ -125,6 +131,35 @@ describe("NotificationsProvider", () => {
 
     expect(received).toEqual(["alert-77"]);
     expect(consumePendingAlertId()).toBe("alert-77");
+    unsubscribe();
+  });
+
+  it('toque em "Chegou perto do destino" abre o trajeto (Locais Seguros v1)', async () => {
+    const { ui } = renderProvider();
+    await render(ui);
+    await waitFor(() => expect(addListener).toHaveBeenCalledTimes(1));
+    const handler = addListener.mock.calls[0]?.[0];
+    const seen: unknown[] = [];
+    const unsubscribe = subscribeNotificationOpen((target) => seen.push(target));
+
+    await act(async () => {
+      handler!({
+        notification: {
+          request: {
+            content: {
+              data: {
+                type: "SAFE_JOURNEY_DESTINATION_AREA_ENTERED",
+                journeyId: "journey-5",
+                groupId: "group-1",
+              },
+            },
+          },
+        },
+      } as unknown as Notifications.NotificationResponse);
+    });
+
+    expect(seen).toEqual([{ kind: "journey", journeyId: "journey-5" }]);
+    expect(consumePendingTarget()).toEqual({ kind: "journey", journeyId: "journey-5" });
     unsubscribe();
   });
 

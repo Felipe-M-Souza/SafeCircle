@@ -16,6 +16,7 @@ import {
 import { errors } from "../../shared/errors.js";
 import { hashRequestPayload } from "../../shared/idempotency.js";
 import { findMembershipRole, requireMembership } from "../groups/authorization.js";
+import { loadOwnedSafePlace } from "../safe-places/safe-places.service.js";
 import { stopActiveJourneySession } from "./journey-live-location.service.js";
 import {
   JOURNEY_MAX_DURATION_MS,
@@ -48,6 +49,9 @@ const IDEMPOTENCY_KEY_UNIQUE_INDEX = "idempotency_keys_user_scope_key_unique";
 
 type Db = Database | Parameters<Parameters<Database["transaction"]>[0]>[0];
 
+/** Tipo do destino. `SAFE_PLACE`: `destinationLabel` é o nome do local (snapshot). */
+export type JourneyDestinationKind = "NONE" | "TEXT" | "SAFE_PLACE";
+
 export interface JourneyView {
   id: string;
   groupId: string;
@@ -55,6 +59,11 @@ export interface JourneyView {
   user: { id: string; name: string };
   status: JourneyStatus;
   destinationLabel: string | null;
+  destinationKind: JourneyDestinationKind;
+  /** Raio da área de chegada (snapshot). Coordenadas nunca são expostas aqui. */
+  destinationRadiusMeters: number | null;
+  /** Quando a pessoa entrou na área do destino (uma vez). NÃO é chegada. */
+  destinationAreaEnteredAt: string | null;
   expectedArrivalAt: string;
   liveLocationEnabled: boolean;
   startedAt: string;
@@ -72,6 +81,8 @@ const selection = {
   userName: users.name,
   status: safeJourneys.status,
   destinationLabel: safeJourneys.destinationLabel,
+  destinationRadiusMeters: safeJourneys.destinationRadiusMeters,
+  destinationAreaEnteredAt: safeJourneys.destinationAreaEnteredAt,
   expectedArrivalAt: safeJourneys.expectedArrivalAt,
   liveLocationEnabled: safeJourneys.liveLocationEnabled,
   startedAt: safeJourneys.startedAt,
@@ -89,6 +100,8 @@ interface Row {
   userName: string;
   status: JourneyStatus;
   destinationLabel: string | null;
+  destinationRadiusMeters: number | null;
+  destinationAreaEnteredAt: Date | null;
   expectedArrivalAt: Date;
   liveLocationEnabled: boolean;
   startedAt: Date;
@@ -106,6 +119,14 @@ function toView(row: Row): JourneyView {
     user: { id: row.userId, name: row.userName },
     status: row.status,
     destinationLabel: row.destinationLabel,
+    destinationKind:
+      row.destinationRadiusMeters !== null
+        ? "SAFE_PLACE"
+        : row.destinationLabel !== null
+          ? "TEXT"
+          : "NONE",
+    destinationRadiusMeters: row.destinationRadiusMeters,
+    destinationAreaEnteredAt: row.destinationAreaEnteredAt?.toISOString() ?? null,
     expectedArrivalAt: row.expectedArrivalAt.toISOString(),
     liveLocationEnabled: row.liveLocationEnabled,
     startedAt: row.startedAt.toISOString(),
@@ -215,7 +236,8 @@ export async function createJourney(
   options: DomainActionOptions = {},
 ): Promise<{ journey: JourneyView; replayed: boolean }> {
   await requireMembership(db, input.groupId, userId);
-  const destinationLabel = input.destinationLabel ?? null;
+  const textDestination = input.destinationLabel ?? null;
+  const destinationSafePlaceId = input.destinationSafePlaceId ?? null;
   const liveLocationEnabled = input.liveLocationEnabled;
   let expectedArrivalAt: Date;
   let requestHash: string;
@@ -224,28 +246,38 @@ export async function createJourney(
     // operação). O hash idempotente representa a INTENÇÃO (duração), nunca o
     // horário calculado — um retry com a mesma chave reencontra o recurso.
     expectedArrivalAt = new Date(now.getTime() + input.durationMinutes * 60_000);
+    // Local Seguro entra no hash pelo ID (intenção), nunca pelo snapshot.
     requestHash = hashRequestPayload({
       groupId: input.groupId,
-      destinationLabel,
+      destinationLabel: textDestination,
       durationMinutes: input.durationMinutes,
       liveLocationEnabled,
+      ...(destinationSafePlaceId ? { destinationSafePlaceId } : {}),
     });
   } else {
     // Legado: horário absoluto enviado pelo cliente (validação de sempre).
     expectedArrivalAt = validateExpectedArrival(input.expectedArrivalAt ?? "", now);
     requestHash = hashRequestPayload({
       groupId: input.groupId,
-      destinationLabel,
+      destinationLabel: textDestination,
       expectedArrivalAt: expectedArrivalAt.toISOString(),
       liveLocationEnabled,
+      ...(destinationSafePlaceId ? { destinationSafePlaceId } : {}),
     });
   }
 
   const existing = await findIdempotencyKey(db, userId, idempotencyKey);
+  // Replay vem ANTES da checagem do local: um retry continua funcionando mesmo
+  // que o local tenha sido editado/apagado depois da criação (snapshot).
   if (existing) return replay(db, existing, requestHash);
 
   try {
     const journeyId = await db.transaction(async (tx) => {
+      // Snapshot do Local Seguro (só do PRÓPRIO usuário; de outro → 404).
+      const place = destinationSafePlaceId
+        ? await loadOwnedSafePlace(tx, userId, destinationSafePlaceId)
+        : null;
+      const destinationLabel = place ? place.name : textDestination;
       await tx.insert(idempotencyKeys).values({
         userId,
         scope: CREATE_JOURNEY_IDEMPOTENCY_SCOPE,
@@ -261,6 +293,10 @@ export async function createJourney(
           destinationLabel,
           expectedArrivalAt,
           liveLocationEnabled,
+          destinationSafePlaceId: place?.id ?? null,
+          destinationLatitude: place?.latitude ?? null,
+          destinationLongitude: place?.longitude ?? null,
+          destinationRadiusMeters: place?.radiusMeters ?? null,
         })
         .returning({ id: safeJourneys.id });
       if (!created) throw new Error("Falha ao criar trajeto.");
@@ -282,6 +318,7 @@ export async function createJourney(
         actorUserId: userId,
         hasDestination: destinationLabel !== null,
         liveLocationEnabled,
+        destinationKind: place ? "safe_place" : destinationLabel !== null ? "text" : "none",
         requestId: options.requestId ?? null,
       });
       return created.id;

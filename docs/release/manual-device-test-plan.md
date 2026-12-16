@@ -363,6 +363,50 @@ remontagem única, fallback, retry, instrumentação sem coordenadas),
 `journey.e2e.ts` / `checkin.e2e.ts`, `NewJourneyScreen.test.tsx`,
 `NewCheckinScreen.test.tsx`.
 
+## 19. Locais Seguros v1 (ADR 0017)
+
+Pré-requisito: API com a migration `0011_safe_places` (deploy **não**
+autorizado nesta entrega) e um APK gerado a partir deste PR. Dois aparelhos:
+**A** (Felipe, dono do trajeto) e **B** (membro do mesmo grupo). Usar contas de
+teste, nunca a conta real.
+
+### SAFE-PLACES-CRUD-ANDROID-01 — cadastro, edição e exclusão
+
+| Passo | Ação                                                              | Esperado                                                                                  | AF           |
+| ----- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------ |
+| 1     | A: Home → "Locais Seguros"                                        | Estado vazio "Nenhum Local Seguro cadastrado." + nota de privacidade                      | NOT EXECUTED |
+| 2     | ADICIONAR → "USAR LOCALIZAÇÃO ATUAL"                              | Pedido de permissão **só "durante o uso"**; "Ponto escolhido no mapa."; mapa centraliza   | NOT EXECUTED |
+| 3     | Conferir o mapa                                                   | Marcador + círculo de 150 m (padrão); nenhuma coordenada em texto                         | NOT EXECUTED |
+| 4     | Tocar em outro ponto do mapa                                      | Marcador e círculo mudam para o toque                                                     | NOT EXECUTED |
+| 5     | Raio 500 m; depois "Personalizado" `1001`                         | Círculo maior; `1001` recusado ("entre 50 e 1000"), SALVAR desabilitado                   | NOT EXECUTED |
+| 6     | Nome "Casa", raio 150 m → SALVAR                                  | Volta à lista: "Casa" / "Raio: 150 m"                                                     | NOT EXECUTED |
+| 7     | Editar "Casa" → mudar raio para 250 m → SALVAR                    | Lista mostra "Raio: 250 m"                                                                | NOT EXECUTED |
+| 8     | Excluir um local (com confirmação)                                | "Local Seguro excluído."; some da lista                                                   | NOT EXECUTED |
+| 9     | Negar a permissão de localização e tocar "USAR LOCALIZAÇÃO ATUAL" | Mensagem honesta; tocar no mapa continua funcionando                                      | NOT EXECUTED |
+| 10    | Configurações do Android → permissões do app                      | Localização "Permitir só durante o uso"; **sem** opção "o tempo todo" solicitada pelo app | NOT EXECUTED |
+
+### SAFE-PLACES-JOURNEY-ANDROID-01 — destino Local Seguro e entrada na área
+
+| Passo | Ação                                                          | Esperado                                                                                                      | AF           |
+| ----- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------ |
+| 1     | A: cadastrar "Casa" (150 m) a ~1 km da posição atual          | Salvo                                                                                                         | NOT EXECUTED |
+| 2     | A: Novo trajeto → Destino "Local Seguro" → "Casa · 150 m"     | Aviso de que a chegada só é confirmada pelo botão; sem localização, aviso para ligar o compartilhamento       | NOT EXECUTED |
+| 3     | Ligar "Compartilhar localização" → INICIAR                    | Confirmação com "Destino: Casa" e "Área de chegada: 150 m"                                                    | NOT EXECUTED |
+| 4     | A e B: abrir o trajeto                                        | "Destino: Casa", "Área de chegada: 150 m"; B não vê coordenadas do destino                                    | NOT EXECUTED |
+| 5     | A: ativar a localização ao vivo e caminhar até dentro do raio | —                                                                                                             | NOT EXECUTED |
+| 6     | B: notificação                                                | Uma única push "Chegou perto do destino" / "Felipe entrou na área de Casa." — sem endereço, sem coordenadas   | NOT EXECUTED |
+| 7     | B: tela do trajeto                                            | "Felipe entrou na área do destino. A confirmação de segurança ainda está pendente."; status segue "A caminho" | NOT EXECUTED |
+| 8     | A: tela do trajeto                                            | "Você entrou na área do destino. Confirme quando estiver em segurança."; CHEGUEI EM SEGURANÇA disponível      | NOT EXECUTED |
+| 9     | A: sair e entrar de novo no raio                              | **Nenhuma** push nova                                                                                         | NOT EXECUTED |
+| 10    | A: CHEGUEI EM SEGURANÇA                                       | ARRIVED; B recebe a atualização normal de chegada                                                             | NOT EXECUTED |
+| 11    | Excluir "Casa" e abrir o trajeto antigo                       | Trajeto continua mostrando "Destino: Casa"                                                                    | NOT EXECUTED |
+| 12    | Fora de trajeto, ir para dentro do raio de "Casa"             | **Nada** acontece: nenhuma push, nenhuma leitura de localização                                               | NOT EXECUTED |
+
+Automação: `apps/api/tests/safe-places.test.ts`, `apps/api/e2e/safe-places.e2e.ts`,
+`SafePlacesScreen.test.tsx`, `SafePlaceFormScreen.test.tsx`,
+`NewJourneyScreen.test.tsx`, `JourneyDetailsScreen.test.tsx`,
+`journey-area-notification.test.ts`, `NotificationsProvider.test.tsx`.
+
 ## Registro de execução
 
 | Data | Aparelho / SO | Build (profile, versionCode) | Executor | Itens PASS | Itens FAIL | Observações |

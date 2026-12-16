@@ -11,6 +11,7 @@ import {
   journeyLocationSessions,
   pushDevices,
   safeJourneys,
+  safePlaces,
   safetyCheckins,
   trustedGroups,
   users,
@@ -78,6 +79,9 @@ export interface PrivacyExport {
     groupId: string;
     status: string;
     destinationLabel: string | null;
+    /** Snapshot do Local Seguro usado como destino (dado do próprio usuário). */
+    destinationArea: { latitude: number; longitude: number; radiusMeters: number } | null;
+    destinationAreaEnteredAt: string | null;
     expectedArrivalAt: string;
     liveLocationEnabled: boolean;
     startedAt: string;
@@ -85,6 +89,16 @@ export interface PrivacyExport {
     cancelledAt: string | null;
     overdueAt: string | null;
     liveLocationSessions: Array<{ startedAt: string; stoppedAt: string | null }>;
+  }>;
+  /** Locais Seguros do usuário (ADR 0017) — são dele, com coordenadas. */
+  safePlaces: Array<{
+    id: string;
+    name: string;
+    latitude: number;
+    longitude: number;
+    radiusMeters: number;
+    createdAt: string;
+    updatedAt: string;
   }>;
   sessions: Array<{
     sessionId: string;
@@ -208,6 +222,10 @@ export async function buildPrivacyExport(
       groupId: safeJourneys.groupId,
       status: safeJourneys.status,
       destinationLabel: safeJourneys.destinationLabel,
+      destinationLatitude: safeJourneys.destinationLatitude,
+      destinationLongitude: safeJourneys.destinationLongitude,
+      destinationRadiusMeters: safeJourneys.destinationRadiusMeters,
+      destinationAreaEnteredAt: safeJourneys.destinationAreaEnteredAt,
       expectedArrivalAt: safeJourneys.expectedArrivalAt,
       liveLocationEnabled: safeJourneys.liveLocationEnabled,
       startedAt: safeJourneys.startedAt,
@@ -262,6 +280,21 @@ export async function buildPrivacyExport(
     .from(pushDevices)
     .where(eq(pushDevices.userId, userId))
     .orderBy(desc(pushDevices.createdAt))
+    .limit(LIST_LIMIT);
+
+  const places = await db
+    .select({
+      id: safePlaces.id,
+      name: safePlaces.name,
+      latitude: safePlaces.latitude,
+      longitude: safePlaces.longitude,
+      radiusMeters: safePlaces.radiusMeters,
+      createdAt: safePlaces.createdAt,
+      updatedAt: safePlaces.updatedAt,
+    })
+    .from(safePlaces)
+    .where(eq(safePlaces.userId, userId))
+    .orderBy(desc(safePlaces.createdAt))
     .limit(LIST_LIMIT);
 
   const sessionsByAlert = groupBy(alertSessions, (row) => row.alertId);
@@ -325,6 +358,17 @@ export async function buildPrivacyExport(
       groupId: row.groupId,
       status: row.status,
       destinationLabel: row.destinationLabel,
+      destinationArea:
+        row.destinationLatitude !== null &&
+        row.destinationLongitude !== null &&
+        row.destinationRadiusMeters !== null
+          ? {
+              latitude: row.destinationLatitude,
+              longitude: row.destinationLongitude,
+              radiusMeters: row.destinationRadiusMeters,
+            }
+          : null,
+      destinationAreaEnteredAt: iso(row.destinationAreaEnteredAt),
       expectedArrivalAt: isoRequired(row.expectedArrivalAt),
       liveLocationEnabled: row.liveLocationEnabled,
       startedAt: isoRequired(row.startedAt),
@@ -342,6 +386,15 @@ export async function buildPrivacyExport(
       lastUsedAt: iso(row.lastUsedAt),
       expiresAt: isoRequired(row.expiresAt),
       current: row.id === currentSessionId,
+    })),
+    safePlaces: places.map((row) => ({
+      id: row.id,
+      name: row.name,
+      latitude: row.latitude,
+      longitude: row.longitude,
+      radiusMeters: row.radiusMeters,
+      createdAt: isoRequired(row.createdAt),
+      updatedAt: isoRequired(row.updatedAt),
     })),
     pushDevices: devices.map((row) => ({
       id: row.id,

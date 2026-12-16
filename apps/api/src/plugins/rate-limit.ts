@@ -75,6 +75,14 @@ export function journeyRateLimit(profile: RateLimitProfile): RateLimitConfig {
   return pick(profile, { max: 20, timeWindow: "1 minute" });
 }
 
+/**
+ * Escrita de Locais Seguros (ADR 0017): cadastro/edição/exclusão são raros; o
+ * limite de 20 locais por usuário contém o volume, este teto contém abuso.
+ */
+export function safePlaceWriteRateLimit(profile: RateLimitProfile): RateLimitConfig {
+  return pick(profile, { max: 30, timeWindow: "1 minute" });
+}
+
 /** Handshake do WebSocket: reconexão legítima é rara; tempestade não é. */
 export function realtimeHandshakeRateLimit(profile: RateLimitProfile): RateLimitConfig {
   return pick(profile, { max: 30, timeWindow: "1 minute" });

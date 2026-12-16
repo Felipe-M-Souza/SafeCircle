@@ -26,7 +26,8 @@ function routeNotification(data: NotificationData): void {
     openCheckinFromNotification(data.checkinId);
     return;
   }
-  if (data.type === "SAFE_JOURNEY_OVERDUE") {
+  // Trajeto atrasado ou entrada na área do destino: ambos abrem o trajeto.
+  if ("journeyId" in data) {
     openJourneyFromNotification(data.journeyId);
     return;
   }
