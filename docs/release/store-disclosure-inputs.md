@@ -22,19 +22,25 @@ fechado** da Play Console. Nada aqui é publicação em produção.
   - transferência **iniciada pela própria pessoa**, que espera que ela aconteça:
     ver a posição dela pelos membros do grupo que ela escolheu, ou o grupo
     receber o aviso do alerta/trajeto que ela mesma criou.
-- Portanto: **"Seu app compartilha dados com terceiros?" → Não.** A
-  localização é vista por **outros usuários do mesmo grupo dentro do app**, por
-  ação da pessoa — isso é funcionalidade, não "compartilhamento" no formulário.
-  Não confundir as duas coisas na descrição da ficha.
+- Para os dados que o **código do SafeCircle** trata, nenhuma transferência é
+  "compartilhamento": a localização é vista por **outros usuários do mesmo
+  grupo dentro do app**, por ação da pessoa — isso é funcionalidade, não
+  "compartilhamento" no formulário. Não confundir as duas coisas na ficha.
+- A resposta **final** de "Seu app compartilha dados com terceiros?" depende
+  também do **Google Maps SDK for Android**, que coleta dados por conta própria
+  (seção abaixo). Até essa classificação ser concluída:
+  `PENDING — não preencher esta resposta na Play Console até concluir a classificação do Maps SDK.`
 
 ### Respostas gerais
 
-| Pergunta do formulário                                   | Resposta                                                                                                |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| O app coleta ou compartilha algum tipo de dado exigido?  | **Sim** (coleta)                                                                                        |
-| Todos os dados coletados são criptografados em trânsito? | **Sim** (HTTPS/WSS; `usesCleartextTraffic=false`)                                                       |
-| Há forma de a pessoa pedir a exclusão dos dados?         | **Sim** — no app ("Excluir minha conta", com senha) e por e-mail `privacidade@softechconsulting.com.br` |
-| Dados usados para publicidade ou marketing?              | **Não**. Sem SDK de anúncios, analytics ou crash reporting                                              |
+| Pergunta do formulário                                   | Resposta                                                                                                                                                                        |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| O app coleta ou compartilha algum tipo de dado exigido?  | **Sim** (coleta)                                                                                                                                                                |
+| Seu app compartilha dados com terceiros?                 | `PENDING — não preencher esta resposta na Play Console até concluir a classificação do Maps SDK.`                                                                               |
+| Todos os dados coletados são criptografados em trânsito? | **Sim** (HTTPS/WSS; `usesCleartextTraffic=false`)                                                                                                                               |
+| Há forma de a pessoa pedir a exclusão dos dados?         | **Sim** — no app ("Excluir minha conta", com senha) e fora do app, por e-mail `privacidade@softechconsulting.com.br`                                                            |
+| URL de exclusão de conta (campo da Play Console)         | **`https://safecircle.softechconsulting.com.br/exclusao-conta`** — pedido por e-mail, sem instalar nem abrir o app; pré-condições, o que é excluído e o que fica retido/anônimo |
+| Dados usados para publicidade ou marketing?              | **Não**. Sem SDK de anúncios, analytics ou crash reporting                                                                                                                      |
 
 ### Tipos de dados
 
@@ -49,17 +55,52 @@ fechado** da Play Console. Nada aqui é publicação em produção.
 | Atividade no app → **Outras ações**                       | Sim      | Não           | Não     | Obrigatório  | Funcionalidade do app; Prevenção de fraudes, segurança e compliance | Alertas, check-ins e trajetos que a pessoa cria; auditoria interna só com ids (180 d, anonimizada após exclusão da conta)                                                                                                                                                                         |
 | Dispositivo ou outros IDs → **IDs do dispositivo**        | Sim      | Não           | Não     | Opcional     | Funcionalidade do app                                               | UUID de instalação **gerado pelo app** (não é ID de hardware nem de publicidade) e token de push da Expo, só se a pessoa permitir notificações                                                                                                                                                    |
 
-**Não coletados:** mensagens, fotos e vídeos, áudio, arquivos e documentos,
-agenda, contatos, saúde e condicionamento físico, informações financeiras,
-histórico de navegação, apps instalados, diagnósticos/desempenho do app.
+**Não coletados pelo código do SafeCircle:** mensagens, fotos e vídeos, áudio,
+arquivos e documentos, agenda, contatos, saúde e condicionamento físico,
+informações financeiras, histórico de navegação, apps instalados,
+diagnósticos/desempenho do app. (O Maps SDK pode coletar diagnósticos por conta
+própria — ver abaixo.)
 A senha não é um tipo de dado do formulário: é recebida no login/cadastro e
 guardada só como hash.
 
-**Ponto a conferir por quem preenche:** o app inclui o **Google Maps SDK for
-Android** (mapa nativo). Ele é um SDK de terceiro que fala direto com o Google.
-Consulte a orientação de Data Safety publicada pelo Google para esse SDK e
-some à ficha o que ela indicar; o SafeCircle não envia ao SDK nenhum dado além
-da região exibida no mapa.
+### Google Maps SDK for Android — classificação PENDENTE
+
+`PENDING — não preencher esta resposta na Play Console até concluir a classificação do Maps SDK.`
+
+O app inclui o **Google Maps SDK for Android** (mapa nativo de
+`react-native-maps`, provedor Google no Android). O SDK fala direto com o
+Google, e a Play exige que os dados coletados por SDKs entrem na ficha do app.
+O SafeCircle não entrega ao SDK nenhum dado além do que ele precisa para
+desenhar a região exibida (marcador e círculo são desenhados localmente; a
+camada "Minha localização" do SDK não é ligada).
+
+A página oficial do Google com a divulgação de dados do SDK
+(`developers.google.com/maps/documentation/android-sdk/play-data-disclosure`)
+**não pôde ser lida** no ambiente em que este documento foi escrito (domínio
+bloqueado na rede da sessão). Por isso nada abaixo é resposta: é a lista do
+que precisa ser confirmado nela, com o tipo da Play **candidato**.
+
+| Coletado automaticamente pelo SDK (conforme versão/configuração) | Tipo candidato no formulário Data Safety                                                       | Coletado? | Compartilhado? |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------- | -------------- |
+| Metadados da requisição e do aparelho                            | Informações e desempenho do app → Outros dados de desempenho                                   | PENDING   | PENDING        |
+| Métricas de falha / stack traces                                 | Informações e desempenho do app → Registros de falhas; Diagnóstico                             | PENDING   | PENDING        |
+| Endereço IP                                                      | Localização → Localização aproximada (se usado para inferir posição) ou não declarável sozinho | PENDING   | PENDING        |
+| Identificador pseudônimo do Maps SDK                             | Dispositivo ou outros IDs → IDs do dispositivo                                                 | PENDING   | PENDING        |
+| Eventos de interação com o mapa, quando aplicável                | Atividade no app → Interações no app                                                           | PENDING   | PENDING        |
+
+Como decidir "compartilhado", pela definição da Play, depois de ler a página
+oficial:
+
+1. Para cada item, usar o tipo, a finalidade e a marcação de
+   "coletado/compartilhado" que o **Google declara** para o SDK.
+2. Se o Google declarar que trata os dados **como prestador de serviço** do app
+   (processamento em nome do desenvolvedor), a transferência **não** é
+   compartilhamento; o item entra só como **coletado**.
+3. Se o Google declarar uso **para finalidades próprias** (além de prestar o
+   serviço ao app), a transferência **é** compartilhamento e a resposta geral
+   passa a ser **Sim**, com as finalidades indicadas pelo Google.
+4. Somar os itens confirmados à tabela de tipos de dados acima (sem apagar os
+   do SafeCircle) e só então preencher a resposta geral.
 
 ### Permissões Android
 
@@ -68,6 +109,23 @@ Declaradas no `app.json`: `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`,
 primeiro plano habilitado): `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`.
 **Bloqueadas** em `blockedPermissions`: `ACCESS_BACKGROUND_LOCATION`, câmera,
 microfone, contatos, armazenamento, Bluetooth. `allowBackup=false`.
+
+## Público-alvo — decisão PENDENTE
+
+`PENDING — decidir antes do preenchimento da Play Console se o SafeCircle será realmente restrito a adultos ou se continuará sendo destinado também a famílias/menores.`
+
+- Hoje a política de privacidade (seção "Crianças e adolescentes") diz que o
+  SafeCircle **não exige idade mínima** e contempla crianças e adolescentes,
+  com conta de criança de até 12 anos incompletos criada e acompanhada por um
+  responsável. A faixa etária da Play Console precisa refletir essa decisão de
+  produto, não ser escolhida para evitar regras.
+- **Se a decisão for 18+:** antes de publicar, alinhar Termos de Uso, Política
+  de Privacidade (remover/ajustar a seção de crianças), onboarding (aceite de
+  idade) e a ficha da loja.
+- **Se continuar para famílias/menores:** a faixa etária incluirá menores de
+  13 e o app entra nas exigências da Política de Famílias da Play (SDKs
+  permitidos, divulgações e conteúdo adequados) — revisar isso antes do envio,
+  inclusive o Maps SDK.
 
 ## Apple — App Privacy (nutrition label)
 
@@ -179,15 +237,23 @@ um "alerta de emergência" falso.
   propriedade de grupos com outros membros e encerrar alertas/check-ins/
   trajetos em andamento. Depois: perfil, sessões, aparelhos, alertas próprios
   (com localização), check-ins, trajetos, Locais Seguros e participações
-  removidos; auditoria
-  anonimizada por até 180 dias.
+  removidos; auditoria anonimizada por até 180 dias.
+- **Exclusão fora do app** (exigência da Play):
+  `https://safecircle.softechconsulting.com.br/exclusao-conta` — pedido por
+  e-mail a `privacidade@softechconsulting.com.br` a partir do e-mail da conta,
+  com confirmação de volta para esse endereço; sem instalar nem abrir o app.
+  **Atenção operacional:** não há ferramenta de operador para atender esse
+  pedido; hoje a exclusão só roda pela API autenticada. Antes de divulgar a
+  URL, definir quem atende e como (procedimento documentado ou uma ferramenta
+  administrativa que reutilize o serviço de exclusão de conta).
 - Exportação dos próprios dados disponível pela API (`GET /me/privacy/export`).
   A tela no app para isso é pendência da Phase 13.
 
 ## Diagnóstico
 
 Nenhum vendor de crash reporting ou analytics nesta versão (recomendação para
-a Phase 13 avaliar). Métricas Prometheus são do servidor, sem dado pessoal,
+a Phase 13 avaliar). O Google Maps SDK coleta métricas de falha por conta
+própria — classificação pendente na seção de Data Safety. Métricas Prometheus são do servidor, sem dado pessoal,
 protegidas por token.
 
 ## Identidade do app
