@@ -29,6 +29,7 @@ Se algum dia entrar um script, essa linha precisa mudar. É bom que precise.
 | `privacidade.html`  | Política de privacidade                                       |
 | `termos.html`       | Termos de uso                                                 |
 | `suporte.html`      | Contato, como relatar problema, como entrar nos testes        |
+| `exclusao-conta.html` | Pedido de exclusão de conta fora do app (URL da Play Console) |
 | `404.html`          | Página de erro                                                |
 | `styles.css`        | Estilos, com tema claro e escuro conforme o sistema           |
 | `_headers`          | Cabeçalhos de segurança aplicados pela Cloudflare            |

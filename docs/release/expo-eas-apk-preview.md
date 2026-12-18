@@ -64,18 +64,29 @@ neste fluxo.
 
 ## Profiles de build (`apps/mobile/eas.json`)
 
-| Profile       | Distribuição | Android          | `EXPO_PUBLIC_APP_ENV` | `EXPO_PUBLIC_API_URL`                               |
-| ------------- | ------------ | ---------------- | --------------------- | --------------------------------------------------- |
-| `development` | internal     | APK (dev client) | development           | `http://10.0.2.2:3000` (emulador → host)            |
-| `preview`     | internal     | APK              | preview               | `https://staging-api.example.invalid` (placeholder) |
-| `preview-apk` | internal     | APK              | preview               | **variável de ambiente EAS** do ambiente `preview`  |
-| `production`  | store        | AAB              | production            | `https://api.example.invalid` (placeholder)         |
+| Profile       | Distribuição | Android          | `EXPO_PUBLIC_APP_ENV` | `EXPO_PUBLIC_API_URL`                                 |
+| ------------- | ------------ | ---------------- | --------------------- | ----------------------------------------------------- |
+| `development` | internal     | APK (dev client) | development           | `http://10.0.2.2:3000` (emulador → host)              |
+| `preview`     | internal     | APK              | preview               | `https://staging-api.example.invalid` (placeholder)   |
+| `preview-apk` | internal     | APK              | preview               | **variável de ambiente EAS** do ambiente `preview`    |
+| `production`  | store        | AAB              | production            | **variável de ambiente EAS** do ambiente `production` |
 
 `preview-apk` é o profile desta entrega. Ele não carrega URL de API no
 repositório: lê `EXPO_PUBLIC_API_URL` das variáveis de ambiente EAS do ambiente
 `preview` (`environment: "preview"`), para que um endpoint temporário de teste
-não vire endpoint permanente commitado. `production` continua gerando AAB e não
-foi usado.
+não vire endpoint permanente commitado.
+
+`production` (2026-12-18) segue o mesmo padrão: `environment: "production"` e
+nenhuma URL no `eas.json` (um valor em `env` teria precedência sobre o
+environment e era `https://api.example.invalid`). A URL vem de
+`EXPO_PUBLIC_API_URL` do environment `production` do Expo, pública por natureza
+(vai embutida no app). Gera AAB **só para teste interno/fechado da Play
+Console**, sem `eas submit`. O teste `src/__tests__/eas-config.test.ts` impede a
+volta de uma URL fixa no perfil. Antes de buildar, conferir a URL efetiva:
+
+```bash
+eas env:exec production 'node -e "console.log(process.env.EXPO_PUBLIC_API_URL)"'
+```
 
 ## Ambiente da API usado pelo APK
 
