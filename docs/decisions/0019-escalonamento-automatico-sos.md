@@ -88,6 +88,11 @@ cada reforço e um índice simples para a varredura.
 
 - Cada etapa registra o desfecho da entrega: `dispatched_at` (repassada ao
   provedor, aceita para ao menos um aparelho) ou `discarded_at` (descartada).
+  O descarte também vale quando nenhum aparelho aceita (ex.: todos os tokens
+  inválidos) e quando o evento expira ou vai para DEAD na outbox: o worker
+  chama um finalizador que grava o descarte. Um descarte é final, e reprocessar
+  o evento à mão não reenvia. Todo desfecho gravado publica
+  `ALERT_ESCALATION_UPDATED`, porque a tela não faz polling.
 - O push de reforço tem validade de **5 min** na outbox, contra 20 min do push
   comum. Um reforço muito atrasado perde o sentido, e a etapa seguinte ou o
   alerta visível no app cobrem o caso.
@@ -217,7 +222,7 @@ lista como "Abriu o alerta". Assim a pessoa sabe que ainda precisa confirmar.
     após reinício);
   - `safecircle_sos_escalation_delivery_total{result}` (`dispatched`, `failed`,
     `superseded`, `disabled`, `closed`, `acknowledged`,
-    `already_dispatched`, `no_devices`);
+    `already_dispatched`, `already_finalized`, `no_devices`, `expired`, `dead`);
   - falhas e duração pelos rótulos `scheduler="sos_escalation"` das métricas de
     scheduler; retries pela outbox (`event_type="PUSH_ALERT_ESCALATION"`).
 - Nenhuma permissão Android nova, nenhuma mudança no foreground service, sem

@@ -194,7 +194,7 @@ export async function handlePushEvent(
     );
     if (!decision.send) {
       sosEscalationDeliveryTotal.inc({ result: decision.reason });
-      if (decision.reason !== "already_dispatched") {
+      if (decision.reason !== "already_dispatched" && decision.reason !== "already_finalized") {
         await markEscalationDelivery(
           ctx.db,
           payload.resourceId,
@@ -266,6 +266,19 @@ export async function handlePushEvent(
   if (summary.sent === 0 && summary.failed > 0) {
     if (escalationStep !== null) sosEscalationDeliveryTotal.inc({ result: "failed" });
     return transient("PUSH_PROVIDER_FAILED");
+  }
+  // Nenhum aparelho aceitou e nenhum falhou de forma transitória (ex.: todos
+  // os tokens inválidos): não há retry possível, então o desfecho é descarte.
+  if (escalationStep !== null && summary.sent === 0) {
+    sosEscalationDeliveryTotal.inc({ result: "no_devices" });
+    await markEscalationDelivery(
+      ctx.db,
+      payload.resourceId,
+      payload.groupId,
+      escalationStep,
+      "discarded",
+    );
+    return success;
   }
   // Reforço aceito pelo provedor para ao menos um aparelho (não é leitura).
   if (escalationStep !== null && summary.sent > 0) {

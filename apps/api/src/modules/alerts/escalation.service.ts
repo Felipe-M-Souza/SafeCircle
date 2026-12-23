@@ -212,10 +212,22 @@ async function hasOtherCurrentMembers(
 
 /** Por que um reforço já enfileirado NÃO é repassado ao provedor. */
 export type EscalationDiscardReason =
-  "disabled" | "closed" | "acknowledged" | "superseded" | "already_dispatched" | "no_devices";
+  | "disabled"
+  | "closed"
+  | "acknowledged"
+  | "superseded"
+  | "already_dispatched"
+  | "already_finalized"
+  | "no_devices"
+  | "expired"
+  | "dead";
 
 export type EscalationDeliveryDecision =
-  { send: true } | { send: false; reason: Exclude<EscalationDiscardReason, "no_devices"> };
+  | { send: true }
+  | {
+      send: false;
+      reason: Exclude<EscalationDiscardReason, "no_devices" | "expired" | "dead">;
+    };
 
 /**
  * Decisão na hora da ENTREGA do push de reforço (handler da outbox).
@@ -252,7 +264,11 @@ export async function decideEscalationDelivery(
   }
 
   const steps = await db
-    .select({ step: alertEscalationSteps.step, dispatchedAt: alertEscalationSteps.dispatchedAt })
+    .select({
+      step: alertEscalationSteps.step,
+      dispatchedAt: alertEscalationSteps.dispatchedAt,
+      discardedAt: alertEscalationSteps.discardedAt,
+    })
     .from(alertEscalationSteps)
     .where(
       and(eq(alertEscalationSteps.alertId, alertId), eq(alertEscalationSteps.status, "REQUESTED")),
@@ -263,6 +279,11 @@ export async function decideEscalationDelivery(
   // evento como processado): não repete o mesmo reforço.
   if (steps.some((row) => row.step === step && row.dispatchedAt !== null)) {
     return { send: false, reason: "already_dispatched" };
+  }
+  // Já descartada antes (ex.: expirou ou foi para DEAD e alguém a reprocessou
+  // à mão): o desfecho é final, não reenvia um reforço velho.
+  if (steps.some((row) => row.step === step && row.discardedAt !== null)) {
+    return { send: false, reason: "already_finalized" };
   }
   return { send: true };
 }

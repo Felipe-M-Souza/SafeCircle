@@ -350,3 +350,65 @@ describe("Preservação do que é legítimo", () => {
     expect(ack.statusCode).toBe(200);
   });
 });
+
+describe("Encerramento sem entrega atualiza o acompanhamento (revisão do PR #60)", () => {
+  const escalationOf = async (alertId: string) =>
+    (
+      await app.inject({ method: "GET", url: `/alerts/${alertId}`, headers: authHeaders(member) })
+    ).json().escalation;
+  const realtimeCount = async (alertId: string) =>
+    (await outboxRows(cleaner.sql, "REALTIME_ALERT_ESCALATION_UPDATED")).filter(
+      (r) => (r.payload as { alertId?: string }).alertId === alertId,
+    ).length;
+
+  it("reforço que EXPIRA na fila é registrado como descartado e avisa por realtime", async () => {
+    const alertId = await createSos();
+    await drainOutbox(app);
+    await schedulerAt(31);
+    const [event] = await outboxRows(cleaner.sql, "PUSH_ALERT_ESCALATION");
+    await cleaner.sql`UPDATE outbox_events SET expires_at = now() - interval '1 hour' WHERE id = ${event!.id}`;
+    const before = await realtimeCount(alertId);
+    await drainOutbox(app);
+    expect(reinforcementTitles()).toEqual([]);
+    // A outbox encerra expirados como PROCESSED sem chamar o handler (by design).
+    expect((await outboxRows(cleaner.sql, "PUSH_ALERT_ESCALATION"))[0]?.status).toBe("PROCESSED");
+    expect((await delivery(alertId))[0]).toMatchObject({ dispatched: false, discarded: true });
+    expect(await realtimeCount(alertId)).toBe(before + 1);
+    expect((await escalationOf(alertId)).reinforcementsQueued).toBe(0);
+  });
+
+  it("reforço que vai para DEAD é descartado, e reprocessá-lo à mão não reenvia", async () => {
+    const alertId = await createSos();
+    await drainOutbox(app);
+    push.reset();
+    await schedulerAt(31);
+    const [event] = await outboxRows(cleaner.sql, "PUSH_ALERT_ESCALATION");
+    await cleaner.sql`UPDATE outbox_events SET max_attempts = 1 WHERE id = ${event!.id}`;
+    push.failNext();
+    await app.outboxWorker.runOnce();
+    expect((await outboxRows(cleaner.sql, "PUSH_ALERT_ESCALATION"))[0]?.status).toBe("DEAD");
+    expect((await delivery(alertId))[0]).toMatchObject({ dispatched: false, discarded: true });
+    expect((await escalationOf(alertId)).reinforcementsQueued).toBe(0);
+
+    // `outbox:retry-dead` manual: a etapa já tem desfecho final.
+    await cleaner.sql`UPDATE outbox_events SET status = 'PENDING', attempt_count = 0, max_attempts = 8, available_at = now() - interval '1 second' WHERE id = ${event!.id}`;
+    await drainOutbox(app);
+    expect(reinforcementTitles()).toEqual([]);
+  });
+
+  it("todos os tokens inválidos: descartado (sem retry possível), não fica 'na fila'", async () => {
+    const alertId = await createSos();
+    await drainOutbox(app);
+    push.reset();
+    push.setResult(memberToken, "invalidToken");
+    await schedulerAt(31);
+    const before = await realtimeCount(alertId);
+    await drainOutbox(app);
+    expect((await outboxRows(cleaner.sql, "PUSH_ALERT_ESCALATION"))[0]?.status).toBe("PROCESSED");
+    expect((await delivery(alertId))[0]).toMatchObject({ dispatched: false, discarded: true });
+    expect(await realtimeCount(alertId)).toBeGreaterThan(before);
+    const view = await escalationOf(alertId);
+    expect(view.reinforcementsQueued).toBe(0);
+    expect(view.reinforcementsDispatched).toBe(0);
+  });
+});
