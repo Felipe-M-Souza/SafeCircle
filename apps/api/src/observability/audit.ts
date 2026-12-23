@@ -107,6 +107,8 @@ export const ALLOWED_METADATA_KEYS = [
   "revokedCount",
   // Phase 12: quantos grupos (sem outros membros) foram apagados com a conta.
   "groupsDeleted",
+  // SOS discreto v1 (ADR 0018): "STANDARD" | "DISCREET" na criação do alerta.
+  "activationMode",
 ] as const;
 
 export type AuditMetadataKey = (typeof ALLOWED_METADATA_KEYS)[number];

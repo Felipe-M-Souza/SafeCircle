@@ -7,6 +7,12 @@ import { z } from "zod";
 
 export const alertStatusValues = ["ACTIVE", "RESOLVED", "CANCELLED"] as const;
 
+/**
+ * SOS discreto v1 (ADR 0018): forma de acionamento do MESMO alerta.
+ * Só estes dois valores são aceitos; qualquer outra string → VALIDATION_ERROR.
+ */
+export const alertActivationModeValues = ["STANDARD", "DISCREET"] as const;
+
 /** Snapshot opcional de localização capturado no início do alerta. */
 export const alertLocationInputSchema = z.object({
   latitude: z.number().min(-90, "Latitude inválida.").max(90, "Latitude inválida."),
@@ -19,6 +25,10 @@ export const createAlertSchema = z.object({
   groupId: z.string().uuid("Grupo inválido."),
   // `location` é opcional: a falta de GPS nunca impede o pedido de ajuda.
   location: alertLocationInputSchema.nullish(),
+  // Clientes antigos não enviam o campo: o pedido vale como STANDARD.
+  activationMode: z
+    .enum(alertActivationModeValues, { message: "Modo de acionamento inválido." })
+    .default("STANDARD"),
 });
 
 export const listAlertsQuerySchema = z.object({

@@ -288,6 +288,19 @@ export const alertTransitionsTotal = register(
   }),
 );
 
+/**
+ * SOS discreto v1 (ADR 0018): alertas criados por modo de acionamento.
+ * Label fechado em `standard` | `discreet` — nunca usuário, grupo ou alerta.
+ * Replays idempotentes não contam (só a criação real).
+ */
+export const emergencyAlertCreatedTotal = register(
+  new Counter({
+    name: `${METRICS_PREFIX}emergency_alert_created_total`,
+    help: "Alertas de emergência criados, por modo de acionamento.",
+    labelNames: ["activation_mode"] as const,
+  }),
+);
+
 export const checkinTransitionsTotal = register(
   new Counter({
     name: `${METRICS_PREFIX}checkin_transitions_total`,

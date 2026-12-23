@@ -1,6 +1,10 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { alertTransitionsTotal, liveLocationUpdatesTotal } from "../../observability/metrics.js";
+import {
+  alertTransitionsTotal,
+  emergencyAlertCreatedTotal,
+  liveLocationUpdatesTotal,
+} from "../../observability/metrics.js";
 import { errors } from "../../shared/errors.js";
 import { parseIdempotencyKey } from "../../shared/idempotency.js";
 import { listAcknowledgements, setAcknowledgement } from "./acknowledgements.service.js";
@@ -69,6 +73,9 @@ export async function alertsRoutes(app: FastifyInstance): Promise<void> {
       reply.header("Idempotent-Replayed", "true");
     } else {
       alertTransitionsTotal.inc({ transition: "created" });
+      emergencyAlertCreatedTotal.inc({
+        activation_mode: input.activationMode === "DISCREET" ? "discreet" : "standard",
+      });
     }
     return reply.status(201).send(alert);
   });

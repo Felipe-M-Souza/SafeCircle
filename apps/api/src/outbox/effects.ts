@@ -100,10 +100,19 @@ export interface AlertEffectInput extends EffectContext {
   groupId: string;
 }
 
-/** Criação de alerta: push aos membros, realtime e auditoria. */
+/**
+ * Criação de alerta: push aos membros, realtime e auditoria.
+ *
+ * SOS discreto (ADR 0018): push e realtime são IDÊNTICOS aos do SOS normal —
+ * o modo não vai para a tela bloqueada de ninguém nem amplia o payload do
+ * evento. Só a auditoria registra `activationMode` (allow-listed).
+ */
 export async function enqueueAlertCreatedEffects(
   tx: Transaction,
-  input: AlertEffectInput & { actorUserId: string },
+  input: AlertEffectInput & {
+    actorUserId: string;
+    activationMode?: "STANDARD" | "DISCREET";
+  },
 ): Promise<void> {
   const base = { aggregateType: "ALERT", aggregateId: input.alertId, groupId: input.groupId };
   await enqueue(tx, "PUSH_ALERT_CREATED", {
@@ -125,6 +134,7 @@ export async function enqueueAlertCreatedEffects(
     actorUserId: input.actorUserId,
     targetType: "ALERT",
     targetId: input.alertId,
+    metadata: { activationMode: input.activationMode ?? "STANDARD" },
     requestId: input.requestId,
   });
 }

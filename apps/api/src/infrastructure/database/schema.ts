@@ -198,6 +198,13 @@ export const groupInvitations = pgTable(
 
 export const alertStatus = pgEnum("alert_status", ["ACTIVE", "RESOLVED", "CANCELLED"]);
 
+/**
+ * SOS discreto v1 (ADR 0018): COMO o alerta foi acionado. É o mesmo alerta,
+ * com as mesmas regras; só muda a apresentação no aparelho de quem pediu ajuda.
+ * Registros anteriores à coluna valem como STANDARD (default da migration).
+ */
+export const alertActivationMode = pgEnum("alert_activation_mode", ["STANDARD", "DISCREET"]);
+
 export const emergencyAlerts = pgTable(
   "emergency_alerts",
   {
@@ -211,6 +218,7 @@ export const emergencyAlerts = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     status: alertStatus("status").notNull().default("ACTIVE"),
+    activationMode: alertActivationMode("activation_mode").notNull().default("STANDARD"),
     activatedAt: timestamp("activated_at", { withTimezone: true }).notNull().defaultNow(),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
@@ -950,6 +958,7 @@ export type EmergencyAlert = typeof emergencyAlerts.$inferSelect;
 export type AlertLocation = typeof alertLocations.$inferSelect;
 export type IdempotencyKey = typeof idempotencyKeys.$inferSelect;
 export type AlertStatus = (typeof alertStatus.enumValues)[number];
+export type AlertActivationMode = (typeof alertActivationMode.enumValues)[number];
 export type PushDevice = typeof pushDevices.$inferSelect;
 export type PushPlatform = (typeof pushPlatform.enumValues)[number];
 export type AlertAcknowledgement = typeof alertAcknowledgements.$inferSelect;

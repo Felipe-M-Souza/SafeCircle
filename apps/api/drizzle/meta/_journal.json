@@ -85,6 +85,13 @@
       "when": 1797388917452,
       "tag": "0011_safe_places",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798042050477,
+      "tag": "0012_discreet_sos",
+      "breakpoints": true
     }
   ]
 }
