@@ -364,7 +364,12 @@ describe("Efeitos do SOS discreto: push, realtime, auditoria e métricas", () =>
     const byActor = new Map(rows.map((r) => [r.actor_user_id, r.metadata]));
     expect(byActor.get(member.userId)).toEqual({ activationMode: "DISCREET" });
     expect(byActor.get(owner.userId)).toEqual({ activationMode: "STANDARD" });
-    expect(JSON.stringify(rows)).not.toMatch(/latitude|longitude|-23|-46/);
+    // Só a metadata: as linhas inteiras têm UUIDs aleatórios, que podem conter
+    // sequências como "-46" e tornariam o teste não determinístico.
+    const metadata = JSON.stringify(rows.map((r) => r.metadata));
+    expect(metadata).not.toMatch(/latitude|longitude|accuracy/);
+    expect(metadata).not.toContain(String(SYNTHETIC_LOCATION.latitude));
+    expect(metadata).not.toContain(String(SYNTHETIC_LOCATION.longitude));
   });
 
   it("métrica por modo conta só criações reais (replay não conta)", async () => {
