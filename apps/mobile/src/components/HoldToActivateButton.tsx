@@ -1,10 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { colors } from "../theme/colors";
+import { DEFAULT_HOLD_DURATION_MS, useHoldGesture } from "./useHoldGesture";
 
-/** Duração padrão do "pressionar e segurar" (≈ 2 segundos). */
-export const DEFAULT_HOLD_DURATION_MS = 2000;
-const PROGRESS_TICK_MS = 50;
+export { DEFAULT_HOLD_DURATION_MS };
 
 interface HoldToActivateButtonProps {
   label: string;
@@ -41,64 +39,12 @@ export function HoldToActivateButton({
   accessibilityHint,
   testID = "sos-button",
 }: HoldToActivateButtonProps): React.JSX.Element {
-  const [progress, setProgress] = useState(0);
-  const [holding, setHolding] = useState(false);
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const firedRef = useRef(false);
-
   const inactive = disabled || busy;
-
-  const clearTimers = useCallback(() => {
-    if (timeoutRef.current) {
-      clearTimeout(timeoutRef.current);
-      timeoutRef.current = null;
-    }
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
-  }, []);
-
-  const cancelHold = useCallback(() => {
-    clearTimers();
-    setHolding(false);
-    setProgress(0);
-  }, [clearTimers]);
-
-  const startHold = useCallback(() => {
-    if (inactive || timeoutRef.current) {
-      return;
-    }
-    firedRef.current = false;
-    const startedAt = Date.now();
-    setHolding(true);
-    setProgress(0);
-
-    intervalRef.current = setInterval(() => {
-      setProgress(Math.min(1, (Date.now() - startedAt) / holdDurationMs));
-    }, PROGRESS_TICK_MS);
-
-    timeoutRef.current = setTimeout(() => {
-      clearTimers();
-      setHolding(false);
-      setProgress(1);
-      if (!firedRef.current) {
-        firedRef.current = true;
-        onActivate();
-      }
-    }, holdDurationMs);
-  }, [clearTimers, holdDurationMs, inactive, onActivate]);
-
-  // Limpa timers ao desmontar (ex.: navegação após o acionamento).
-  useEffect(() => clearTimers, [clearTimers]);
-
-  // Se o botão ficar ocupado/desabilitado no meio do toque, cancela o hold.
-  useEffect(() => {
-    if (inactive) {
-      cancelHold();
-    }
-  }, [inactive, cancelHold]);
+  const { progress, holding, startHold, cancelHold } = useHoldGesture({
+    onComplete: onActivate,
+    holdDurationMs,
+    inactive,
+  });
 
   return (
     <View style={styles.wrapper}>

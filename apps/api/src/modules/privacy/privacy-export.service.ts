@@ -57,6 +57,7 @@ export interface PrivacyExport {
     id: string;
     groupId: string;
     status: string;
+    activationMode: string;
     activatedAt: string;
     resolvedAt: string | null;
     cancelledAt: string | null;
@@ -165,6 +166,7 @@ export async function buildPrivacyExport(
       id: emergencyAlerts.id,
       groupId: emergencyAlerts.groupId,
       status: emergencyAlerts.status,
+      activationMode: emergencyAlerts.activationMode,
       activatedAt: emergencyAlerts.activatedAt,
       resolvedAt: emergencyAlerts.resolvedAt,
       cancelledAt: emergencyAlerts.cancelledAt,
@@ -326,6 +328,7 @@ export async function buildPrivacyExport(
       id: row.id,
       groupId: row.groupId,
       status: row.status,
+      activationMode: row.activationMode,
       activatedAt: isoRequired(row.activatedAt),
       resolvedAt: iso(row.resolvedAt),
       cancelledAt: iso(row.cancelledAt),

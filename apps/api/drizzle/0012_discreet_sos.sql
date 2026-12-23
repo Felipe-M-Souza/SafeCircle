@@ -1,0 +1,2 @@
+CREATE TYPE "public"."alert_activation_mode" AS ENUM('STANDARD', 'DISCREET');--> statement-breakpoint
+ALTER TABLE "emergency_alerts" ADD COLUMN "activation_mode" "alert_activation_mode" DEFAULT 'STANDARD' NOT NULL;

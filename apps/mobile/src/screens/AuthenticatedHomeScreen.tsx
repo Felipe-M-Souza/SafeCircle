@@ -3,12 +3,20 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 import { BrandLogo } from "../components/BrandLogo";
 import { useAuth } from "../auth/AuthContext";
 import { CheckinsHomeSection } from "../components/CheckinsHomeSection";
+import { DiscreetSosTrigger, type DiscreetSendResult } from "../components/DiscreetSosTrigger";
+import { isDiscreetSosEnabled } from "../discreet-sos/discreet-sos-settings";
 import { JourneysHomeSection } from "../components/JourneysHomeSection";
 import { HoldToActivateButton } from "../components/HoldToActivateButton";
 import { NotificationsCard } from "../components/NotificationsCard";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { strings, translateErrorCode, translateApiError } from "../i18n/pt-BR";
-import { ApiError, type EmergencyAlert, type GroupSummary } from "../lib/api";
+import {
+  ApiError,
+  type AlertActivationMode,
+  type CreateAlertInput,
+  type EmergencyAlert,
+  type GroupSummary,
+} from "../lib/api";
 import { buildInfoLabel } from "../lib/build-info";
 import { generateIdempotencyKey } from "../lib/idempotency";
 import { captureInitialLocation } from "../lib/location";
@@ -41,8 +49,34 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
   // Bloqueia acionamentos concorrentes da mesma interação/tela.
   const activatingRef = useRef(false);
   // Chave da intenção em andamento: reutilizada se a tentativa anterior falhou
-  // por rede (o backend pode já ter registrado o alerta).
-  const pendingIntentRef = useRef<{ groupId: string; key: string } | null>(null);
+  // por rede (o backend pode já ter registrado o alerta). O modo faz parte da
+  // intenção: a mesma chave com outro modo seria rejeitada pelo servidor.
+  // O corpo enviado também é guardado: o servidor compara o hash do payload,
+  // então o retry precisa repetir EXATAMENTE a mesma localização (com o mesmo
+  // `capturedAt`), e não uma leitura nova do GPS.
+  const pendingIntentRef = useRef<{
+    groupId: string;
+    activationMode: AlertActivationMode;
+    key: string;
+    payload?: CreateAlertInput;
+  } | null>(null);
+  // Contagem/envio do SOS discreto em andamento: trava a troca de grupo.
+  const [discreetActive, setDiscreetActive] = useState(false);
+  // SOS discreto (ADR 0018): só aparece depois de ativado na configuração.
+  const [discreetEnabled, setDiscreetEnabled] = useState(false);
+  // Alerta criado por ESTE acionamento discreto: só ele mostra "Solicitação enviada.".
+  const [discreetSentAlertId, setDiscreetSentAlertId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    let cancelled = false;
+    void isDiscreetSosEnabled(user.id).then((enabled) => {
+      if (!cancelled) setDiscreetEnabled(enabled);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -93,6 +127,56 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
     ? (myActiveAlerts.find((alert) => alert.groupId === selectedGroup.id) ?? null)
     : null;
 
+  /**
+   * Cria o alerta (SOS normal ou discreto — o MESMO alerta no servidor).
+   * Reaproveita a chave da intenção anterior só se ela falhou por rede e era
+   * do mesmo grupo e modo. Lança o erro para quem chamou decidir a UI.
+   */
+  const requestAlert = useCallback(
+    async (
+      groupId: string,
+      activationMode: AlertActivationMode,
+      onLocated?: () => void,
+    ): Promise<EmergencyAlert> => {
+      const pending = pendingIntentRef.current;
+      const sameIntent =
+        pending !== null &&
+        pending.groupId === groupId &&
+        pending.activationMode === activationMode;
+      const idempotencyKey = sameIntent ? pending.key : generateIdempotencyKey();
+      pendingIntentRef.current = {
+        groupId,
+        activationMode,
+        key: idempotencyKey,
+        payload: sameIntent ? pending.payload : undefined,
+      };
+      try {
+        let payload = pendingIntentRef.current.payload;
+        if (!payload) {
+          // Nunca bloqueia o pedido de ajuda: sem GPS, `location` é null.
+          const location = await captureInitialLocation();
+          // STANDARD vai sem o campo: idêntico ao cliente anterior.
+          payload =
+            activationMode === "DISCREET"
+              ? { groupId, location, activationMode }
+              : { groupId, location };
+          pendingIntentRef.current.payload = payload;
+        }
+        onLocated?.();
+        const alert = await api.createAlert(payload, idempotencyKey);
+        pendingIntentRef.current = null;
+        return alert;
+      } catch (error) {
+        // Resposta definitiva do servidor: a próxima ativação é uma nova intenção.
+        if (!(error instanceof ApiError) || error.code !== "NETWORK") {
+          pendingIntentRef.current = null;
+        }
+        throw error;
+      }
+    },
+    [api],
+  );
+
   const handleActivate = useCallback(async () => {
     if (!selectedGroup || activatingRef.current) {
       return;
@@ -101,25 +185,11 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
     setActivationError(null);
     setPhase("locating");
 
-    const groupId = selectedGroup.id;
-    const pending = pendingIntentRef.current;
-    const idempotencyKey =
-      pending && pending.groupId === groupId ? pending.key : generateIdempotencyKey();
-    pendingIntentRef.current = { groupId, key: idempotencyKey };
-
     try {
-      // Nunca bloqueia o pedido de ajuda: sem GPS, `location` é null.
-      const location = await captureInitialLocation();
-      setPhase("sending");
-      const alert = await api.createAlert({ groupId, location }, idempotencyKey);
-      pendingIntentRef.current = null;
+      const alert = await requestAlert(selectedGroup.id, "STANDARD", () => setPhase("sending"));
       nav.navigate({ name: "alertDetails", alertId: alert.id, justActivated: true });
     } catch (error) {
       if (error instanceof ApiError) {
-        // Resposta definitiva do servidor: a próxima ativação é uma nova intenção.
-        if (error.code !== "NETWORK") {
-          pendingIntentRef.current = null;
-        }
         setActivationError(translateErrorCode(error.code));
         if (error.code === "ALERT_ALREADY_ACTIVE") {
           await load();
@@ -131,7 +201,39 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
       activatingRef.current = false;
       setPhase("idle");
     }
-  }, [api, load, nav, selectedGroup]);
+  }, [load, nav, requestAlert, selectedGroup]);
+
+  /**
+   * SOS discreto: mesmo alerta, sem trocar de tela. O resultado só é `ok`
+   * depois da resposta do servidor; falhas voltam com texto neutro e claro.
+   */
+  const handleDiscreetSend = useCallback(async (): Promise<DiscreetSendResult> => {
+    const d = strings.discreetSos;
+    if (!selectedGroup || activatingRef.current) {
+      return { ok: false, message: d.failed };
+    }
+    activatingRef.current = true;
+    try {
+      const alert = await requestAlert(selectedGroup.id, "DISCREET");
+      setDiscreetSentAlertId(alert.id);
+      // Usa já o alerta confirmado pelo servidor: se a recarga abaixo falhar, a
+      // Home ainda mostra o cartão com "Ver detalhes" em vez de ficar presa.
+      setMyActiveAlerts((previous) => [...previous.filter((item) => item.id !== alert.id), alert]);
+      await load();
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "NETWORK") {
+        return { ok: false, message: d.failedNetwork };
+      }
+      if (error instanceof ApiError && error.code === "ALERT_ALREADY_ACTIVE") {
+        await load();
+        return { ok: false, message: d.failedAlreadyActive };
+      }
+      return { ok: false, message: d.failed };
+    } finally {
+      activatingRef.current = false;
+    }
+  }, [load, requestAlert, selectedGroup]);
 
   async function handleSignOut() {
     setSigningOut(true);
@@ -176,7 +278,9 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
                 accessibilityState={{ selected, checked: selected }}
                 accessibilityLabel={group.name}
                 onPress={() => setSelectedGroupId(group.id)}
-                disabled={busy}
+                // Durante o SOS discreto o grupo fica travado: a contagem já
+                // está ligada ao grupo em que o gesto foi feito.
+                disabled={busy || discreetActive}
                 style={[styles.groupChip, selected ? styles.groupChipSelected : null]}
               >
                 <Text
@@ -190,7 +294,23 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
         </View>
         {groups.length > 1 ? <Text style={styles.muted}>{t.chooseGroupHint}</Text> : null}
 
-        {ownActiveAlert ? (
+        {ownActiveAlert && ownActiveAlert.activationMode === "DISCREET" ? (
+          // Discreto: cartão neutro, sem cor de emergência nem a palavra "alerta".
+          <View style={styles.neutralCard} testID="discreet-active-card">
+            <Text style={styles.neutralText}>
+              {discreetSentAlertId === ownActiveAlert.id
+                ? strings.discreetSos.sent
+                : strings.discreetSos.activeRequest}
+            </Text>
+            <Pressable
+              onPress={() => nav.navigate({ name: "alertDetails", alertId: ownActiveAlert.id })}
+              accessibilityRole="button"
+              testID="discreet-view-details"
+            >
+              <Text style={styles.neutralLink}>{strings.discreetSos.viewDetails}</Text>
+            </Pressable>
+          </View>
+        ) : ownActiveAlert ? (
           <View style={styles.activeCard}>
             <Text style={styles.activeText}>{t.ownActiveAlert}</Text>
             <PrimaryButton
@@ -206,11 +326,23 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
               onActivate={() => void handleActivate()}
               busy={busy}
               busyLabel={phase === "locating" ? sos.locating : sos.activating}
-              disabled={!selectedGroup}
+              disabled={!selectedGroup || discreetActive}
               accessibilityLabel={sos.accessibilityLabel}
               accessibilityHint={sos.accessibilityHint}
             />
             {busy ? <ActivityIndicator color={colors.primaryText} /> : null}
+            {discreetEnabled ? (
+              <View style={styles.discreetArea}>
+                <DiscreetSosTrigger
+                  // Estado (contagem, falha) ligado ao grupo: trocar de grupo recomeça do zero.
+                  key={selectedGroup?.id ?? "none"}
+                  mode="live"
+                  onSend={handleDiscreetSend}
+                  onActiveChange={setDiscreetActive}
+                  disabled={!selectedGroup || busy}
+                />
+              </View>
+            ) : null}
           </View>
         )}
 
@@ -265,6 +397,16 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
           disabled={busy}
         >
           <Text style={styles.rowText}>{t.safePlaces}</Text>
+        </Pressable>
+
+        <Pressable
+          style={styles.row}
+          onPress={() => nav.navigate({ name: "discreetSosSettings" })}
+          accessibilityRole="button"
+          disabled={busy}
+          testID="home-discreet-sos-settings"
+        >
+          <Text style={styles.rowText}>{t.discreetSos}</Text>
         </Pressable>
 
         <Pressable
@@ -365,6 +507,22 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   activeText: { color: colors.primaryText, fontSize: 15, fontWeight: "700" },
+  discreetArea: { alignSelf: "stretch" },
+  neutralCard: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 14,
+    padding: 16,
+    gap: 8,
+  },
+  neutralText: { color: colors.primaryText, fontSize: 15 },
+  neutralLink: {
+    color: colors.primaryText,
+    fontSize: 14,
+    fontWeight: "700",
+    textDecorationLine: "underline",
+    paddingVertical: 6,
+  },
   row: {
     flexDirection: "row",
     alignItems: "center",

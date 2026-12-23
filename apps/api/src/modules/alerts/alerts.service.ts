@@ -7,6 +7,7 @@ import {
   idempotencyKeys,
   trustedGroups,
   users,
+  type AlertActivationMode,
   type AlertStatus,
 } from "../../infrastructure/database/schema.js";
 import {
@@ -47,6 +48,13 @@ export interface AlertView {
   resolvedAt: string | null;
   cancelledAt: string | null;
   location: AlertLocationView | null;
+  /**
+   * SOS discreto v1 (ADR 0018). Só o CRIADOR recebe o modo de acionamento;
+   * para os demais membros é `null`. O grupo vê a emergência normalmente — o
+   * modo é um detalhe de apresentação do aparelho de quem pediu ajuda e não
+   * acrescenta nada (nem deve rebaixar a severidade) para quem recebe.
+   */
+  activationMode: AlertActivationMode | null;
 }
 
 type Db = Database | Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -82,6 +90,7 @@ const alertSelection = {
   groupId: emergencyAlerts.groupId,
   groupName: trustedGroups.name,
   status: emergencyAlerts.status,
+  activationMode: emergencyAlerts.activationMode,
   createdById: users.id,
   createdByName: users.name,
   activatedAt: emergencyAlerts.activatedAt,
@@ -94,6 +103,7 @@ interface AlertRow {
   groupId: string;
   groupName: string;
   status: AlertStatus;
+  activationMode: AlertActivationMode;
   createdById: string;
   createdByName: string;
   activatedAt: Date;
@@ -135,7 +145,8 @@ async function loadLatestLocations(
   return result;
 }
 
-async function toViews(db: Db, rows: AlertRow[]): Promise<AlertView[]> {
+/** `viewerUserId`: quem está consultando — decide se o modo de acionamento é exposto. */
+async function toViews(db: Db, rows: AlertRow[], viewerUserId: string): Promise<AlertView[]> {
   const locations = await loadLatestLocations(
     db,
     rows.map((row) => row.id),
@@ -150,6 +161,7 @@ async function toViews(db: Db, rows: AlertRow[]): Promise<AlertView[]> {
     resolvedAt: row.resolvedAt?.toISOString() ?? null,
     cancelledAt: row.cancelledAt?.toISOString() ?? null,
     location: locations.get(row.id) ?? null,
+    activationMode: row.createdById === viewerUserId ? row.activationMode : null,
   }));
 }
 
@@ -164,12 +176,12 @@ async function loadAlertRow(db: Db, alertId: string): Promise<AlertRow | null> {
   return row ?? null;
 }
 
-async function loadAlertView(db: Db, alertId: string): Promise<AlertView> {
+async function loadAlertView(db: Db, alertId: string, viewerUserId: string): Promise<AlertView> {
   const row = await loadAlertRow(db, alertId);
   if (!row) {
     throw errors.alertNotFound();
   }
-  const [view] = await toViews(db, [row]);
+  const [view] = await toViews(db, [row], viewerUserId);
   if (!view) {
     throw errors.alertNotFound();
   }
@@ -203,6 +215,7 @@ async function replayAlert(
   db: Db,
   existing: { requestHash: string; resourceId: string | null },
   requestHash: string,
+  userId: string,
 ): Promise<{ alert: AlertView; replayed: true }> {
   if (existing.requestHash !== requestHash) {
     throw errors.idempotencyKeyReused();
@@ -211,7 +224,26 @@ async function replayAlert(
     // A chave e o alerta são gravados na mesma transação; isto não deve ocorrer.
     throw new Error("Chave de idempotência sem recurso associado.");
   }
-  return { alert: await loadAlertView(db, existing.resourceId), replayed: true };
+  return { alert: await loadAlertView(db, existing.resourceId, userId), replayed: true };
+}
+
+/**
+ * Hash da intenção lógica da criação (idempotência).
+ *
+ * STANDARD mantém EXATAMENTE o payload canônico anterior ao SOS discreto
+ * (`{ groupId, location }`): chaves gravadas antes da mudança continuam
+ * casando no replay, e omitir o campo equivale a enviar STANDARD. DISCREET
+ * entra no hash, então reutilizar a mesma chave trocando o modo é outra
+ * intenção → IDEMPOTENCY_KEY_REUSED.
+ */
+export function createAlertRequestHash(
+  groupId: string,
+  location: CreateAlertInput["location"] | null,
+  activationMode: AlertActivationMode,
+): string {
+  return activationMode === "STANDARD"
+    ? hashRequestPayload({ groupId, location })
+    : hashRequestPayload({ groupId, location, activationMode });
 }
 
 /**
@@ -234,7 +266,8 @@ export async function createAlert(
   options: DomainActionOptions = {},
 ): Promise<{ alert: AlertView; replayed: boolean }> {
   const location = input.location ?? null;
-  const requestHash = hashRequestPayload({ groupId: input.groupId, location });
+  const activationMode = input.activationMode ?? "STANDARD";
+  const requestHash = createAlertRequestHash(input.groupId, location, activationMode);
 
   // 1. Autorização: o groupId do cliente só vale se houver membership.
   await requireMembership(db, input.groupId, userId);
@@ -242,7 +275,7 @@ export async function createAlert(
   // 2. Retry da mesma intenção → devolve o alerta já criado.
   const existing = await findIdempotencyKey(db, userId, idempotencyKey);
   if (existing) {
-    return replayAlert(db, existing, requestHash);
+    return replayAlert(db, existing, requestHash, userId);
   }
 
   // 3. Criação atômica. A chave é reservada primeiro: sob concorrência com a
@@ -259,7 +292,12 @@ export async function createAlert(
 
       const [alert] = await tx
         .insert(emergencyAlerts)
-        .values({ groupId: input.groupId, createdByUserId: userId, status: "ACTIVE" })
+        .values({
+          groupId: input.groupId,
+          createdByUserId: userId,
+          status: "ACTIVE",
+          activationMode,
+        })
         .returning({ id: emergencyAlerts.id });
       if (!alert) {
         throw new Error("Falha ao criar alerta.");
@@ -293,13 +331,14 @@ export async function createAlert(
         alertId: alert.id,
         groupId: input.groupId,
         actorUserId: userId,
+        activationMode,
         requestId: options.requestId ?? null,
       });
 
       return alert.id;
     });
 
-    return { alert: await loadAlertView(db, alertId), replayed: false };
+    return { alert: await loadAlertView(db, alertId, userId), replayed: false };
   } catch (error) {
     const constraint = uniqueViolationConstraint(error);
     if (constraint === ACTIVE_ALERT_UNIQUE_INDEX) {
@@ -308,7 +347,7 @@ export async function createAlert(
     if (constraint === IDEMPOTENCY_KEY_UNIQUE_INDEX) {
       const winner = await findIdempotencyKey(db, userId, idempotencyKey);
       if (winner) {
-        return replayAlert(db, winner, requestHash);
+        return replayAlert(db, winner, requestHash, userId);
       }
     }
     throw error;
@@ -340,7 +379,7 @@ export async function listAlerts(
     .where(eq(emergencyAlerts.status, status))
     .orderBy(desc(emergencyAlerts.activatedAt));
 
-  return toViews(db, rows);
+  return toViews(db, rows, userId);
 }
 
 /**
@@ -356,7 +395,7 @@ export async function getAlert(db: Database, userId: string, alertId: string): P
   if (!role) {
     throw errors.alertNotFound();
   }
-  const [view] = await toViews(db, [row]);
+  const [view] = await toViews(db, [row], userId);
   if (!view) {
     throw errors.alertNotFound();
   }
@@ -437,7 +476,7 @@ async function closeAlert(
     return stoppedSessionId;
   });
 
-  return { alert: await loadAlertView(db, alertId), stoppedLiveSessionId };
+  return { alert: await loadAlertView(db, alertId, userId), stoppedLiveSessionId };
 }
 
 /** Somente o criador: ACTIVE -> RESOLVED (preenche `resolvedAt`). */
