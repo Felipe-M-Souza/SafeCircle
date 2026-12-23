@@ -479,6 +479,10 @@ Metas internas de trabalho, **não** garantia contratual:
 - **Localização ao vivo** começa só com o app aberto e continua com a tela
   bloqueada por serviço em primeiro plano (notificação fixa); fechar o app ou o
   sistema encerrar o processo para o compartilhamento (ADR 0015).
+- **Escalonamento de SOS** (ADR 0019): reforço já aceito pelo provedor de push
+  não pode ser retirado; confirmação, encerramento ou remoção de membro logo
+  depois ainda podem conviver com uma notificação já exibida. O VI de apps
+  antigos não interrompe os reforços.
 - **Sem tracing distribuído, APM ou dashboards hospedados**: a correlação é por
   `requestId` no log e as métricas são expostas para coleta externa.
 
@@ -627,3 +631,89 @@ Depois de cada deploy/RC: `SMOKE_API_URL=https://<host> pnpm smoke:api`. Ele
 cria e apaga uma conta sintética (`smoke.*@safecircle.test`) — não deixa
 resíduo. Bloqueadores, evidências, plano de aparelho e rollback vivem em
 `docs/release/`.
+
+---
+
+## 16. Escalonamento automático de SOS (ADR 0019)
+
+Um SOS sem confirmação humana recebe até três reforços de push (padrão: 30, 60
+e 120 s depois da criação). O recurso vem **desligado**. O SafeCircle continua
+sendo apoio entre contatos de confiança e não aciona serviços oficiais.
+
+### 16.1 Variáveis
+
+| Variável                          | Padrão      | O que faz                                                   |
+| --------------------------------- | ----------- | ----------------------------------------------------------- |
+| `SOS_ESCALATION_ENABLED`          | `false`     | Liga a criação de etapas em alertas **novos**               |
+| `SOS_ESCALATION_STEPS_SECONDS`    | `30,60,120` | Três prazos crescentes (1–3600 s) desde a criação do alerta |
+| `SOS_ESCALATION_POLL_INTERVAL_MS` | `5000`      | Varredura das etapas vencidas (1000–60000 ms)               |
+
+Valor inválido derruba a API no boot com a mensagem do campo, sem cair num
+padrão silencioso. No boot, o log `sos_escalation_config` mostra `enabled` e
+`stepsSeconds`.
+
+### 16.2 Ativar, desativar, mudar intervalos
+
+- **Ativar:** `SOS_ESCALATION_ENABLED=true` e reiniciar. Só alertas criados
+  depois ganham etapas. Alertas já abertos **não** são escalonados
+  retroativamente.
+- **Desativar / interromper novos escalonamentos:** `SOS_ESCALATION_ENABLED=false`
+  e reiniciar. Alertas novos não ganham etapas. Etapas pendentes de alertas
+  antigos são encerradas **sem envio** (`STOPPED_DISABLED`) quando vencem; não
+  precisa mexer no banco. Um reforço que já estava na outbox ainda pode sair
+  dentro da validade de 5 min.
+- **Mudar intervalos:** `SOS_ESCALATION_STEPS_SECONDS` e reiniciar. Vale para
+  alertas novos. Os existentes mantêm os `due_at` já gravados.
+
+Nunca mude essas variáveis em produção sem decisão de release registrada.
+
+### 16.3 Diagnóstico
+
+1. O scheduler roda? `safecircle_scheduler_runs_total{scheduler="sos_escalation"}`
+   sobe a cada intervalo, mesmo com o recurso desligado.
+2. Etapas vencidas paradas:
+
+```sql
+SELECT status, count(*), min(due_at)
+  FROM alert_escalation_steps
+ WHERE status = 'PENDING' AND due_at < now() - interval '1 minute'
+ GROUP BY status;
+```
+
+Linhas aqui com o scheduler rodando indicam falha:
+`grep '"scheduler":"sos_escalation"' api.log` e
+`safecircle_scheduler_failures_total{scheduler="sos_escalation"}`. 3. O que aconteceu com um alerta (só IDs):
+
+```sql
+SELECT step, status, due_at, processed_at
+  FROM alert_escalation_steps WHERE alert_id = '<uuid>' ORDER BY step;
+```
+
+4. Reforço `REQUESTED` e ninguém avisado: o problema está na entrega. Veja
+   §4 (push) e §7 (outbox) com `event_type = 'PUSH_ALERT_ESCALATION'`. Um evento
+   `PROCESSED` sem envio é esperado quando o alerta foi encerrado ou confirmado
+   antes da entrega (revalidação no handler).
+5. Recuperação após reinício: `safecircle_sos_escalation_step_delay_seconds`
+   com valores altos e etapas `SUPERSEDED` indicam que a API voltou com prazos
+   vencidos. A regra anti-rajada solicita só a etapa mais recente por alerta, e
+   o log `sos_escalation_recovered_backlog` registra o primeiro caso.
+
+### 16.4 Desfechos (`safecircle_sos_escalation_steps_total{outcome}`)
+
+| Outcome         | Significado                                                  |
+| --------------- | ------------------------------------------------------------ |
+| `requested`     | Reforço enfileirado na outbox (não é entrega comprovada)     |
+| `acknowledged`  | Interrompido por confirmação humana de um membro             |
+| `closed`        | Interrompido porque o criador resolveu ou cancelou           |
+| `no_recipients` | Interrompido: não há outro membro atual no grupo             |
+| `disabled`      | Encerrado sem envio com o recurso desligado                  |
+| `superseded`    | Pulado porque uma etapa posterior venceu junto (anti-rajada) |
+
+### 16.5 O que NUNCA fazer
+
+- Mudar a etapa para `REQUESTED` à mão para "forçar" um aviso: isso não
+  enfileira push.
+- Apagar linhas de `alert_escalation_steps` de alerta ativo para "parar"
+  reforços: desative o recurso (§16.2) ou deixe a confirmação ou o encerramento
+  agirem.
+- Encerrar a emergência de alguém para parar notificações.

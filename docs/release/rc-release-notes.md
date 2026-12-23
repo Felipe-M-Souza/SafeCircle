@@ -105,6 +105,26 @@ sem AAB novo.
 - **Localização**: sem mudança. O discreto não liga a localização ao vivo, e a
   notificação fixa do Android continua quando ela é ligada.
 
+## Em revisão — Escalonamento automático de SOS v1 (ADR 0019)
+
+Ainda **não** publicado: PR "feat: escalonamento automático de SOS", sem deploy,
+sem build e sem mudança no teste interno 0.1.0 (6).
+
+- **O que faz** (com `SOS_ESCALATION_ENABLED=true`, desligado por padrão): até
+  três reforços de push para o grupo, 30, 60 e 120 s depois de um SOS sem
+  confirmação humana. Vale para SOS normal e discreto.
+- **Para quando:** um membro confirma (ESTOU INDO, ACIONEI EMERGÊNCIA, VI
+  explícito), o criador encerra, ou não há outros membros.
+- **Não faz:** criar alerta novo, encerrar sozinho, SMS/WhatsApp/ligação ou
+  contato com serviços oficiais. O SafeCircle não substitui serviços oficiais de
+  emergência.
+- **Compatibilidade:** o app 0.1.0 (6) recebe os reforços e abre o alerta ao
+  tocar. O VI desse app **não** interrompe os reforços, porque não se distingue
+  do visto automático; ESTOU INDO e ACIONEI EMERGÊNCIA interrompem.
+- **Limitações conhecidas:** um push já aceito pelo provedor não pode ser
+  retirado; o reforço sai até ~5 s depois do prazo, mais o tempo de entrega.
+- **Migration:** `0013_sos_escalation`, só adições.
+
 ## Pendências para declarar `RC READY`
 
 - Executar `manual-device-test-plan.md` em Android e iOS físicos (push,

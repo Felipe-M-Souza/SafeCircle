@@ -455,6 +455,61 @@ Automação: `apps/api/tests/discreet-sos.test.ts`,
 `DiscreetSosTrigger.test.tsx`, `AuthenticatedHomeScreen.discreet.test.tsx`,
 `DiscreetSosSettingsScreen.test.tsx`.
 
+## 21. Escalonamento automático de SOS v1 (ADR 0019)
+
+Pré-requisitos (cada um exige autorização própria): API com a migration
+`0013_sos_escalation` e `SOS_ESCALATION_ENABLED=true` num ambiente **de teste**,
+e um build gerado a partir deste PR. Dois aparelhos: **A** (quem pede ajuda) e
+**B** (membro, notificações ativadas). Usar **só contas e grupos de teste**,
+identificados antes pelos participantes. **Nunca** testar contra um grupo real
+de emergência. Cronômetro externo para conferir os prazos (tolerância: até
+~10 s, pela varredura e pela entrega).
+
+### SOS-ESCALATION-ANDROID-01 — três reforços sem confirmação
+
+| Passo | Ação                                          | Esperado                                                                                               | AF           |
+| ----- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------ |
+| 1     | A: acionar SOS; B: **não** abrir o app        | B recebe o push original                                                                               | NOT EXECUTED |
+| 2     | Aguardar ~30 s                                | B: "Alerta de segurança pendente" / "Uma solicitação de ajuda do seu grupo ainda aguarda confirmação." | NOT EXECUTED |
+| 3     | Aguardar ~60 s                                | B: "SOS aguardando resposta"                                                                           | NOT EXECUTED |
+| 4     | Aguardar ~120 s                               | B: "SOS ainda ativo"; depois disso, **nenhum** novo reforço                                            | NOT EXECUTED |
+| 5     | B: tocar no último reforço                    | Abre os detalhes do **mesmo** alerta                                                                   | NOT EXECUTED |
+| 6     | B: "Alertas ativos"                           | **Um** alerta de A; nenhum alerta novo criado                                                          | NOT EXECUTED |
+| 7     | A ou B: detalhes → "Acompanhamento do alerta" | "3 reforços de notificação solicitados", horário do último e o aviso de que não garante entrega        | NOT EXECUTED |
+| 8     | Conferir as notificações                      | Sem nome, endereço, coordenadas ou "discreto"                                                          | NOT EXECUTED |
+| 9     | A: ESTOU EM SEGURANÇA                         | Alerta encerrado; "Alerta encerrado. Reforços automáticos interrompidos."                              | NOT EXECUTED |
+
+### SOS-ESCALATION-ANDROID-02 — confirmar após o 1º reforço
+
+| Passo | Ação                                           | Esperado                                                             | AF           |
+| ----- | ---------------------------------------------- | -------------------------------------------------------------------- | ------------ |
+| 1     | A: acionar SOS                                 | —                                                                    | NOT EXECUTED |
+| 2     | Aguardar o 1º reforço (~30 s)                  | B recebe "Alerta de segurança pendente"                              | NOT EXECUTED |
+| 3     | B: abrir o alerta, **sem** tocar em botões     | Lista mostra "Abriu o alerta"; VI O ALERTA **não** aparece escolhido | NOT EXECUTED |
+| 4     | B: tocar em ESTOU INDO AJUDAR (ou VI O ALERTA) | A vê "Confirmação recebida de <B> às <hora>."                        | NOT EXECUTED |
+| 5     | Aguardar até ~3 min                            | B **não** recebe o 2º nem o 3º reforço                               | NOT EXECUTED |
+
+### SOS-ESCALATION-ANDROID-03 — SOS discreto com o aparelho solicitante desconectado
+
+| Passo | Ação                                                  | Esperado                                                                      | AF           |
+| ----- | ----------------------------------------------------- | ----------------------------------------------------------------------------- | ------------ |
+| 1     | A: SOS discreto ativado; acionar pelo "Acesso rápido" | "Solicitação enviada." só depois da resposta do servidor                      | NOT EXECUTED |
+| 2     | A: ligar o modo avião logo depois                     | —                                                                             | NOT EXECUTED |
+| 3     | B: aguardar 30, 60 e 120 s                            | Os três reforços chegam: o servidor continua sem o aparelho de A              | NOT EXECUTED |
+| 4     | B: conferir textos e detalhes                         | Nada revela o modo discreto                                                   | NOT EXECUTED |
+| 5     | A: desligar o modo avião e abrir o app                | Home neutra (cartão "Solicitação…"); nenhuma tela de emergência abriu sozinha | NOT EXECUTED |
+
+### SOS-ESCALATION-ANDROID-04 — cancelar ou resolver antes do próximo reforço
+
+| Passo | Ação                                              | Esperado                                          | AF           |
+| ----- | ------------------------------------------------- | ------------------------------------------------- | ------------ |
+| 1     | A: acionar SOS; antes de 30 s, CANCELAR ALERTA    | B não recebe reforço nenhum                       | NOT EXECUTED |
+| 2     | A: acionar outro SOS; após o 1º reforço, resolver | B recebe só o 1º reforço; nenhum outro até ~3 min | NOT EXECUTED |
+
+Automação: `apps/api/tests/sos-escalation.test.ts` (relógio simulado),
+`apps/api/e2e/sos-escalation.e2e.ts` (processo real, prazos de 2/4/6 s, reinício
+da API), `AlertDetailsScreen.escalation.test.tsx`.
+
 ## Registro de execução
 
 | Data | Aparelho / SO | Build (profile, versionCode) | Executor | Itens PASS | Itens FAIL | Observações |
