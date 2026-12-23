@@ -19,6 +19,11 @@ interface DiscreetSosTriggerProps {
   mode: "live" | "practice";
   /** Obrigatório em `live`. Só resolve `ok` depois da confirmação do servidor. */
   onSend?: () => Promise<DiscreetSendResult>;
+  /**
+   * Avisa quem contém o componente enquanto a contagem ou o envio estão em
+   * andamento, para travar o que mudaria o destino (ex.: o grupo selecionado).
+   */
+  onActiveChange?: (active: boolean) => void;
   disabled?: boolean;
   holdDurationMs?: number;
   countdownMs?: number;
@@ -36,6 +41,7 @@ interface DiscreetSosTriggerProps {
 export function DiscreetSosTrigger({
   mode,
   onSend,
+  onActiveChange,
   disabled = false,
   holdDurationMs = DEFAULT_HOLD_DURATION_MS,
   countdownMs = DISCREET_COUNTDOWN_MS,
@@ -103,6 +109,13 @@ export function DiscreetSosTrigger({
   }, []);
 
   const busy = phase === "countdown" || phase === "sending";
+
+  useEffect(() => {
+    onActiveChange?.(busy);
+  }, [busy, onActiveChange]);
+
+  // Desmontar no meio da contagem cancela o envio; libera quem travou algo.
+  useEffect(() => () => onActiveChange?.(false), [onActiveChange]);
   const { progress, holding, startHold, cancelHold } = useHoldGesture({
     onComplete: startCountdown,
     holdDurationMs,

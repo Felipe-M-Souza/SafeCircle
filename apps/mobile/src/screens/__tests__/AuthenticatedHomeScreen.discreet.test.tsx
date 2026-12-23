@@ -202,6 +202,86 @@ describe("AuthenticatedHomeScreen — SOS discreto (ADR 0018)", () => {
     );
   });
 
+  it("retry após falha de rede repete o MESMO corpo (localização original), sem nova leitura do GPS", async () => {
+    // Regressão (revisão do PR #56): o servidor compara o hash do payload, que
+    // inclui `capturedAt`; uma leitura nova no retry virava IDEMPOTENCY_KEY_REUSED.
+    const later = { ...syntheticSnapshot, latitude: -22, capturedAt: "2026-09-11T20:31:00.000Z" };
+    mockedCapture.mockResolvedValueOnce(syntheticSnapshot).mockResolvedValueOnce(later);
+    const createAlert = jest
+      .fn()
+      .mockRejectedValueOnce(new ApiError("NETWORK", "offline", 0))
+      .mockResolvedValueOnce(makeAlert({ activationMode: "DISCREET" }));
+    const api = createMockApi({ listGroups: jest.fn(async () => [familia]), createAlert });
+    await renderWithAuth(<AuthenticatedHomeScreen nav={createMockNav()} />, { api });
+
+    await triggerDiscreet();
+    await screen.findByTestId("discreet-sos-retry");
+    await fireEvent.press(screen.getByTestId("discreet-sos-retry"));
+    await waitFor(() => expect(createAlert).toHaveBeenCalledTimes(2));
+
+    expect(createAlert.mock.calls[1]).toEqual(createAlert.mock.calls[0]);
+    expect(createAlert.mock.calls[1]?.[0]).toEqual({
+      groupId: "group-1",
+      location: syntheticSnapshot,
+      activationMode: "DISCREET",
+    });
+    expect(mockedCapture).toHaveBeenCalledTimes(1);
+  });
+
+  it("SOS normal: retry após falha de rede também repete o corpo original", async () => {
+    const later = { ...syntheticSnapshot, capturedAt: "2026-09-11T20:31:00.000Z" };
+    mockedCapture.mockResolvedValueOnce(syntheticSnapshot).mockResolvedValueOnce(later);
+    const createAlert = jest
+      .fn()
+      .mockRejectedValueOnce(new ApiError("NETWORK", "offline", 0))
+      .mockResolvedValueOnce(makeAlert({ id: "alert-n" }));
+    const api = createMockApi({ listGroups: jest.fn(async () => [familia]), createAlert });
+    await renderWithAuth(<AuthenticatedHomeScreen nav={createMockNav()} />, { api });
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const button = await screen.findByTestId("sos-button");
+      await fireEvent(button, "pressIn");
+      await advance(DEFAULT_HOLD_DURATION_MS);
+      await waitFor(() => expect(createAlert).toHaveBeenCalledTimes(attempt + 1));
+      await fireEvent(button, "pressOut");
+    }
+    expect(createAlert.mock.calls[1]).toEqual(createAlert.mock.calls[0]);
+  });
+
+  it("durante a contagem o grupo fica travado e o envio vai para o grupo do gesto", async () => {
+    // Regressão (revisão do PR #56): trocar de grupo na contagem enviava ao grupo antigo.
+    const amigos: GroupSummary = { ...familia, id: "group-2", name: "Amigos" };
+    const api = createMockApi({
+      listGroups: jest.fn(async () => [familia, amigos]),
+      createAlert: jest.fn(async () => makeAlert({ activationMode: "DISCREET" })),
+    });
+    await renderWithAuth(<AuthenticatedHomeScreen nav={createMockNav()} />, { api });
+
+    await fireEvent(await screen.findByTestId("discreet-sos"), "pressIn");
+    await advance(DEFAULT_HOLD_DURATION_MS);
+    expect(screen.getByRole("radio", { name: "Amigos" })).toBeDisabled();
+    expect(screen.getByTestId("sos-button")).toBeDisabled();
+    await fireEvent.press(screen.getByRole("radio", { name: "Amigos" }));
+    expect(screen.getByRole("radio", { name: "Família" })).toBeSelected();
+
+    await advance(DISCREET_COUNTDOWN_MS);
+    await waitFor(() => expect(api.createAlert).toHaveBeenCalledTimes(1));
+    expect(jest.mocked(api.createAlert).mock.calls[0]?.[0]).toMatchObject({ groupId: "group-1" });
+  });
+
+  it("cancelar a contagem destrava a troca de grupo", async () => {
+    const amigos: GroupSummary = { ...familia, id: "group-2", name: "Amigos" };
+    const api = createMockApi({ listGroups: jest.fn(async () => [familia, amigos]) });
+    await renderWithAuth(<AuthenticatedHomeScreen nav={createMockNav()} />, { api });
+
+    await fireEvent(await screen.findByTestId("discreet-sos"), "pressIn");
+    await advance(DEFAULT_HOLD_DURATION_MS);
+    await fireEvent.press(screen.getByTestId("discreet-sos-cancel"));
+    expect(screen.getByRole("radio", { name: "Amigos" })).toBeEnabled();
+    await fireEvent.press(screen.getByRole("radio", { name: "Amigos" }));
+    expect(screen.getByRole("radio", { name: "Amigos" })).toBeSelected();
+  });
+
   it("chave do SOS normal que falhou por rede não é reaproveitada no discreto", async () => {
     const createAlert = jest
       .fn()

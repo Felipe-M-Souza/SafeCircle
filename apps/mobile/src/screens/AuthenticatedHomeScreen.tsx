@@ -13,6 +13,7 @@ import { strings, translateErrorCode, translateApiError } from "../i18n/pt-BR";
 import {
   ApiError,
   type AlertActivationMode,
+  type CreateAlertInput,
   type EmergencyAlert,
   type GroupSummary,
 } from "../lib/api";
@@ -50,11 +51,17 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
   // Chave da intenção em andamento: reutilizada se a tentativa anterior falhou
   // por rede (o backend pode já ter registrado o alerta). O modo faz parte da
   // intenção: a mesma chave com outro modo seria rejeitada pelo servidor.
+  // O corpo enviado também é guardado: o servidor compara o hash do payload,
+  // então o retry precisa repetir EXATAMENTE a mesma localização (com o mesmo
+  // `capturedAt`), e não uma leitura nova do GPS.
   const pendingIntentRef = useRef<{
     groupId: string;
     activationMode: AlertActivationMode;
     key: string;
+    payload?: CreateAlertInput;
   } | null>(null);
+  // Contagem/envio do SOS discreto em andamento: trava a troca de grupo.
+  const [discreetActive, setDiscreetActive] = useState(false);
   // SOS discreto (ADR 0018): só aparece depois de ativado na configuração.
   const [discreetEnabled, setDiscreetEnabled] = useState(false);
   const [discreetSent, setDiscreetSent] = useState(false);
@@ -131,22 +138,31 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
       onLocated?: () => void,
     ): Promise<EmergencyAlert> => {
       const pending = pendingIntentRef.current;
-      const idempotencyKey =
-        pending && pending.groupId === groupId && pending.activationMode === activationMode
-          ? pending.key
-          : generateIdempotencyKey();
-      pendingIntentRef.current = { groupId, activationMode, key: idempotencyKey };
+      const sameIntent =
+        pending !== null &&
+        pending.groupId === groupId &&
+        pending.activationMode === activationMode;
+      const idempotencyKey = sameIntent ? pending.key : generateIdempotencyKey();
+      pendingIntentRef.current = {
+        groupId,
+        activationMode,
+        key: idempotencyKey,
+        payload: sameIntent ? pending.payload : undefined,
+      };
       try {
-        // Nunca bloqueia o pedido de ajuda: sem GPS, `location` é null.
-        const location = await captureInitialLocation();
-        onLocated?.();
-        const alert = await api.createAlert(
+        let payload = pendingIntentRef.current.payload;
+        if (!payload) {
+          // Nunca bloqueia o pedido de ajuda: sem GPS, `location` é null.
+          const location = await captureInitialLocation();
           // STANDARD vai sem o campo: idêntico ao cliente anterior.
-          activationMode === "DISCREET"
-            ? { groupId, location, activationMode }
-            : { groupId, location },
-          idempotencyKey,
-        );
+          payload =
+            activationMode === "DISCREET"
+              ? { groupId, location, activationMode }
+              : { groupId, location };
+          pendingIntentRef.current.payload = payload;
+        }
+        onLocated?.();
+        const alert = await api.createAlert(payload, idempotencyKey);
         pendingIntentRef.current = null;
         return alert;
       } catch (error) {
@@ -258,7 +274,9 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
                 accessibilityState={{ selected, checked: selected }}
                 accessibilityLabel={group.name}
                 onPress={() => setSelectedGroupId(group.id)}
-                disabled={busy}
+                // Durante o SOS discreto o grupo fica travado: a contagem já
+                // está ligada ao grupo em que o gesto foi feito.
+                disabled={busy || discreetActive}
                 style={[styles.groupChip, selected ? styles.groupChipSelected : null]}
               >
                 <Text
@@ -302,7 +320,7 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
               onActivate={() => void handleActivate()}
               busy={busy}
               busyLabel={phase === "locating" ? sos.locating : sos.activating}
-              disabled={!selectedGroup}
+              disabled={!selectedGroup || discreetActive}
               accessibilityLabel={sos.accessibilityLabel}
               accessibilityHint={sos.accessibilityHint}
             />
@@ -312,6 +330,7 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
                 <DiscreetSosTrigger
                   mode="live"
                   onSend={handleDiscreetSend}
+                  onActiveChange={setDiscreetActive}
                   disabled={!selectedGroup || busy}
                 />
               </View>
