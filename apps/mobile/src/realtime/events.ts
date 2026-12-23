@@ -33,6 +33,8 @@ export const REALTIME_EVENT_TYPES = [
   // Locais Seguros v1 — só IDs (journeyId, groupId, userId); nunca lat/lon/raio.
   // Entrar na área NÃO é chegada confirmada.
   "JOURNEY_DESTINATION_AREA_ENTERED",
+  // Escalonamento de SOS (ADR 0019) — só IDs; o estado vem do REST.
+  "ALERT_ESCALATION_UPDATED",
 ] as const;
 
 export type RealtimeEventType = (typeof REALTIME_EVENT_TYPES)[number];

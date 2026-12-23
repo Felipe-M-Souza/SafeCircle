@@ -199,6 +199,23 @@ export interface EmergencyAlert {
    * anteriores ao SOS discreto não enviam o campo).
    */
   activationMode?: AlertActivationMode | null;
+  /**
+   * Escalonamento automático (ADR 0019), calculado pelo servidor. `null` ou
+   * ausente quando o alerta não tem reforços programados (recurso desligado,
+   * alerta antigo ou API anterior ao recurso).
+   */
+  escalation?: AlertEscalation | null;
+}
+
+export type AlertEscalationStatus =
+  "WAITING_CONFIRMATION" | "REINFORCEMENT_REQUESTED" | "CONFIRMED" | "STOPPED" | "CLOSED";
+
+export interface AlertEscalation {
+  status: AlertEscalationStatus;
+  /** Reforços SOLICITADOS ao provedor de push — não é entrega comprovada. */
+  reinforcementsRequested: number;
+  lastRequestedAt: string | null;
+  confirmation: { user: { id: string; name: string }; confirmedAt: string } | null;
 }
 
 export interface CreateAlertInput {
@@ -218,6 +235,11 @@ export interface AlertAcknowledgement {
   user: { id: string; name: string };
   type: AcknowledgementType;
   updatedAt: string;
+  /**
+   * ADR 0019: preenchido só na confirmação humana explícita. `null` = o
+   * "visto" automático ao abrir. Ausente = API anterior ao recurso.
+   */
+  confirmedAt?: string | null;
 }
 
 // --- Localização ao vivo (Phase 6) ---
@@ -540,8 +562,20 @@ export function createApiClient(bridge?: AuthBridge) {
     listAcknowledgements(alertId: string): Promise<AlertAcknowledgement[]> {
       return authed<AlertAcknowledgement[]>("GET", `/alerts/${alertId}/acknowledgements`);
     },
-    setAcknowledgement(alertId: string, type: AcknowledgementType): Promise<AlertAcknowledgement> {
-      return authed<AlertAcknowledgement>("PUT", `/alerts/${alertId}/acknowledgement`, { type });
+    /**
+     * `explicit`: a pessoa tocou no botão. O "visto" automático ao abrir a tela
+     * não envia o campo e, por isso, não conta como confirmação (ADR 0019).
+     */
+    setAcknowledgement(
+      alertId: string,
+      type: AcknowledgementType,
+      explicit = false,
+    ): Promise<AlertAcknowledgement> {
+      return authed<AlertAcknowledgement>(
+        "PUT",
+        `/alerts/${alertId}/acknowledgement`,
+        explicit ? { type, explicit: true } : { type },
+      );
     },
 
     // --- Localização ao vivo (Phase 6) ---

@@ -83,7 +83,8 @@ describe("AlertDetailsScreen — respostas do grupo (acknowledgements)", () => {
     await fireEvent.press(screen.getByText("ESTOU INDO AJUDAR"));
 
     await waitFor(() =>
-      expect(api.setAcknowledgement).toHaveBeenCalledWith("alert-1", "GOING_TO_HELP"),
+      // Toque no botão é confirmação humana explícita (ADR 0019).
+      expect(api.setAcknowledgement).toHaveBeenCalledWith("alert-1", "GOING_TO_HELP", true),
     );
     expect(await screen.findByText("Está indo ajudar")).toBeOnTheScreen();
     expect(screen.getByRole("button", { name: "ESTOU INDO AJUDAR" })).toBeSelected();

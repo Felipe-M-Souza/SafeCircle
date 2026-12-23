@@ -158,12 +158,29 @@ export const ptBR = {
     safetyNote:
       "Evite confronto direto. Em risco imediato, acione os serviços oficiais de emergência.",
     closedNote: "O alerta foi encerrado. Novas respostas não são aceitas.",
+    // ADR 0019: o "visto" automático ao abrir a tela não é confirmação.
+    openedOnly: "Abriu o alerta",
     types: {
       SEEN: "Viu o alerta",
       ACKNOWLEDGED: "Confirmou o alerta",
       GOING_TO_HELP: "Está indo ajudar",
       EMERGENCY_SERVICES_CONTACTED: "Acionou serviço de emergência",
     } as Record<string, string>,
+  },
+  // Escalonamento automático de SOS (ADR 0019). Nunca prometer entrega,
+  // leitura ou atendimento: "solicitado" é o máximo que o servidor sabe.
+  escalation: {
+    sectionTitle: "Acompanhamento do alerta",
+    waiting: "Aguardando confirmação de um membro do grupo.",
+    requested: (count: number) =>
+      count === 1
+        ? "Aguardando confirmação. 1 reforço de notificação solicitado."
+        : `Aguardando confirmação. ${count} reforços de notificação solicitados.`,
+    confirmed: (name: string, time: string) => `Confirmação recebida de ${name} às ${time}.`,
+    stopped: "Reforços automáticos encerrados.",
+    closed: "Alerta encerrado. Reforços automáticos interrompidos.",
+    lastRequested: (time: string) => `Último reforço solicitado às ${time}.`,
+    note: "Reforço solicitado significa que o SafeCircle pediu o envio de uma nova notificação ao grupo. Isso não garante entrega, leitura ou atendimento.",
   },
   realtime: {
     reconnecting: "Reconectando às atualizações em tempo real...",
