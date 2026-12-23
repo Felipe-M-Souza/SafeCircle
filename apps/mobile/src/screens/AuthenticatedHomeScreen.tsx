@@ -64,7 +64,8 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
   const [discreetActive, setDiscreetActive] = useState(false);
   // SOS discreto (ADR 0018): só aparece depois de ativado na configuração.
   const [discreetEnabled, setDiscreetEnabled] = useState(false);
-  const [discreetSent, setDiscreetSent] = useState(false);
+  // Alerta criado por ESTE acionamento discreto: só ele mostra "Solicitação enviada.".
+  const [discreetSentAlertId, setDiscreetSentAlertId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -213,8 +214,11 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
     }
     activatingRef.current = true;
     try {
-      await requestAlert(selectedGroup.id, "DISCREET");
-      setDiscreetSent(true);
+      const alert = await requestAlert(selectedGroup.id, "DISCREET");
+      setDiscreetSentAlertId(alert.id);
+      // Usa já o alerta confirmado pelo servidor: se a recarga abaixo falhar, a
+      // Home ainda mostra o cartão com "Ver detalhes" em vez de ficar presa.
+      setMyActiveAlerts((previous) => [...previous.filter((item) => item.id !== alert.id), alert]);
       await load();
       return { ok: true };
     } catch (error) {
@@ -294,7 +298,9 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
           // Discreto: cartão neutro, sem cor de emergência nem a palavra "alerta".
           <View style={styles.neutralCard} testID="discreet-active-card">
             <Text style={styles.neutralText}>
-              {discreetSent ? strings.discreetSos.sent : strings.discreetSos.activeRequest}
+              {discreetSentAlertId === ownActiveAlert.id
+                ? strings.discreetSos.sent
+                : strings.discreetSos.activeRequest}
             </Text>
             <Pressable
               onPress={() => nav.navigate({ name: "alertDetails", alertId: ownActiveAlert.id })}
@@ -328,6 +334,8 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
             {discreetEnabled ? (
               <View style={styles.discreetArea}>
                 <DiscreetSosTrigger
+                  // Estado (contagem, falha) ligado ao grupo: trocar de grupo recomeça do zero.
+                  key={selectedGroup?.id ?? "none"}
                   mode="live"
                   onSend={handleDiscreetSend}
                   onActiveChange={setDiscreetActive}

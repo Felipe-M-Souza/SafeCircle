@@ -269,6 +269,47 @@ describe("AuthenticatedHomeScreen — SOS discreto (ADR 0018)", () => {
     expect(jest.mocked(api.createAlert).mock.calls[0]?.[0]).toMatchObject({ groupId: "group-1" });
   });
 
+  it("alerta criado mas recarga falhou: cartão aparece com o alerta devolvido pelo servidor", async () => {
+    // Regressão (revisão do PR #56): sem a recarga, a área ficava presa em "enviada".
+    const created = makeAlert({ id: "alert-d", activationMode: "DISCREET" });
+    const listAlerts = jest
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockRejectedValue(new ApiError("NETWORK", "offline", 0));
+    const api = createMockApi({
+      listGroups: jest.fn(async () => [familia]),
+      listAlerts,
+      createAlert: jest.fn(async () => created),
+    });
+    const nav = createMockNav();
+    await renderWithAuth(<AuthenticatedHomeScreen nav={nav} />, { api });
+
+    await triggerDiscreet();
+    expect(await screen.findByTestId("discreet-active-card")).toBeOnTheScreen();
+    expect(screen.getByText("Solicitação enviada.")).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId("discreet-view-details"));
+    expect(nav.navigate).toHaveBeenCalledWith({ name: "alertDetails", alertId: "alert-d" });
+  });
+
+  it("confirmação fica no grupo do envio; outro grupo mostra a área limpa", async () => {
+    const amigos: GroupSummary = { ...familia, id: "group-2", name: "Amigos" };
+    const created = makeAlert({ id: "alert-d", groupId: "group-1", activationMode: "DISCREET" });
+    const api = createMockApi({
+      listGroups: jest.fn(async () => [familia, amigos]),
+      createAlert: jest.fn(async () => created),
+    });
+    await renderWithAuth(<AuthenticatedHomeScreen nav={createMockNav()} />, { api });
+    jest.mocked(api.listAlerts).mockResolvedValue([created]);
+
+    await triggerDiscreet();
+    expect(await screen.findByText("Solicitação enviada.")).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole("radio", { name: "Amigos" }));
+    expect(screen.queryByText("Solicitação enviada.")).not.toBeOnTheScreen();
+    expect(screen.getByTestId("discreet-sos")).toBeEnabled();
+    expect(screen.queryByTestId("discreet-sos-status")).not.toBeOnTheScreen();
+  });
+
   it("cancelar a contagem destrava a troca de grupo", async () => {
     const amigos: GroupSummary = { ...familia, id: "group-2", name: "Amigos" };
     const api = createMockApi({ listGroups: jest.fn(async () => [familia, amigos]) });
