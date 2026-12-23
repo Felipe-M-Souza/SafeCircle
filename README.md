@@ -389,6 +389,21 @@ trajeto nem `ACCESS_BACKGROUND_LOCATION`. Decisão em
 `docs/decisions/0017-locais-seguros.md`; migration `0011_safe_places` (só
 adições).
 
+### SOS discreto
+
+Segunda forma de iniciar o **mesmo** alerta de emergência, com menos elementos
+visuais no aparelho de quem pede ajuda. Começa desligado. A pessoa ativa em
+"SOS discreto", na Home, depois de ler o que acontece, e pode treinar o gesto
+sem enviar nada. Acionamento: segurar a área "Acesso rápido" por ~2 s. Depois
+disso, ~3 s de "Enviando..." com Cancelar. A confirmação "Solicitação enviada."
+só aparece depois da resposta do servidor, e não há navegação automática para a
+tela de alerta. O grupo recebe a emergência normalmente: mesmo push, mesmo
+realtime, mesma severidade. O modo (`activationMode`) só é devolvido ao
+criador. Não é invisível: a localização ao vivo continua exigindo ação explícita
+e mostra a notificação fixa do Android. Decisão em
+`docs/decisions/0018-sos-discreto.md`; migration `0012_discreet_sos` (só
+adições).
+
 ### Site institucional e páginas legais
 
 `apps/web` é o site em `safecircle.softechconsulting.com.br`: página inicial,
@@ -941,6 +956,7 @@ EmergencyAlert
 ├── createdByUserId
 ├── groupId
 ├── status
+├── activationMode   (STANDARD | DISCREET — ADR 0018)
 ├── createdAt
 ├── activatedAt
 ├── resolvedAt

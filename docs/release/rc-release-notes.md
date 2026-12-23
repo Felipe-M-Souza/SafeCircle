@@ -87,6 +87,24 @@ dizem que não há coleta em segundo plano. Detalhes no ADR 0013 §5.
 | KNOWN-008 | LOW        | Exportação de dados sem tela no app                                                                      | ACCEPTED (Phase 13) |
 | KNOWN-009 | LOW        | Séries de métricas crescem com rotas/status novos (não com usuários) — 442→500 sob carga, estável depois | ACCEPTED            |
 
+## Em revisão — SOS discreto v1 (ADR 0018)
+
+Ainda **não** publicado: PR "feat: adiciona SOS discreto", sem deploy da API e
+sem AAB novo.
+
+- **SOS discreto**: mesmo alerta de emergência (`activationMode = DISCREET`),
+  acionado por uma área neutra na Home (segurar ~2 s, depois ~3 s com
+  Cancelar). Confirmação pequena ("Solicitação enviada.") só após o servidor
+  responder, sem abrir a tela de alerta. Desligado por padrão; ativação
+  explícita e teste do gesto sem envio em "SOS discreto".
+- **Para o grupo nada muda**: mesmo push, mesmo realtime, mesma severidade e
+  mesmas respostas. O modo só aparece para quem acionou.
+- **Compatibilidade**: clientes antigos (sem o campo) continuam criando SOS
+  normal. Migration `0012_discreet_sos` só adiciona o enum e a coluna com
+  default `STANDARD`.
+- **Localização**: sem mudança. O discreto não liga a localização ao vivo, e a
+  notificação fixa do Android continua quando ela é ligada.
+
 ## Pendências para declarar `RC READY`
 
 - Executar `manual-device-test-plan.md` em Android e iOS físicos (push,

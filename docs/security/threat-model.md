@@ -289,6 +289,28 @@ Legenda de risco: **A** alto · **M** médio · **B** baixo.
 | Mitigação Phase 11 | Documentação de least privilege do usuário do banco e de rotação de segredos (`incident-response.md`) |
 | Risco residual     | **A** — quem executa código na API lê o que a API lê. Não há isolamento adicional nesta fase          |
 
+### 4.25 SOS discreto (ADR 0018)
+
+O SOS discreto é o mesmo `emergency_alert` com `activation_mode = DISCREET`.
+Nenhum endpoint novo: a matriz de autorização (4.7) continua cobrindo as rotas.
+
+| Ameaça                                       | Mitigação                                                                                                                               | Residual |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| Acionamento acidental                        | Desligado por padrão; segurar ~2 s; ~3 s de "Enviando..." com Cancelar; teste do gesto sem efeito                                       | **B**    |
+| Spam de SOS                                  | Índice único de um ACTIVE por (usuário, grupo) vale para os dois modos; sem rate limit, como no ADR 0004                                | **B**    |
+| Replay / retry após timeout                  | Mesma chave + mesmo modo → mesmo alerta, sem novos efeitos; modo diferente → `IDEMPOTENCY_KEY_REUSED`; app reusa só a mesma intenção    | **B**    |
+| Dois gestos simultâneos / concorrência       | Índice parcial no banco (um vence, os outros recebem `ALERT_ALREADY_ACTIVE`); `activatingRef` no app impede dois envios                 | **B**    |
+| Usuário já com alerta ACTIVE                 | `409 ALERT_ALREADY_ACTIVE`; app mostra "Já existe uma solicitação ativa neste grupo." e recarrega                                       | **B**    |
+| Ex-membro / externo consultando              | Mesmas checagens de membership: 404 em detalhe, lista vazia, 404 em acknowledge (testado em `discreet-sos.test.ts`)                     | **B**    |
+| Brute-force de endpoints                     | UUID v4, 404 indistinguível, rate limits existentes; valores de `activationMode` fora da lista → 400                                    | **B**    |
+| Push revelando a emergência ou a localização | Push idêntico ao SOS normal: texto fixo, sem modo, sem nome, sem coordenadas                                                            | **B**    |
+| Modo usado como sinal de "menor gravidade"   | Modo só para o criador (`null` aos demais); push e realtime sem o modo; mesma UI de resposta para o grupo                               | **B**    |
+| Coleta de localização escondida              | Discreto não liga localização ao vivo; ADR 0015 intacto; notificação fixa do foreground service nunca ocultada; sem background location | **B**    |
+| Aparelho compartilhado                       | Preferência por usuário; o efeito de um acionamento é um alerta normal da conta logada                                                  | **M**    |
+| Observador vendo a tela                      | Sem navegação automática nem tela vermelha; cartão neutro. A Home ainda mostra o botão SOS e o toque prolongado pode ser notado         | **M**    |
+| App em segundo plano                         | Gesto só funciona com o app aberto; nada é armado em segundo plano; fechar o app durante a contagem não envia                           | **B**    |
+| Uso como ferramenta de vigilância            | O modo muda só a apresentação no aparelho de quem pede ajuda; nada é escondido do grupo e nenhuma coleta nova existe                    | **B**    |
+
 ## 5. O que este modelo NÃO cobre
 
 - Segurança física do aparelho (aparelho desbloqueado nas mãos de terceiro).

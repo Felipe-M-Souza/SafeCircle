@@ -407,6 +407,54 @@ Automação: `apps/api/tests/safe-places.test.ts`, `apps/api/e2e/safe-places.e2e
 `NewJourneyScreen.test.tsx`, `JourneyDetailsScreen.test.tsx`,
 `journey-area-notification.test.ts`, `NotificationsProvider.test.tsx`.
 
+## 20. SOS discreto v1 (ADR 0018)
+
+Pré-requisito: API com a migration `0012_discreet_sos` (deploy **não**
+autorizado nesta entrega) e um build gerado a partir deste PR. Dois aparelhos:
+**A** (quem pede ajuda) e **B** (membro do mesmo grupo, com notificações
+ativadas). Usar contas de teste, nunca a conta real. "Discreto" significa menos
+elementos visuais em **A**. **B** deve ver uma emergência normal.
+
+### DISCREET-SOS-ANDROID-01 — configurar, treinar, cancelar e acionar
+
+| Passo | Ação                                             | Esperado                                                                                                                      | AF           |
+| ----- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| 1     | Instalar o build em A e B                        | Abre normalmente                                                                                                              | NOT EXECUTED |
+| 2     | Login em A e B (mesmo grupo)                     | Home de A **sem** "Acesso rápido" (recurso desligado por padrão)                                                              | NOT EXECUTED |
+| 3     | A: Home → "SOS discreto" → ler → ATIVAR          | Explicação com os 3 itens; "Status: Ativado"; nada é enviado                                                                  | NOT EXECUTED |
+| 4     | A: "TESTAR ACIONAMENTO" → segurar ~2 s e esperar | "Enviando..." + Cancelar; depois "Teste concluído. Nada foi enviado."                                                         | NOT EXECUTED |
+| 5     | B: conferir                                      | **Nenhum** push, nenhum alerta em "Alertas ativos"                                                                            | NOT EXECUTED |
+| 6     | A: voltar à Home; segurar "Acesso rápido" ~2 s   | "Enviando..." pequeno + Cancelar; sem tela vermelha                                                                           | NOT EXECUTED |
+| 7     | A: tocar Cancelar durante a contagem             | "Envio cancelado."; B sem push; "Alertas ativos" vazio em B                                                                   | NOT EXECUTED |
+| 8     | A: repetir o gesto e deixar a contagem terminar  | "Solicitação enviada." só depois da resposta; A continua na Home, com o cartão neutro "Solicitação enviada." / "Ver detalhes" | NOT EXECUTED |
+| 9     | B: notificação                                   | Push "Alerta de emergência", **igual** ao SOS normal; sem "discreto", nome ou endereço na tela bloqueada                      | NOT EXECUTED |
+| 10    | B: tocar na notificação                          | "🚨 Alerta ativo" com localização "Disponível"/"Não disponível"; **sem** menção a modo discreto                               | NOT EXECUTED |
+| 11    | A: conferir a tela                               | Nenhuma navegação automática para a tela de alerta; nada vermelho novo                                                        | NOT EXECUTED |
+| 12    | A: "Ver detalhes"                                | Detalhes com "Acionado em modo discreto"; ESTOU EM SEGURANÇA e CANCELAR ALERTA disponíveis                                    | NOT EXECUTED |
+| 13    | B: ESTOU INDO AJUDAR                             | A vê a resposta em "Respostas do grupo"                                                                                       | NOT EXECUTED |
+| 14    | A: ligar a localização ao vivo nos detalhes      | Pede confirmação; **notificação fixa do Android aparece**; B vê o mapa                                                        | NOT EXECUTED |
+| 15    | A: ESTOU EM SEGURANÇA                            | Alerta RESOLVED em A e B; a notificação fixa some                                                                             | NOT EXECUTED |
+| 16    | A: "Alertas ativos" / exportação de dados        | Lista vazia após resolver; o export mostra o alerta com `activationMode: DISCREET`                                            | NOT EXECUTED |
+| 17    | TalkBack ligado em A: focar "Acesso rápido"      | Lê "SOS discreto" e a dica de dois segundos; tocar duas vezes e segurar aciona; "Enviando..." é anunciado                     | NOT EXECUTED |
+| 18    | Fonte do sistema no máximo                       | Textos da área e do cartão sem corte; Cancelar continua tocável                                                               | NOT EXECUTED |
+
+### DISCREET-SOS-ANDROID-02 — offline sem sucesso falso e retry único
+
+| Passo | Ação                                                    | Esperado                                                                                | AF           |
+| ----- | ------------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------ |
+| 1     | A: SOS discreto ativado, sem alerta ativo; modo avião   | —                                                                                       | NOT EXECUTED |
+| 2     | A: segurar "Acesso rápido" e deixar a contagem terminar | "Não foi possível enviar. Verifique a conexão e tente novamente." + "Tentar novamente"  | NOT EXECUTED |
+| 3     | A: conferir                                             | **Nenhum** "Solicitação enviada."; nenhum cartão neutro                                 | NOT EXECUTED |
+| 4     | Desligar o modo avião; A: "Tentar novamente"            | "Solicitação enviada."                                                                  | NOT EXECUTED |
+| 5     | B: "Alertas ativos"                                     | **Exatamente um** alerta de A, mesmo que a 1ª tentativa tenha chegado ao servidor       | NOT EXECUTED |
+| 6     | A: com o alerta ativo, olhar a Home                     | Cartão neutro no lugar do SOS e do "Acesso rápido"; não há como abrir um segundo alerta | NOT EXECUTED |
+| 7     | A: encerrar o alerta                                    | Volta a área "Acesso rápido"                                                            | NOT EXECUTED |
+
+Automação: `apps/api/tests/discreet-sos.test.ts`,
+`apps/api/e2e/discreet-sos.e2e.ts` (`DISCREET-SOS-E2E-01/02`),
+`DiscreetSosTrigger.test.tsx`, `AuthenticatedHomeScreen.discreet.test.tsx`,
+`DiscreetSosSettingsScreen.test.tsx`.
+
 ## Registro de execução
 
 | Data | Aparelho / SO | Build (profile, versionCode) | Executor | Itens PASS | Itens FAIL | Observações |
