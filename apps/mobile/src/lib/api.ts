@@ -165,6 +165,9 @@ export interface MyInvitation {
 
 export type AlertStatus = "ACTIVE" | "RESOLVED" | "CANCELLED";
 
+/** SOS discreto v1 (ADR 0018): como o alerta foi acionado. */
+export type AlertActivationMode = "STANDARD" | "DISCREET";
+
 /** Snapshot de localização devolvido pela API (somente a membros do grupo). */
 export interface AlertLocation {
   latitude: number;
@@ -191,12 +194,19 @@ export interface EmergencyAlert {
   resolvedAt: string | null;
   cancelledAt: string | null;
   location: AlertLocation | null;
+  /**
+   * Só o criador recebe o modo; para os demais membros vem `null` (e APIs
+   * anteriores ao SOS discreto não enviam o campo).
+   */
+  activationMode?: AlertActivationMode | null;
 }
 
 export interface CreateAlertInput {
   groupId: string;
   /** Opcional: a falta de GPS nunca impede o pedido de ajuda. */
   location?: AlertLocationInput | null;
+  /** Omitido = STANDARD (compatível com a API anterior). */
+  activationMode?: AlertActivationMode;
 }
 
 // --- Acknowledgements (Phase 5) ---

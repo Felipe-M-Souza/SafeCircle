@@ -84,6 +84,11 @@ export function ActiveAlertsScreen({ nav }: { nav: Nav }): React.JSX.Element {
             <Text style={styles.name}>🚨 {alert.createdBy.name}</Text>
             <Text style={styles.meta}>{alert.groupName}</Text>
             <Text style={styles.meta}>{t.activatedAgo(minutesSince(alert.activatedAt))}</Text>
+            {alert.activationMode === "DISCREET" ? (
+              <Text style={styles.meta} testID={`alert-discreet-tag-${alert.id}`}>
+                {strings.discreetSos.listBadge}
+              </Text>
+            ) : null}
             <Pressable
               style={styles.button}
               onPress={() => nav.navigate({ name: "alertDetails", alertId: alert.id })}

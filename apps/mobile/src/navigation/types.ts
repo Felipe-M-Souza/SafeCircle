@@ -20,7 +20,9 @@ export type Screen =
   | { name: "safePlaces" }
   | { name: "safePlaceForm"; safePlaceId?: string }
   // Phase 12 — Exclusão de conta
-  | { name: "deleteAccount" };
+  | { name: "deleteAccount" }
+  // SOS discreto v1 (ADR 0018)
+  | { name: "discreetSosSettings" };
 
 export interface Nav {
   navigate: (screen: Screen) => void;

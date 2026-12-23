@@ -184,6 +184,12 @@ export function AlertDetailsScreen({
         <Row label={t.triggeredBy} value={alert.createdBy.name} />
         <Row label={t.time} value={formatTime(alert.activatedAt)} />
         <Row label={t.status} value={strings.alertStatus[alert.status] ?? alert.status} />
+        {/* SOS discreto: só o criador recebe o modo (a API manda null aos demais). */}
+        {isCreator && alert.activationMode === "DISCREET" ? (
+          <Text style={styles.discreetBadge} testID="alert-discreet-badge">
+            {strings.discreetSos.detailsBadge}
+          </Text>
+        ) : null}
         <Row
           label={t.location}
           value={alert.location ? t.locationAvailable : t.locationUnavailable}
@@ -325,6 +331,7 @@ function Row({
 }
 
 const styles = StyleSheet.create({
+  discreetBadge: { color: colors.mutedText, fontSize: 13 },
   banner: {
     backgroundColor: colors.surface,
     borderColor: colors.danger,

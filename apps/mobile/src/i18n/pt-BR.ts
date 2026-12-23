@@ -59,6 +59,56 @@ export const ptBR = {
     activeAlerts: "Alertas ativos",
     ownActiveAlert: "Você tem um alerta ativo neste grupo.",
     viewAlert: "Ver alerta",
+    discreetSos: "SOS discreto",
+  },
+  // SOS discreto v1 (ADR 0018). "Discreto" = menos elementos visuais no
+  // aparelho de quem pede ajuda; o grupo recebe a emergência normalmente.
+  // Nunca dizer "invisível" nem "silencioso".
+  discreetSos: {
+    title: "SOS discreto",
+    intro: "Permite pedir ajuda com menos elementos visuais na tela.",
+    whenTriggered: "Quando acionado:",
+    bulletGroup: "seu grupo receberá o alerta normalmente;",
+    bulletLocation: "sua localização poderá ser compartilhada conforme as regras atuais;",
+    bulletScreen: "o aplicativo evitará exibir uma tela chamativa de emergência.",
+    howItWorksTitle: "Como funciona",
+    howItWorks:
+      "Na tela inicial aparece uma área discreta. Mantenha pressionado por cerca de 2 segundos. Depois disso, por 3 segundos, você ainda pode tocar em Cancelar. Se não cancelar, o pedido é enviado ao grupo selecionado.",
+    limitsNote:
+      "O SOS discreto não esconde a emergência do seu grupo. Se você ligar a localização ao vivo, o Android continua mostrando a notificação fixa do sistema.",
+    statusLabel: "Status",
+    statusOn: "Ativado",
+    statusOff: "Desativado",
+    enable: "ATIVAR",
+    disable: "DESATIVAR",
+    enabledMessage: "SOS discreto ativado neste aparelho.",
+    disabledMessage: "SOS discreto desativado neste aparelho.",
+    saveError: "Não foi possível salvar a configuração. Tente novamente.",
+    practiceTitle: "Teste do gesto",
+    practiceIntro: "Treine o gesto sem enviar nada. Nenhum alerta é criado e ninguém é avisado.",
+    practiceStart: "TESTAR ACIONAMENTO",
+    practiceDone: "Teste concluído. Nada foi enviado.",
+    // Área discreta da Home e textos do envio.
+    triggerLabel: "Acesso rápido",
+    triggerHint: "Mantenha pressionado.",
+    triggerAccessibilityLabel: "SOS discreto",
+    triggerAccessibilityHint:
+      "Mantenha pressionado por dois segundos para pedir ajuda ao grupo com menos elementos na tela.",
+    practiceAccessibilityLabel: "Testar gesto do SOS discreto",
+    practiceAccessibilityHint:
+      "Mantenha pressionado por dois segundos. É só um teste: nada será enviado.",
+    sending: "Enviando...",
+    cancel: "Cancelar",
+    cancelled: "Envio cancelado.",
+    sent: "Solicitação enviada.",
+    failedNetwork: "Não foi possível enviar. Verifique a conexão e tente novamente.",
+    failedAlreadyActive: "Já existe uma solicitação ativa neste grupo.",
+    failed: "Não foi possível enviar. Tente novamente.",
+    retry: "Tentar novamente",
+    activeRequest: "Solicitação em andamento.",
+    viewDetails: "Ver detalhes",
+    detailsBadge: "Acionado em modo discreto",
+    listBadge: "Modo discreto",
   },
   sos: {
     holdLabel: "SEGURE PARA PEDIR AJUDA",
