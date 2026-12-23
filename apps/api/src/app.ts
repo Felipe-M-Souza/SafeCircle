@@ -28,6 +28,9 @@ import { safePlacesRoutes } from "./modules/safe-places/safe-places.routes.js";
 import { journeySchedulerPlugin } from "./plugins/journey-scheduler.js";
 import { privacyRoutes } from "./modules/privacy/privacy.routes.js";
 import { outboxPlugin } from "./plugins/outbox.js";
+import { sosEscalationSchedulerPlugin } from "./plugins/sos-escalation-scheduler.js";
+import type { SosEscalationConfig } from "./config/env.js";
+import type { Clock } from "./shared/overdue-scheduler.js";
 import { REDACTED_LOG_PATHS, resolveRequestId } from "./observability/request-context.js";
 import type { EmailProvider } from "./infrastructure/email/email-provider.js";
 import { selectEmailProvider } from "./infrastructure/email/select-email-provider.js";
@@ -73,6 +76,13 @@ export interface BuildAppOptions {
    * Padrão: OUTBOX_ENABLED, exceto em NODE_ENV=test (os testes chamam runOnce()).
    */
   outboxWorkerAutoStart?: boolean;
+  /**
+   * Escalonamento de SOS (ADR 0019): sobrescreve a configuração do ambiente
+   * (testes ligam o recurso e injetam um relógio simulado).
+   */
+  sosEscalation?: Partial<SosEscalationConfig> & { now?: Clock };
+  /** Inicia o scheduler de escalonamento. Padrão: ligado, exceto em NODE_ENV=test. */
+  sosEscalationSchedulerAutoStart?: boolean;
   /** Sobrescreve METRICS_ENABLED (Phase 9; usado pelos testes). */
   metricsEnabled?: boolean;
   /** Sobrescreve METRICS_TOKEN (Phase 9; usado pelos testes). */
@@ -252,6 +262,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     await app.register(privacyRoutes, { appConfig: config });
     await app.register(groupsRoutes, { appConfig: config });
     await app.register(meInvitationsRoutes);
+    // Registrado antes das rotas de alerta: a criação lê `app.sosEscalation`.
+    const { now: escalationClock, ...escalationOverrides } = options.sosEscalation ?? {};
+    await app.register(sosEscalationSchedulerPlugin, {
+      config: { ...config.sosEscalation, ...escalationOverrides },
+      autoStart: options.sosEscalationSchedulerAutoStart ?? config.nodeEnv !== "test",
+      ...(escalationClock ? { now: escalationClock } : {}),
+    });
     await app.register(alertsRoutes);
     await app.register(pushDevicesRoutes);
     await app.register(checkinsRoutes, { appConfig: config });

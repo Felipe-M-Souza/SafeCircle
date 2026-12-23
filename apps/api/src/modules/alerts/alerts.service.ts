@@ -20,6 +20,16 @@ import { hashRequestPayload } from "../../shared/idempotency.js";
 import { findMembershipRole, requireMembership } from "../groups/authorization.js";
 import type { CreateAlertInput } from "./alerts.schemas.js";
 import { stopActiveSessionForAlert } from "./live-location.service.js";
+import {
+  loadEscalationViews,
+  scheduleEscalation,
+  stopPendingEscalation,
+  type EscalationView,
+} from "./escalation.service.js";
+import {
+  sosEscalationStartedTotal,
+  sosEscalationStepsScheduledTotal,
+} from "../../observability/metrics.js";
 
 /** Escopo da chave de idempotência da criação de alerta. */
 export const CREATE_ALERT_IDEMPOTENCY_SCOPE = "alerts.create";
@@ -55,6 +65,12 @@ export interface AlertView {
    * acrescenta nada (nem deve rebaixar a severidade) para quem recebe.
    */
   activationMode: AlertActivationMode | null;
+  /**
+   * Escalonamento automático (ADR 0019), visível a todos os membros. `null`
+   * quando o alerta não tem etapas (recurso desligado na criação ou alerta
+   * anterior ao recurso) — resposta idêntica à de antes para esses casos.
+   */
+  escalation: EscalationView | null;
 }
 
 type Db = Database | Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -151,6 +167,10 @@ async function toViews(db: Db, rows: AlertRow[], viewerUserId: string): Promise<
     db,
     rows.map((row) => row.id),
   );
+  const escalations = await loadEscalationViews(
+    db,
+    rows.map((row) => ({ id: row.id, status: row.status, createdById: row.createdById })),
+  );
   return rows.map((row) => ({
     id: row.id,
     groupId: row.groupId,
@@ -162,6 +182,7 @@ async function toViews(db: Db, rows: AlertRow[], viewerUserId: string): Promise<
     cancelledAt: row.cancelledAt?.toISOString() ?? null,
     location: locations.get(row.id) ?? null,
     activationMode: row.createdById === viewerUserId ? row.activationMode : null,
+    escalation: escalations.get(row.id) ?? null,
   }));
 }
 
@@ -258,12 +279,20 @@ export function createAlertRequestHash(
  *
  * Localização é opcional: a ausência de GPS nunca impede o pedido de ajuda.
  */
+export interface CreateAlertOptions extends DomainActionOptions {
+  /**
+   * Escalonamento automático (ADR 0019). Ausente/nulo = recurso desligado:
+   * nenhuma etapa é criada e o alerta se comporta exatamente como antes.
+   */
+  escalation?: { stepsSeconds: readonly [number, number, number] } | null;
+}
+
 export async function createAlert(
   db: Database,
   userId: string,
   input: CreateAlertInput,
   idempotencyKey: string,
-  options: DomainActionOptions = {},
+  options: CreateAlertOptions = {},
 ): Promise<{ alert: AlertView; replayed: boolean }> {
   const location = input.location ?? null;
   const activationMode = input.activationMode ?? "STANDARD";
@@ -335,8 +364,27 @@ export async function createAlert(
         requestId: options.requestId ?? null,
       });
 
+      // ADR 0019: as etapas nascem com o alerta, no MESMO COMMIT. Replay
+      // idempotente não passa por aqui, então nunca reinicia a contagem.
+      if (options.escalation) {
+        await scheduleEscalation(tx, {
+          alertId: alert.id,
+          groupId: input.groupId,
+          actorUserId: userId,
+          stepsSeconds: options.escalation.stepsSeconds,
+          requestId: options.requestId ?? null,
+        });
+      }
+
       return alert.id;
     });
+
+    if (options.escalation) {
+      sosEscalationStartedTotal.inc();
+      options.escalation.stepsSeconds.forEach((_, index) =>
+        sosEscalationStepsScheduledTotal.inc({ step: String(index + 1) }),
+      );
+    }
 
     return { alert: await loadAlertView(db, alertId, userId), replayed: false };
   } catch (error) {
@@ -461,6 +509,14 @@ async function closeAlert(
       throw errors.invalidAlertTransition();
     }
     const stoppedSessionId = await stopActiveSessionForAlert(tx, alertId, now);
+    // ADR 0019: encerrar o alerta interrompe os reforços pendentes.
+    await stopPendingEscalation(tx, {
+      alertId,
+      groupId: alert.groupId,
+      reason: "STOPPED_CLOSED",
+      actorUserId: userId,
+      requestId: options.requestId ?? null,
+    });
 
     // Phase 10: realtime e auditoria entram na MESMA transação da transição.
     // Só quem realmente executou a mudança enfileira os efeitos.

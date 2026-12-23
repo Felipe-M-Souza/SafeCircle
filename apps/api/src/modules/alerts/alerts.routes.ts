@@ -66,7 +66,13 @@ export async function alertsRoutes(app: FastifyInstance): Promise<void> {
       request.auth.userId,
       input,
       idempotencyKey,
-      actionOptions(request),
+      {
+        ...actionOptions(request),
+        // Lido a cada criação: desligar o recurso vale para o próximo alerta.
+        escalation: app.sosEscalation.enabled
+          ? { stepsSeconds: app.sosEscalation.stepsSeconds }
+          : null,
+      },
     );
     if (replayed) {
       // Replay idempotente NÃO enfileira efeitos de novo (ver serviço).
@@ -125,7 +131,7 @@ export async function alertsRoutes(app: FastifyInstance): Promise<void> {
       request.auth.userId,
       params(request),
       input.type,
-      actionOptions(request),
+      { ...actionOptions(request), explicit: input.explicit === true },
     );
     return result.acknowledgement;
   });

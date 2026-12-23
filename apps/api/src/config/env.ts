@@ -164,6 +164,25 @@ const envSchema = z
       emptyToUndefined,
       z.coerce.number().int().min(5_000).max(600_000).default(60_000),
     ),
+
+    // Escalonamento automático de SOS v1 (ADR 0019). DESLIGADO por padrão:
+    // só passa a valer quando a operação liga explicitamente.
+    SOS_ESCALATION_ENABLED: booleanFlag("false"),
+    // Três prazos, em segundos desde a criação do alerta, estritamente crescentes.
+    SOS_ESCALATION_STEPS_SECONDS: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .default("30,60,120")
+        .refine(
+          (raw) => parseEscalationSteps(raw) !== null,
+          "Use três inteiros crescentes entre 1 e 3600, separados por vírgula (ex.: 30,60,120).",
+        ),
+    ),
+    SOS_ESCALATION_POLL_INTERVAL_MS: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(1_000).max(60_000).default(5_000),
+    ),
   })
   .superRefine((value, ctx) => {
     const issue = (path: string, message: string) =>
@@ -225,6 +244,30 @@ const envSchema = z
 
 export type RateLimitProfile = "production" | "relaxed";
 
+/** Prazos padrão do escalonamento de SOS, em segundos (ADR 0019). */
+export const DEFAULT_SOS_ESCALATION_STEPS_SECONDS: readonly [number, number, number] = [
+  30, 60, 120,
+];
+
+/**
+ * `"30,60,120"` → `[30, 60, 120]`. Exige exatamente três inteiros entre 1 e
+ * 3600, estritamente crescentes; qualquer outra coisa → `null`.
+ */
+export function parseEscalationSteps(raw: string): [number, number, number] | null {
+  const parts = raw.split(",").map((part) => part.trim());
+  if (parts.length !== 3 || parts.some((part) => !/^\d{1,4}$/.test(part))) return null;
+  const values = parts.map(Number) as [number, number, number];
+  if (values.some((value) => value < 1 || value > 3600)) return null;
+  if (!(values[0] < values[1] && values[1] < values[2])) return null;
+  return values;
+}
+
+export interface SosEscalationConfig {
+  enabled: boolean;
+  stepsSeconds: readonly [number, number, number];
+  pollIntervalMs: number;
+}
+
 export interface Config {
   nodeEnv: "development" | "test" | "production";
   port: number;
@@ -271,6 +314,8 @@ export interface Config {
   outboxBatchSize: number;
   outboxConcurrency: number;
   outboxLeaseMs: number;
+  /** Escalonamento automático de SOS (ADR 0019). */
+  sosEscalation: SosEscalationConfig;
 }
 
 let cachedConfig: Config | null = null;
@@ -340,6 +385,13 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Config {
     outboxBatchSize: env.OUTBOX_BATCH_SIZE,
     outboxConcurrency: env.OUTBOX_CONCURRENCY,
     outboxLeaseMs: env.OUTBOX_LEASE_MS,
+    sosEscalation: {
+      enabled: env.SOS_ESCALATION_ENABLED,
+      stepsSeconds:
+        parseEscalationSteps(env.SOS_ESCALATION_STEPS_SECONDS) ??
+        DEFAULT_SOS_ESCALATION_STEPS_SECONDS,
+      pollIntervalMs: env.SOS_ESCALATION_POLL_INTERVAL_MS,
+    },
   };
 
   if (fromProcess) {

@@ -8,6 +8,8 @@ import {
   users,
 } from "../../infrastructure/database/schema.js";
 import { buildAlertPushMessage } from "../../modules/notifications/alert-notifications.service.js";
+import { buildAlertEscalationPushMessage } from "../../modules/notifications/alert-escalation-notifications.service.js";
+import { isEscalationStillWanted } from "../../modules/alerts/escalation.service.js";
 import { buildInvitationPushMessage } from "../../modules/groups/invitation-notifications.service.js";
 import { buildCheckinOverdueMessage } from "../../modules/checkins/checkin-notifications.service.js";
 import {
@@ -67,6 +69,8 @@ const BUILDERS: Record<PushEventType, MessageBuilder> = {
       userName: "",
       destinationName: null,
     }),
+  // Reforço usa um caminho próprio (precisa do número da etapa); nunca chega aqui.
+  PUSH_ALERT_ESCALATION: (token, resource) => buildAlertEscalationPushMessage(token, resource, 3),
   // Convite usa um caminho próprio (buildInvitationRecipients); nunca chega aqui.
   PUSH_GROUP_INVITATION_CREATED: (token, resource) =>
     buildInvitationPushMessage(token, {
@@ -84,6 +88,7 @@ const DESCRIPTIONS: Record<PushEventType, string> = {
   PUSH_JOURNEY_OVERDUE: "trajeto atrasado",
   PUSH_GROUP_INVITATION_CREATED: "convite para grupo",
   PUSH_JOURNEY_DESTINATION_AREA_ENTERED: "entrada na área do destino",
+  PUSH_ALERT_ESCALATION: "reforço de alerta de emergência",
 };
 
 /**
@@ -171,6 +176,12 @@ export async function handlePushEvent(
     return success;
   }
 
+  // ADR 0019: revalida na ENTREGA. Se o alerta foi encerrado ou confirmado
+  // depois de a etapa ser solicitada, o reforço é descartado sem enviar.
+  if (eventType === "PUSH_ALERT_ESCALATION") {
+    if (!(await isEscalationStillWanted(ctx.db, payload.resourceId))) return success;
+  }
+
   let areaJourney: Awaited<ReturnType<typeof loadAreaEnteredJourney>> = null;
   if (eventType === "PUSH_JOURNEY_DESTINATION_AREA_ENTERED") {
     areaJourney = await loadAreaEnteredJourney(ctx, payload);
@@ -192,7 +203,13 @@ export async function handlePushEvent(
           userName: areaJourney.userName,
           destinationName: areaJourney.destinationName,
         })
-      : build(token, { id: payload.resourceId, groupId: payload.groupId }),
+      : eventType === "PUSH_ALERT_ESCALATION"
+        ? buildAlertEscalationPushMessage(
+            token,
+            { id: payload.resourceId, groupId: payload.groupId },
+            payload.escalationStep ?? 3,
+          )
+        : build(token, { id: payload.resourceId, groupId: payload.groupId }),
   );
   const summary = await dispatchPush(
     { db: ctx.db, pushProvider: ctx.pushProvider, log: ctx.log },

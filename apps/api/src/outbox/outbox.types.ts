@@ -27,6 +27,8 @@ export const PUSH_EVENT_TYPES = [
   "PUSH_JOURNEY_OVERDUE",
   "PUSH_GROUP_INVITATION_CREATED",
   "PUSH_JOURNEY_DESTINATION_AREA_ENTERED",
+  // Escalonamento de SOS (ADR 0019): reforço 1, 2 ou 3 do mesmo alerta.
+  "PUSH_ALERT_ESCALATION",
 ] as const;
 
 /** E-mail transacional (Phase 13). Hoje só o convite. */
@@ -51,6 +53,7 @@ export const REALTIME_EVENT_TYPES = [
   "REALTIME_JOURNEY_LOCATION_UPDATED",
   "REALTIME_JOURNEY_DESTINATION_AREA_ENTERED",
   "REALTIME_GROUP_MEMBERSHIP_CHANGED",
+  "REALTIME_ALERT_ESCALATION_UPDATED",
 ] as const;
 
 export const AUDIT_EVENT_TYPES = [
@@ -85,6 +88,9 @@ export const AUDIT_EVENT_TYPES = [
   "AUDIT_SAFE_PLACE_CREATED",
   "AUDIT_SAFE_PLACE_UPDATED",
   "AUDIT_SAFE_PLACE_DELETED",
+  "AUDIT_ALERT_ESCALATION_STARTED",
+  "AUDIT_ALERT_ESCALATION_STEP_REQUESTED",
+  "AUDIT_ALERT_ESCALATION_STOPPED",
 ] as const;
 
 export const OUTBOX_EVENT_TYPES = [
@@ -163,6 +169,8 @@ export const pushPayloadSchema = versioned.extend({
   actorUserId: uuidField,
   groupId: uuidField,
   resourceId: uuidField,
+  /** Só em PUSH_ALERT_ESCALATION: qual reforço (1, 2 ou 3) escolhe o texto. */
+  escalationStep: z.number().int().min(1).max(3).optional(),
 });
 
 /**

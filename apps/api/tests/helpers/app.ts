@@ -5,6 +5,7 @@ import type { EmailProvider } from "../../src/infrastructure/email/email-provide
 import { FakePushProvider } from "../../src/infrastructure/push/fake-push-provider.js";
 import type { PushProvider } from "../../src/infrastructure/push/push-provider.js";
 import { getTestDatabaseUrl } from "./test-db.js";
+import type { BuildAppOptions } from "../../src/app.js";
 
 export interface TestAppOptions {
   /** Padrão: um FakePushProvider novo (nenhum teste chama a API real da Expo). */
@@ -21,6 +22,8 @@ export interface TestAppOptions {
   logger?: boolean;
   /** Phase 10: inicia o worker da outbox (padrão: desligado; use runOnce()). */
   outboxWorkerAutoStart?: boolean;
+  /** ADR 0019: liga o escalonamento e injeta relógio (padrão: config do ambiente). */
+  sosEscalation?: BuildAppOptions["sosEscalation"];
 }
 
 /**
@@ -42,6 +45,9 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<Fasti
     checkinSchedulerAutoStart: false,
     // Os testes controlam o vencimento via app.journeyScheduler.runOnce().
     journeySchedulerAutoStart: false,
+    // Os testes controlam o escalonamento via app.sosEscalationScheduler.runOnce().
+    sosEscalationSchedulerAutoStart: false,
+    sosEscalation: options.sosEscalation,
   });
   await app.ready();
   return app;
