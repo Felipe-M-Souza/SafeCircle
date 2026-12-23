@@ -195,7 +195,13 @@ export async function handlePushEvent(
     if (!decision.send) {
       sosEscalationDeliveryTotal.inc({ result: decision.reason });
       if (decision.reason !== "already_dispatched") {
-        await markEscalationDelivery(ctx.db, payload.resourceId, escalationStep, "discarded");
+        await markEscalationDelivery(
+          ctx.db,
+          payload.resourceId,
+          payload.groupId,
+          escalationStep,
+          "discarded",
+        );
       }
       ctx.log.info(
         {
@@ -222,7 +228,13 @@ export async function handlePushEvent(
     // Ninguém com dispositivo ativo: nada a fazer, e não é erro.
     if (escalationStep !== null) {
       sosEscalationDeliveryTotal.inc({ result: "no_devices" });
-      await markEscalationDelivery(ctx.db, payload.resourceId, escalationStep, "discarded");
+      await markEscalationDelivery(
+        ctx.db,
+        payload.resourceId,
+        payload.groupId,
+        escalationStep,
+        "discarded",
+      );
     }
     return success;
   }
@@ -258,7 +270,13 @@ export async function handlePushEvent(
   // Reforço aceito pelo provedor para ao menos um aparelho (não é leitura).
   if (escalationStep !== null && summary.sent > 0) {
     sosEscalationDeliveryTotal.inc({ result: "dispatched" });
-    await markEscalationDelivery(ctx.db, payload.resourceId, escalationStep, "dispatched");
+    await markEscalationDelivery(
+      ctx.db,
+      payload.resourceId,
+      payload.groupId,
+      escalationStep,
+      "dispatched",
+    );
   }
   // Sucesso total ou parcial: reenviar o lote inteiro duplicaria quem recebeu.
   return success;

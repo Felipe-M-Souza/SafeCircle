@@ -294,6 +294,44 @@ describe("Preservação do que é legítimo", () => {
     expect((await delivery(alertId))[0]).toMatchObject({ dispatched: true });
   });
 
+  it("repasse e descarte gravados depois avisam os apps por realtime (a tela não faz polling)", async () => {
+    // Regressão (revisão do PR #60): o realtime do scheduler saía ANTES do
+    // repasse; sem um novo aviso, a tela ficava em "na fila" para sempre.
+    const alertId = await createSos();
+    await drainOutbox(app);
+    await schedulerAt(31);
+    await drainOutbox(app);
+    const realtime = async () =>
+      (await outboxRows(cleaner.sql, "REALTIME_ALERT_ESCALATION_UPDATED")).filter(
+        (r) => (r.payload as { alertId?: string }).alertId === alertId,
+      );
+    const afterDispatch = await realtime();
+    expect(afterDispatch).toHaveLength(2); // solicitado (scheduler) + repassado (entrega)
+    const pushEvent = (await outboxRows(cleaner.sql, "PUSH_ALERT_ESCALATION"))[0]!;
+    expect(afterDispatch[1]!.created_at.getTime()).toBeGreaterThanOrEqual(
+      pushEvent.created_at.getTime(),
+    );
+    expect(afterDispatch.every((r) => r.status === "PROCESSED")).toBe(true);
+    expect(
+      (
+        await app.inject({ method: "GET", url: `/alerts/${alertId}`, headers: authHeaders(member) })
+      ).json().escalation.status,
+    ).toBe("REINFORCEMENT_DISPATCHED");
+
+    // Descarte (etapa superada) também avisa.
+    await schedulerAt(61);
+    await schedulerAt(121);
+    await drainOutbox(app);
+    expect((await realtime()).length).toBeGreaterThanOrEqual(5);
+    // Reprocessar não gera aviso novo (nada mudou).
+    const before = (await realtime()).length;
+    const [event] = await outboxRows(cleaner.sql, "PUSH_ALERT_ESCALATION");
+    await cleaner.sql`UPDATE outbox_events SET status = 'PENDING', processed_at = NULL WHERE id = ${event!.id}`;
+    await makeClaimable(cleaner.sql, event!.id);
+    await drainOutbox(app);
+    expect((await realtime()).length).toBe(before);
+  });
+
   it("compatível com o versionCode 6: payload de navegação igual ao do SOS", async () => {
     const alertId = await createSos();
     await schedulerAt(31);

@@ -267,30 +267,46 @@ export async function decideEscalationDelivery(
   return { send: true };
 }
 
-/** Registra o desfecho da entrega da etapa (só IDs e horários). */
+/**
+ * Registra o desfecho da entrega da etapa (só IDs e horários) e, se algo mudou,
+ * avisa os apps por realtime NA MESMA TRANSAÇÃO: a tela não faz polling, e o
+ * repasse costuma terminar depois do evento realtime do scheduler — sem este
+ * aviso ela ficaria em "na fila" mesmo com o reforço já repassado.
+ */
 export async function markEscalationDelivery(
   db: Database,
   alertId: string,
+  groupId: string,
   step: number,
   outcome: "dispatched" | "discarded",
   now: Date = new Date(),
 ): Promise<void> {
-  await db
-    .update(alertEscalationSteps)
-    .set(
-      outcome === "dispatched"
-        ? { dispatchedAt: now, updatedAt: now }
-        : { discardedAt: now, updatedAt: now },
-    )
-    .where(
-      and(
-        eq(alertEscalationSteps.alertId, alertId),
-        eq(alertEscalationSteps.step, step),
-        eq(alertEscalationSteps.status, "REQUESTED"),
-        isNull(alertEscalationSteps.dispatchedAt),
-        isNull(alertEscalationSteps.discardedAt),
-      ),
-    );
+  await db.transaction(async (tx) => {
+    const updated = await tx
+      .update(alertEscalationSteps)
+      .set(
+        outcome === "dispatched"
+          ? { dispatchedAt: now, updatedAt: now }
+          : { discardedAt: now, updatedAt: now },
+      )
+      .where(
+        and(
+          eq(alertEscalationSteps.alertId, alertId),
+          eq(alertEscalationSteps.step, step),
+          eq(alertEscalationSteps.status, "REQUESTED"),
+          isNull(alertEscalationSteps.dispatchedAt),
+          isNull(alertEscalationSteps.discardedAt),
+        ),
+      )
+      .returning({ id: alertEscalationSteps.id });
+    if (updated.length === 0) return;
+    await enqueueRealtime(tx, "REALTIME_ALERT_ESCALATION_UPDATED", {
+      aggregateType: "ALERT",
+      aggregateId: alertId,
+      groupId,
+      payload: { alertId, groupId },
+    });
+  });
 }
 
 // ------------------------------------------------------------------
