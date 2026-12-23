@@ -248,9 +248,17 @@ export interface ProcessEscalationOptions {
 }
 
 /**
- * Processa um lote de etapas vencidas em UMA transação. Linhas travadas por
- * outro processamento são puladas (`SKIP LOCKED`); o próximo tick as pega se
- * ainda estiverem PENDING.
+ * Processa um lote de ALERTAS com etapas vencidas, em UMA transação.
+ *
+ * A unidade de trabalho é o alerta, não a linha: o lote escolhe alertas e, para
+ * cada um, trava a linha do alerta (`FOR UPDATE SKIP LOCKED`) e depois TODAS
+ * as suas etapas vencidas. Assim a regra anti-rajada vale mesmo com backlog
+ * maior que o lote — as etapas de um alerta nunca se dividem entre lotes.
+ * Alerta travado por outro processamento (outro tick, outra instância, ou um
+ * resolve/cancel em andamento) é pulado; o próximo tick o pega.
+ *
+ * Ordem de locks: alerta → etapas. Resolve/cancel seguem a mesma ordem, e a
+ * confirmação trava só etapas — sem ciclo, sem deadlock.
  */
 export async function processDueEscalationSteps(
   db: Database,
@@ -258,36 +266,52 @@ export async function processDueEscalationSteps(
   batchSize: number,
   options: ProcessEscalationOptions,
 ): Promise<ProcessedEscalation[]> {
+  const dueFilter = and(
+    eq(alertEscalationSteps.status, "PENDING"),
+    lte(alertEscalationSteps.dueAt, now),
+  );
   return db.transaction(async (tx) => {
-    const due = await tx
-      .select({
-        id: alertEscalationSteps.id,
-        alertId: alertEscalationSteps.alertId,
-        step: alertEscalationSteps.step,
-        dueAt: alertEscalationSteps.dueAt,
-      })
+    const firstDue = sql<Date>`min(${alertEscalationSteps.dueAt})`;
+    const candidates = await tx
+      .select({ alertId: alertEscalationSteps.alertId })
       .from(alertEscalationSteps)
-      .where(and(eq(alertEscalationSteps.status, "PENDING"), lte(alertEscalationSteps.dueAt, now)))
-      .orderBy(asc(alertEscalationSteps.dueAt))
-      .limit(batchSize)
-      .for("update", { skipLocked: true });
-
-    const byAlert = new Map<string, typeof due>();
-    for (const row of due) {
-      const list = byAlert.get(row.alertId) ?? [];
-      list.push(row);
-      byAlert.set(row.alertId, list);
-    }
+      .where(dueFilter)
+      .groupBy(alertEscalationSteps.alertId)
+      .orderBy(asc(firstDue))
+      .limit(batchSize);
 
     const results: ProcessedEscalation[] = [];
-    for (const [alertId, steps] of byAlert) {
-      steps.sort((a, b) => a.step - b.step);
+    for (const { alertId } of candidates) {
+      const [alert] = await tx
+        .select({
+          status: emergencyAlerts.status,
+          groupId: emergencyAlerts.groupId,
+          createdByUserId: emergencyAlerts.createdByUserId,
+        })
+        .from(emergencyAlerts)
+        .where(eq(emergencyAlerts.id, alertId))
+        .for("update", { skipLocked: true });
+      if (!alert) continue; // em uso por outro processamento: próximo tick
+
+      // Todas as etapas vencidas do alerta, não só as que couberam no lote.
+      const steps = await tx
+        .select({
+          id: alertEscalationSteps.id,
+          step: alertEscalationSteps.step,
+          dueAt: alertEscalationSteps.dueAt,
+        })
+        .from(alertEscalationSteps)
+        .where(and(eq(alertEscalationSteps.alertId, alertId), dueFilter))
+        .orderBy(asc(alertEscalationSteps.step))
+        .for("update");
+      if (steps.length === 0) continue; // outro processamento já tratou
+
       for (const step of steps) {
         sosEscalationStepDelaySeconds.observe(
           Math.max(0, (now.getTime() - step.dueAt.getTime()) / 1000),
         );
       }
-      results.push(await processAlertSteps(tx, alertId, steps, now, options));
+      results.push(await processAlertSteps(tx, alertId, alert, steps, now, options));
     }
     return results;
   });
@@ -312,27 +336,18 @@ async function finalize(
 async function processAlertSteps(
   tx: Transaction,
   alertId: string,
+  alert: { status: AlertStatus; groupId: string; createdByUserId: string },
   dueSteps: Array<{ id: string; step: number }>,
   now: Date,
   options: ProcessEscalationOptions,
 ): Promise<ProcessedEscalation> {
-  const [alert] = await tx
-    .select({
-      status: emergencyAlerts.status,
-      groupId: emergencyAlerts.groupId,
-      createdByUserId: emergencyAlerts.createdByUserId,
-    })
-    .from(emergencyAlerts)
-    .where(eq(emergencyAlerts.id, alertId))
-    .limit(1);
-
   const dueIds = dueSteps.map((s) => s.id);
 
   // Interrompe as etapas do alerta (vencidas e, quando o motivo é definitivo,
   // também as futuras) e registra o motivo uma única vez.
   const stop = async (reason: EscalationStopReason, includeFuture: boolean) => {
     let finalized = 0;
-    if (includeFuture && alert) {
+    if (includeFuture) {
       // Encerra TODAS as PENDING do alerta (as vencidas já estão travadas por
       // esta transação), com um único evento de auditoria e de realtime.
       finalized = await stopPendingEscalation(tx, {
@@ -341,7 +356,15 @@ async function processAlertSteps(
         reason,
         actorUserId: null,
       });
-    } else if (alert && (finalized = await finalize(tx, dueIds, reason, now)) > 0) {
+    } else if ((finalized = await finalize(tx, dueIds, reason, now)) > 0) {
+      // Mesmo aviso que stopPendingEscalation publica: sem ele, uma tela aberta
+      // continuaria mostrando "aguardando" (o app não faz polling).
+      await enqueueRealtime(tx, "REALTIME_ALERT_ESCALATION_UPDATED", {
+        aggregateType: "ALERT",
+        aggregateId: alertId,
+        groupId: alert.groupId,
+        payload: { alertId, groupId: alert.groupId },
+      });
       await enqueueAudit(tx, "AUDIT_ALERT_ESCALATION_STOPPED", {
         aggregateType: "ALERT",
         aggregateId: alertId,
@@ -354,7 +377,7 @@ async function processAlertSteps(
     }
     return {
       alertId,
-      groupId: alert?.groupId ?? null,
+      groupId: alert.groupId,
       requestedStep: null,
       outcome: reason,
       stepsFinalized: finalized,
@@ -364,7 +387,7 @@ async function processAlertSteps(
   // Desligado: as etapas que vencem são encerradas sem envio. As futuras
   // continuam PENDING e seguem a configuração vigente quando vencerem.
   if (!options.enabled) return stop("STOPPED_DISABLED", false);
-  if (!alert || alert.status !== "ACTIVE") return stop("STOPPED_CLOSED", true);
+  if (alert.status !== "ACTIVE") return stop("STOPPED_CLOSED", true);
   if (await hasHumanConfirmation(tx, alertId, alert.groupId, alert.createdByUserId)) {
     return stop("STOPPED_ACKNOWLEDGED", true);
   }

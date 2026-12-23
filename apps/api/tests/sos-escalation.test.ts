@@ -284,6 +284,12 @@ describe("Idempotência, modos e compatibilidade", () => {
     await at(31);
     expect(reinforcementTitles()).toEqual([]);
     expect((await steps(alertId))[0]?.status).toBe("STOPPED_DISABLED");
+    // Regressão (revisão do PR #60): a tela aberta precisa saber da mudança.
+    const realtime = await outboxRows(cleaner.sql, "REALTIME_ALERT_ESCALATION_UPDATED");
+    expect(realtime.map((r) => r.payload)).toContainEqual({ alertId, groupId, version: 1 });
+    expect((await getAlert(creator, alertId)).json().escalation.status).toBe(
+      "WAITING_CONFIRMATION",
+    );
     // Religar a tempo: as futuras ainda valem.
     app.sosEscalation.enabled = true;
     await at(61);
@@ -411,6 +417,43 @@ describe("Concorrência, reinício e falhas", () => {
       "SUPERSEDED",
       "SUPERSEDED",
       "REQUESTED",
+    ]);
+  });
+
+  it("anti-rajada vale com backlog maior que o lote (etapas de um alerta nunca se dividem)", async () => {
+    // Regressão (revisão do PR #60): com limite por LINHA, um lote pegava a
+    // etapa 1 de vários alertas e o seguinte a etapa 2, gerando três reforços.
+    const second = await registerUser(app);
+    const groupB = await createGroup(app, second, "Grupo B");
+    await addMember(app, second, groupB, member);
+    const first = await createSos();
+    const res = await postAlert(app, second, { groupId: groupB });
+    const other = res.json().id as string;
+    await drainOutbox(app);
+    push.reset();
+
+    offsetMs = 130_000;
+    const tiny = new EscalationScheduler({
+      db: app.db,
+      log: app.log,
+      isEnabled: () => true,
+      now: clock,
+      batchSize: 1,
+    });
+    for (let run = 0; run < 6; run += 1) await tiny.runOnce();
+    await drainOutbox(app);
+
+    for (const alertId of [first, other]) {
+      expect((await steps(alertId)).map((s) => s.status)).toEqual([
+        "SUPERSEDED",
+        "SUPERSEDED",
+        "REQUESTED",
+      ]);
+    }
+    expect(await outboxRows(cleaner.sql, "PUSH_ALERT_ESCALATION")).toHaveLength(2);
+    expect(reinforcementTitles()).toEqual([
+      ESCALATION_MESSAGES[3].title,
+      ESCALATION_MESSAGES[3].title,
     ]);
   });
 
