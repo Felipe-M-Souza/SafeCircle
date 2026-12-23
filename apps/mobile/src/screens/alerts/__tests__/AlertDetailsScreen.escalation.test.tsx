@@ -19,8 +19,9 @@ const creator = { id: "user-creator", name: "Felipe" };
 function escalation(overrides: Partial<AlertEscalation> = {}): AlertEscalation {
   return {
     status: "WAITING_CONFIRMATION",
-    reinforcementsRequested: 0,
-    lastRequestedAt: null,
+    reinforcementsQueued: 0,
+    reinforcementsDispatched: 0,
+    lastDispatchedAt: null,
     confirmation: null,
     ...overrides,
   };
@@ -53,24 +54,43 @@ describe("AlertDetailsScreen — acompanhamento do escalonamento", () => {
     expect(screen.queryByTestId("alert-escalation-last")).not.toBeOnTheScreen();
   });
 
-  it("reforço solicitado: quantidade, horário e aviso de que não é entrega comprovada", async () => {
+  it("na fila: diz que está na fila, sem falar em envio nem entrega", async () => {
+    await renderFor({
+      createdBy: creator,
+      escalation: escalation({ status: "REINFORCEMENT_QUEUED", reinforcementsQueued: 1 }),
+    });
+    expect(await screen.findByTestId("alert-escalation-status")).toHaveTextContent(
+      "Aguardando confirmação. Um reforço de notificação está na fila de envio.",
+    );
+    // A linha de status não fala em repasse, entrega ou visualização.
+    expect(screen.getByTestId("alert-escalation-status")).not.toHaveTextContent(
+      /repassad|entregue|vist|recebeu/i,
+    );
+    expect(screen.queryByTestId("alert-escalation-last")).not.toBeOnTheScreen();
+  });
+
+  it("repassado ao serviço: quantidade, horário e aviso de que não é entrega comprovada", async () => {
     const at = "2026-09-11T20:31:00.000Z";
     await renderFor({
       createdBy: creator,
       escalation: escalation({
-        status: "REINFORCEMENT_REQUESTED",
-        reinforcementsRequested: 2,
-        lastRequestedAt: at,
+        status: "REINFORCEMENT_DISPATCHED",
+        reinforcementsDispatched: 2,
+        reinforcementsQueued: 1,
+        lastDispatchedAt: at,
       }),
     });
     expect(await screen.findByTestId("alert-escalation-status")).toHaveTextContent(
-      "Aguardando confirmação. 2 reforços de notificação solicitados.",
+      "Aguardando confirmação. 2 reforços repassados ao serviço de notificações.",
     );
+    expect(screen.getByText("Outro reforço está na fila de envio.")).toBeOnTheScreen();
     expect(screen.getByTestId("alert-escalation-last")).toHaveTextContent(
-      `Último reforço solicitado às ${formatTime(at)}.`,
+      `Último repasse às ${formatTime(at)}.`,
     );
-    expect(screen.getByText(/não garante entrega, leitura ou atendimento/)).toBeOnTheScreen();
-    expect(screen.queryByText(/entregue|recebeu|foi lido/i)).not.toBeOnTheScreen();
+    expect(
+      screen.getByText(/não garante que a notificação foi entregue, vista ou atendida/),
+    ).toBeOnTheScreen();
+    expect(screen.queryByText(/foi entregue\.|foi lida|recebeu o alerta/i)).not.toBeOnTheScreen();
   });
 
   it("confirmação recebida identifica quem confirmou e quando", async () => {
@@ -79,8 +99,8 @@ describe("AlertDetailsScreen — acompanhamento do escalonamento", () => {
       createdBy: creator,
       escalation: escalation({
         status: "CONFIRMED",
-        reinforcementsRequested: 1,
-        lastRequestedAt: "2026-09-11T20:31:00.000Z",
+        reinforcementsDispatched: 1,
+        lastDispatchedAt: "2026-09-11T20:31:00.000Z",
         confirmation: { user: { id: "user-2", name: "Ana" }, confirmedAt: at },
       }),
     });

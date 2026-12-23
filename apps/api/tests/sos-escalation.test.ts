@@ -102,7 +102,8 @@ describe("Reforços programados", () => {
     const alertId = await createSos();
     expect((await getAlert(creator, alertId)).json().escalation).toMatchObject({
       status: "WAITING_CONFIRMATION",
-      reinforcementsRequested: 0,
+      reinforcementsQueued: 0,
+      reinforcementsDispatched: 0,
     });
 
     await at(29);
@@ -133,11 +134,22 @@ describe("Reforços programados", () => {
     const view = (await getAlert(member, alertId)).json();
     expect(view.status).toBe("ACTIVE");
     expect(view.escalation).toMatchObject({
-      status: "REINFORCEMENT_REQUESTED",
-      reinforcementsRequested: 3,
+      status: "REINFORCEMENT_DISPATCHED",
+      reinforcementsQueued: 0,
+      reinforcementsDispatched: 3,
       confirmation: null,
     });
-    expect(typeof view.escalation.lastRequestedAt).toBe("string");
+    expect(typeof view.escalation.lastDispatchedAt).toBe("string");
+    // Repassado ao provedor fica registrado por etapa (não é entrega comprovada).
+    const delivery = await cleaner.sql<Array<{ dispatched: boolean; discarded: boolean }>>`
+      SELECT dispatched_at IS NOT NULL AS dispatched, discarded_at IS NOT NULL AS discarded
+        FROM alert_escalation_steps WHERE alert_id = ${alertId} ORDER BY step
+    `;
+    expect(delivery).toEqual([
+      { dispatched: true, discarded: false },
+      { dispatched: true, discarded: false },
+      { dispatched: true, discarded: false },
+    ]);
     const [{ count }] = await cleaner.sql<[{ count: number }]>`
       SELECT count(*)::int AS count FROM emergency_alerts
     `;
@@ -156,7 +168,7 @@ describe("Interrupção", () => {
     const view = (await getAlert(creator, alertId)).json();
     expect(view.escalation).toMatchObject({
       status: "CONFIRMED",
-      reinforcementsRequested: 0,
+      reinforcementsDispatched: 0,
       confirmation: { user: { id: member.userId, name: "Ana" } },
     });
   });
@@ -278,22 +290,27 @@ describe("Idempotência, modos e compatibilidade", () => {
     expect((await getAlert(creator, alertId)).json().escalation).toBeNull();
   });
 
-  it("desligar depois: etapas que vencem são encerradas sem envio (STOPPED_DISABLED)", async () => {
+  it("desligar depois: TODAS as etapas pendentes são encerradas sem envio (STOPPED_DISABLED)", async () => {
     const alertId = await createSos();
     app.sosEscalation.enabled = false;
-    await at(31);
+    await at(5); // antes de qualquer prazo: a desativação já vale
     expect(reinforcementTitles()).toEqual([]);
-    expect((await steps(alertId))[0]?.status).toBe("STOPPED_DISABLED");
+    expect((await steps(alertId)).map((s) => s.status)).toEqual([
+      "STOPPED_DISABLED",
+      "STOPPED_DISABLED",
+      "STOPPED_DISABLED",
+    ]);
     // Regressão (revisão do PR #60): a tela aberta precisa saber da mudança.
     const realtime = await outboxRows(cleaner.sql, "REALTIME_ALERT_ESCALATION_UPDATED");
     expect(realtime.map((r) => r.payload)).toContainEqual({ alertId, groupId, version: 1 });
-    expect((await getAlert(creator, alertId)).json().escalation.status).toBe(
-      "WAITING_CONFIRMATION",
-    );
-    // Religar a tempo: as futuras ainda valem.
+    const view = (await getAlert(creator, alertId)).json();
+    expect(view.status).toBe("ACTIVE"); // a emergência continua até o criador encerrar
+    expect(view.escalation.status).toBe("STOPPED");
+    // Reativar NÃO ressuscita etapas encerradas.
     app.sosEscalation.enabled = true;
     await at(61);
-    expect(reinforcementTitles()).toEqual([ESCALATION_MESSAGES[2].title]);
+    await at(500);
+    expect(reinforcementTitles()).toEqual([]);
   });
 
   it("(14) alertas anteriores ao recurso não são escalonados retroativamente", async () => {
@@ -507,7 +524,7 @@ describe("(20) Observabilidade sem dados sensíveis", () => {
       expect(line).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/i);
       const labels = line.match(/\{([^}]*)\}/)?.[1] ?? "";
       for (const pair of labels.split(",").filter(Boolean)) {
-        expect(pair).toMatch(/^(step="[1-3]"|outcome="[a-z_]+"|le="[^"]+")$/);
+        expect(pair).toMatch(/^(step="[1-3]"|outcome="[a-z_]+"|result="[a-z_]+"|le="[^"]+")$/);
       }
     }
 

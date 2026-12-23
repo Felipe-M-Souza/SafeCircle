@@ -96,12 +96,12 @@ describe("E2E escalonamento de SOS", () => {
 
     const view = await api.call<{
       status: string;
-      escalation: { status: string; reinforcementsRequested: number };
+      escalation: { status: string; reinforcementsDispatched: number };
     }>("GET", `/alerts/${alertId}`, { token: bruno.accessToken });
     expect(view.json.status).toBe("ACTIVE");
     expect(view.json.escalation).toMatchObject({
-      status: "REINFORCEMENT_REQUESTED",
-      reinforcementsRequested: 3,
+      status: "REINFORCEMENT_DISPATCHED",
+      reinforcementsDispatched: 3,
     });
     const [alerts] = await sql<{ count: number }[]>`
       SELECT count(*)::int AS count FROM emergency_alerts WHERE group_id = ${groupId}

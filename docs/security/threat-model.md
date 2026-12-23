@@ -316,20 +316,22 @@ Nenhum endpoint novo: a matriz de autorização (4.7) continua cobrindo as rotas
 Nenhum endpoint novo. Os reforços reaproveitam alerta, membership, outbox e
 push existentes.
 
-| Ameaça                                              | Mitigação                                                                                                                          | Residual |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| Reforço duplicado (ticks/instâncias concorrentes)   | `UNIQUE (alert_id, step)`, `FOR UPDATE SKIP LOCKED`, transição condicional a partir de PENDING                                     | **B**    |
-| Rajada após indisponibilidade                       | Só a etapa vencida mais recente é solicitada; as anteriores ficam `SUPERSEDED`. Push de reforço expira em 5 min na outbox          | **B**    |
-| Reforço depois de confirmação/encerramento          | Interrupção na transação da ação + revalidação no handler na entrega. Push já aceito pelo provedor não pode ser retirado           | **M**    |
-| Ex-membro recebendo reforço                         | Destinatários carregados na entrega, só membros atuais; sem outro membro, `STOPPED_NO_RECIPIENTS`                                  | **B**    |
-| Confirmação forjada por externo / IDOR              | Mesma rota de acknowledgement: membership atual, criador não confirma, externo recebe 404                                          | **B**    |
-| "Visto" automático parando o escalonamento          | Só `explicit: true` ou tipos ativos confirmam; o VI de apps antigos não confirma (falha para o lado de mais avisos)                | **B**    |
-| Exposição na tela bloqueada                         | Textos fixos sem nome, local ou modo; payload só com IDs                                                                           | **B**    |
-| Revelar o SOS discreto                              | Reforço idêntico para STANDARD e DISCREET; modo fora de push, realtime e outbox                                                    | **B**    |
-| Spam de notificações por abuso de SOS               | Teto de 3 reforços por alerta; um ACTIVE por (usuário, grupo); ligado só por decisão operacional                                   | **B**    |
-| Escalonamento retroativo inesperado ao ligar        | Etapas só nascem na criação do alerta com o recurso ligado                                                                         | **B**    |
-| Métricas/logs com PII                               | Rótulos fechados (`step`, `outcome`); logs só com IDs; auditoria allow-listed                                                      | **B**    |
-| Falsa sensação de segurança ("o grupo foi avisado") | App diz "reforço solicitado" e avisa que não garante entrega, leitura ou atendimento; o SafeCircle não substitui serviços oficiais | **M**    |
+| Ameaça                                                             | Mitigação                                                                                                                          | Residual |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| Reforço duplicado (ticks/instâncias concorrentes)                  | `UNIQUE (alert_id, step)`, `FOR UPDATE SKIP LOCKED`, transição condicional a partir de PENDING                                     | **B**    |
+| Rajada quando a ENTREGA para (worker/provedor) e o scheduler segue | Handler só repassa a etapa solicitada mais recente; anteriores e retries obsoletos são descartados e o evento é encerrado          | **B**    |
+| Reforço saindo depois de desativar o recurso                       | Handler lê o estado atual a cada entrega e descarta; scheduler encerra todas as etapas pendentes; reativar não as recria           | **B**    |
+| Rajada após indisponibilidade                                      | Só a etapa vencida mais recente é solicitada; as anteriores ficam `SUPERSEDED`. Push de reforço expira em 5 min na outbox          | **B**    |
+| Reforço depois de confirmação/encerramento                         | Interrupção na transação da ação + revalidação no handler na entrega. Push já aceito pelo provedor não pode ser retirado           | **M**    |
+| Ex-membro recebendo reforço                                        | Destinatários carregados na entrega, só membros atuais; sem outro membro, `STOPPED_NO_RECIPIENTS`                                  | **B**    |
+| Confirmação forjada por externo / IDOR                             | Mesma rota de acknowledgement: membership atual, criador não confirma, externo recebe 404                                          | **B**    |
+| "Visto" automático parando o escalonamento                         | Só `explicit: true` ou tipos ativos confirmam; o VI de apps antigos não confirma (falha para o lado de mais avisos)                | **B**    |
+| Exposição na tela bloqueada                                        | Textos fixos sem nome, local ou modo; payload só com IDs                                                                           | **B**    |
+| Revelar o SOS discreto                                             | Reforço idêntico para STANDARD e DISCREET; modo fora de push, realtime e outbox                                                    | **B**    |
+| Spam de notificações por abuso de SOS                              | Teto de 3 reforços por alerta; um ACTIVE por (usuário, grupo); ligado só por decisão operacional                                   | **B**    |
+| Escalonamento retroativo inesperado ao ligar                       | Etapas só nascem na criação do alerta com o recurso ligado                                                                         | **B**    |
+| Métricas/logs com PII                                              | Rótulos fechados (`step`, `outcome`); logs só com IDs; auditoria allow-listed                                                      | **B**    |
+| Falsa sensação de segurança ("o grupo foi avisado")                | App diz "reforço solicitado" e avisa que não garante entrega, leitura ou atendimento; o SafeCircle não substitui serviços oficiais | **M**    |
 
 ## 5. O que este modelo NÃO cobre
 

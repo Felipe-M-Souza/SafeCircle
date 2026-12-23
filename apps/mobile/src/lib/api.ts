@@ -207,14 +207,26 @@ export interface EmergencyAlert {
   escalation?: AlertEscalation | null;
 }
 
+/**
+ * Três níveis que nunca se confundem (ADR 0019): QUEUED = na fila de envio;
+ * DISPATCHED = repassado ao serviço de notificações (não é entrega comprovada);
+ * CONFIRMED = confirmação humana de um membro.
+ */
 export type AlertEscalationStatus =
-  "WAITING_CONFIRMATION" | "REINFORCEMENT_REQUESTED" | "CONFIRMED" | "STOPPED" | "CLOSED";
+  | "WAITING_CONFIRMATION"
+  | "REINFORCEMENT_QUEUED"
+  | "REINFORCEMENT_DISPATCHED"
+  | "CONFIRMED"
+  | "STOPPED"
+  | "CLOSED";
 
 export interface AlertEscalation {
   status: AlertEscalationStatus;
-  /** Reforços SOLICITADOS ao provedor de push — não é entrega comprovada. */
-  reinforcementsRequested: number;
-  lastRequestedAt: string | null;
+  /** Reforços na fila de envio (ainda podem sair). */
+  reinforcementsQueued: number;
+  /** Reforços repassados ao serviço de notificações — NÃO é entrega comprovada. */
+  reinforcementsDispatched: number;
+  lastDispatchedAt: string | null;
   confirmation: { user: { id: string; name: string }; confirmedAt: string } | null;
 }
 

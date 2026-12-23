@@ -171,16 +171,19 @@ export const ptBR = {
   // leitura ou atendimento: "solicitado" é o máximo que o servidor sabe.
   escalation: {
     sectionTitle: "Acompanhamento do alerta",
+    // Três níveis distintos: na fila → repassado ao serviço → confirmação humana.
     waiting: "Aguardando confirmação de um membro do grupo.",
-    requested: (count: number) =>
+    queued: "Aguardando confirmação. Um reforço de notificação está na fila de envio.",
+    dispatched: (count: number) =>
       count === 1
-        ? "Aguardando confirmação. 1 reforço de notificação solicitado."
-        : `Aguardando confirmação. ${count} reforços de notificação solicitados.`,
+        ? "Aguardando confirmação. 1 reforço repassado ao serviço de notificações."
+        : `Aguardando confirmação. ${count} reforços repassados ao serviço de notificações.`,
+    queuedExtra: "Outro reforço está na fila de envio.",
     confirmed: (name: string, time: string) => `Confirmação recebida de ${name} às ${time}.`,
     stopped: "Reforços automáticos encerrados.",
     closed: "Alerta encerrado. Reforços automáticos interrompidos.",
-    lastRequested: (time: string) => `Último reforço solicitado às ${time}.`,
-    note: "Reforço solicitado significa que o SafeCircle pediu o envio de uma nova notificação ao grupo. Isso não garante entrega, leitura ou atendimento.",
+    lastDispatched: (time: string) => `Último repasse às ${time}.`,
+    note: "Repassar ao serviço de notificações não garante que a notificação foi entregue, vista ou atendida. Só a resposta de um membro confirma.",
   },
   realtime: {
     reconnecting: "Reconectando às atualizações em tempo real...",

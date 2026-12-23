@@ -9,7 +9,11 @@ import {
 } from "../../infrastructure/database/schema.js";
 import { buildAlertPushMessage } from "../../modules/notifications/alert-notifications.service.js";
 import { buildAlertEscalationPushMessage } from "../../modules/notifications/alert-escalation-notifications.service.js";
-import { isEscalationStillWanted } from "../../modules/alerts/escalation.service.js";
+import {
+  decideEscalationDelivery,
+  markEscalationDelivery,
+} from "../../modules/alerts/escalation.service.js";
+import { sosEscalationDeliveryTotal } from "../../observability/metrics.js";
 import { buildInvitationPushMessage } from "../../modules/groups/invitation-notifications.service.js";
 import { buildCheckinOverdueMessage } from "../../modules/checkins/checkin-notifications.service.js";
 import {
@@ -176,10 +180,34 @@ export async function handlePushEvent(
     return success;
   }
 
-  // ADR 0019: revalida na ENTREGA. Se o alerta foi encerrado ou confirmado
-  // depois de a etapa ser solicitada, o reforço é descartado sem enviar.
-  if (eventType === "PUSH_ALERT_ESCALATION") {
-    if (!(await isEscalationStillWanted(ctx.db, payload.resourceId))) return success;
+  // ADR 0019: decide na ENTREGA. Recurso desligado, alerta encerrado ou
+  // confirmado, ou uma etapa mais nova já solicitada → descarta sem enviar e
+  // marca o evento como processado (o retry obsoleto não volta).
+  const escalationStep =
+    eventType === "PUSH_ALERT_ESCALATION" ? (payload.escalationStep ?? 3) : null;
+  if (escalationStep !== null) {
+    const decision = await decideEscalationDelivery(
+      ctx.db,
+      payload.resourceId,
+      escalationStep,
+      ctx.isSosEscalationEnabled?.() ?? true,
+    );
+    if (!decision.send) {
+      sosEscalationDeliveryTotal.inc({ result: decision.reason });
+      if (decision.reason !== "already_dispatched") {
+        await markEscalationDelivery(ctx.db, payload.resourceId, escalationStep, "discarded");
+      }
+      ctx.log.info(
+        {
+          event: "sos_escalation_push_discarded",
+          alertId: payload.resourceId,
+          step: escalationStep,
+          reason: decision.reason,
+        },
+        "Reforço de SOS descartado na entrega",
+      );
+      return success;
+    }
   }
 
   let areaJourney: Awaited<ReturnType<typeof loadAreaEnteredJourney>> = null;
@@ -192,6 +220,10 @@ export async function handlePushEvent(
   const tokens = await loadGroupRecipientTokens(ctx.db, payload.groupId, payload.actorUserId);
   if (tokens.length === 0) {
     // Ninguém com dispositivo ativo: nada a fazer, e não é erro.
+    if (escalationStep !== null) {
+      sosEscalationDeliveryTotal.inc({ result: "no_devices" });
+      await markEscalationDelivery(ctx.db, payload.resourceId, escalationStep, "discarded");
+    }
     return success;
   }
 
@@ -220,7 +252,13 @@ export async function handlePushEvent(
 
   // Provedor totalmente indisponível: transitório, vale a pena tentar de novo.
   if (summary.sent === 0 && summary.failed > 0) {
+    if (escalationStep !== null) sosEscalationDeliveryTotal.inc({ result: "failed" });
     return transient("PUSH_PROVIDER_FAILED");
+  }
+  // Reforço aceito pelo provedor para ao menos um aparelho (não é leitura).
+  if (escalationStep !== null && summary.sent > 0) {
+    sosEscalationDeliveryTotal.inc({ result: "dispatched" });
+    await markEscalationDelivery(ctx.db, payload.resourceId, escalationStep, "dispatched");
   }
   // Sucesso total ou parcial: reenviar o lote inteiro duplicaria quem recebeu.
   return success;

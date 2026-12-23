@@ -73,9 +73,21 @@ cada reforço e um índice simples para a varredura.
   transição `PENDING → REQUESTED`, junto com realtime
   (`ALERT_ESCALATION_UPDATED`, só IDs) e auditoria. O worker da outbox entrega
   com a política de retry existente.
-- Na entrega, o handler confere de novo se o alerta está ACTIVE e sem
-  confirmação. Se não estiver, descarta o reforço sem enviar. Os destinatários
-  são os membros atuais no momento da entrega, então ex-membros não recebem.
+- Na entrega, o handler decide de novo, etapa por etapa (endurecimento
+  2026-12-23). Ele **descarta sem enviar**, e marca o evento como processado
+  para que nenhum retry volte, quando:
+  - o recurso está desligado **agora**;
+  - o alerta não está mais ACTIVE;
+  - já existe confirmação humana;
+  - **uma etapa mais nova do mesmo alerta já foi solicitada** (anti-rajada na
+    entrega);
+  - esta etapa já foi repassada antes (reprocessamento at-least-once).
+
+  Os destinatários são os membros atuais no momento da entrega, então
+  ex-membros não recebem.
+
+- Cada etapa registra o desfecho da entrega: `dispatched_at` (repassada ao
+  provedor, aceita para ao menos um aparelho) ou `discarded_at` (descartada).
 - O push de reforço tem validade de **5 min** na outbox, contra 20 min do push
   comum. Um reforço muito atrasado perde o sentido, e a etapa seguinte ou o
   alerta visível no app cobrem o caso.
@@ -85,14 +97,16 @@ acontece no servidor.
 
 ### 4. Concorrência e falhas
 
-| Situação                                       | Comportamento                                                                                                                                                                      |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dois ticks / duas instâncias                   | `SKIP LOCKED` + update condicional a partir de PENDING: só um processamento solicita cada etapa                                                                                    |
-| Confirmação ao mesmo tempo que o processamento | A confirmação atualiza as etapas PENDING na sua transação e espera o lock do scheduler. Ou a etapa já foi solicitada antes da confirmação, ou é interrompida. Nunca as duas coisas |
-| Encerramento durante o processamento           | Mesmo mecanismo (`STOPPED_CLOSED` na transação do resolve/cancel) + revalidação na entrega                                                                                         |
-| Reinício da API ou do worker                   | Etapas e prazos estão no banco; o próximo tick retoma                                                                                                                              |
-| Falha temporária do push                       | Retry da outbox com backoff, dentro da validade de 5 min. Nenhuma etapa nova é criada                                                                                              |
-| Servidor volta com várias etapas vencidas      | **Só a etapa vencida mais recente é solicitada**; as anteriores viram `SUPERSEDED`. Um alerta nunca recebe uma rajada de reforços atrasados                                        |
+| Situação                                                    | Comportamento                                                                                                                                                                                                |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Dois ticks / duas instâncias                                | `SKIP LOCKED` + update condicional a partir de PENDING: só um processamento solicita cada etapa                                                                                                              |
+| Confirmação ao mesmo tempo que o processamento              | A confirmação atualiza as etapas PENDING na sua transação e espera o lock do scheduler. Ou a etapa já foi solicitada antes da confirmação, ou é interrompida. Nunca as duas coisas                           |
+| Encerramento durante o processamento                        | Mesmo mecanismo (`STOPPED_CLOSED` na transação do resolve/cancel) + revalidação na entrega                                                                                                                   |
+| Reinício da API ou do worker                                | Etapas e prazos estão no banco; o próximo tick retoma                                                                                                                                                        |
+| Falha temporária do push                                    | Retry da outbox com backoff, dentro da validade de 5 min. O retry da etapa vigente segue; o de uma etapa já superada é descartado                                                                            |
+| Servidor volta com várias etapas vencidas                   | **Só a etapa vencida mais recente é solicitada**; as anteriores viram `SUPERSEDED`. Um alerta nunca recebe uma rajada de reforços atrasados                                                                  |
+| Entrega parada (worker ou provedor) e scheduler funcionando | As etapas 1, 2 e 3 são solicitadas no prazo e ficam na fila. Na volta, o handler só repassa a mais recente; as anteriores são descartadas (`discarded_at`). Dois workers concorrentes chegam à mesma decisão |
+| Confirmação ou encerramento com a entrega parada            | Tudo o que estava na fila é descartado na entrega                                                                                                                                                            |
 
 Exemplo: a API fica fora do ar dos 20 s aos 130 s. Ao voltar, as etapas 1, 2 e 3
 estão vencidas. Só a 3ª ("SOS ainda ativo") é solicitada, e as duas primeiras
@@ -129,14 +143,23 @@ se comporta exatamente como antes: nenhuma etapa é criada e as respostas trazem
 
 - **Ativar:** `SOS_ESCALATION_ENABLED=true` e reiniciar a API. Vale para alertas
   criados depois disso.
-- **Desativar:** `SOS_ESCALATION_ENABLED=false` e reiniciar. Alertas novos não
-  ganham etapas. O scheduler continua rodando e encerra **sem envio**
-  (`STOPPED_DISABLED`) cada etapa pendente quando ela vence. Reforços que já
-  estavam na outbox antes da desativação ainda podem ser entregues dentro da
-  validade de 5 min.
-- **Interromper novos escalonamentos imediatamente:** desativar. Para cortar
-  também os pendentes, `STOPPED_DISABLED` já cobre cada etapa no seu prazo, sem
-  intervenção no banco.
+- **Desativar:** `SOS_ESCALATION_ENABLED=false` e reiniciar. A desativação é
+  efetiva:
+  - alertas novos não ganham etapas;
+  - no primeiro tick, o scheduler encerra **sem envio** (`STOPPED_DISABLED`)
+    **todas** as etapas pendentes, vencidas ou futuras;
+  - reforços que já estavam na fila da outbox, e seus retries, são
+    **descartados na entrega** (o handler lê o estado atual).
+
+  O push original do SOS não é afetado, e o alerta continua ACTIVE até o criador
+  encerrar.
+
+- **Reativar:** `SOS_ESCALATION_ENABLED=true` e reiniciar. Vale só para alertas
+  criados depois. Etapas `STOPPED_DISABLED` e reforços descartados são finais:
+  **nunca** são recriados nem reenviados, porque etapas só nascem na criação do
+  alerta.
+- **Limitação inevitável:** um reforço que o provedor de push já aceitou antes
+  da desativação não pode ser retirado.
 - **Mudar os intervalos:** `SOS_ESCALATION_STEPS_SECONDS` (três inteiros
   crescentes, 1–3600) e reiniciar. Vale para alertas novos; os existentes
   mantêm os prazos gravados.
@@ -159,11 +182,20 @@ Detalhes operacionais em `docs/operations/runbook.md` §16.
 
 ### 8. App
 
-A tela de detalhes mostra o "Acompanhamento do alerta" calculado pelo servidor:
-aguardando confirmação, reforços solicitados (quantidade e horário do último),
-confirmação recebida (quem e quando) ou alerta encerrado. O texto diz que
-"reforço solicitado" não é entrega comprovada. Nenhum estado vem de temporizador
-local.
+A tela de detalhes mostra o "Acompanhamento do alerta" calculado pelo servidor,
+com três níveis que nunca se confundem:
+
+1. **na fila de envio** (`REINFORCEMENT_QUEUED`): reforço registrado, ainda não
+   repassado;
+2. **repassado ao serviço de notificações** (`REINFORCEMENT_DISPATCHED`):
+   aceito pelo provedor para ao menos um aparelho, com quantidade e horário do
+   último repasse;
+3. **confirmação recebida** (`CONFIRMED`): resposta de um membro, com quem e
+   quando.
+
+O texto avisa que repassar ao serviço não garante entrega, visualização ou
+atendimento. "Na fila" conta só reforços dentro da validade de 5 min. Nenhum
+estado vem de temporizador local.
 
 O SOS discreto continua neutro: nada abre sozinho, e o modo não aparece para os
 outros membros.
@@ -183,6 +215,9 @@ lista como "Abriu o alerta". Assim a pessoa sabe que ainda precisa confirmar.
   - `safecircle_sos_escalation_steps_total{step, outcome}`;
   - `safecircle_sos_escalation_step_delay_seconds` (atraso, revela recuperação
     após reinício);
+  - `safecircle_sos_escalation_delivery_total{result}` (`dispatched`, `failed`,
+    `superseded`, `disabled`, `closed`, `acknowledged`,
+    `already_dispatched`, `no_devices`);
   - falhas e duração pelos rótulos `scheduler="sos_escalation"` das métricas de
     scheduler; retries pela outbox (`event_type="PUSH_ALERT_ESCALATION"`).
 - Nenhuma permissão Android nova, nenhuma mudança no foreground service, sem
@@ -194,8 +229,13 @@ lista como "Abriu o alerta". Assim a pessoa sabe que ainda precisa confirmar.
   entregue ao provedor e logo depois alguém confirma, o alerta é encerrado ou
   um membro é removido, a notificação ainda pode aparecer. A revalidação na
   entrega reduz essa janela, mas não a elimina.
-- **Entrega at-least-once** (ADR 0011): em caso raro de queda logo após o
-  provedor aceitar, o mesmo reforço pode chegar duas vezes.
+- **Entrega at-least-once** (ADR 0011): o reprocessamento de uma etapa já
+  repassada é bloqueado por `dispatched_at`. Se a queda ocorrer entre o
+  provedor aceitar e o `dispatched_at` ser gravado, o mesmo reforço ainda pode
+  chegar duas vezes. Não há garantia de exatamente uma vez.
+- **Anti-rajada na entrega é por alerta:** dois workers podem repassar etapas
+  diferentes do mesmo alerta se a etapa mais nova for solicitada entre as duas
+  decisões. Cada uma era a mais recente quando foi decidida.
 - **Instância única** (como os outros schedulers): com várias instâncias, o
   `SKIP LOCKED` evita duplicatas, mas cada uma faz polling.
 - **Precisão:** o reforço sai até um intervalo de varredura depois do prazo

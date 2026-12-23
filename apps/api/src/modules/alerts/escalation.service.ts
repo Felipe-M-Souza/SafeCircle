@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, lte, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
 import type { Database } from "../../infrastructure/database/client.js";
 import {
   alertAcknowledgements,
@@ -210,12 +210,33 @@ async function hasOtherCurrentMembers(
   return row !== undefined;
 }
 
+/** Por que um reforço já enfileirado NÃO é repassado ao provedor. */
+export type EscalationDiscardReason =
+  "disabled" | "closed" | "acknowledged" | "superseded" | "already_dispatched" | "no_devices";
+
+export type EscalationDeliveryDecision =
+  { send: true } | { send: false; reason: Exclude<EscalationDiscardReason, "no_devices"> };
+
 /**
- * Revalidação na hora da ENTREGA do push (o handler da outbox chama isto): o
- * alerta continua ACTIVE e sem confirmação humana? Se não, o reforço já
- * enfileirado é descartado sem enviar.
+ * Decisão na hora da ENTREGA do push de reforço (handler da outbox).
+ *
+ * A outbox entrega cada evento de forma independente e com retry. Se a ENTREGA
+ * parou (worker fora, provedor fora) enquanto o scheduler seguiu, as etapas 1,
+ * 2 e 3 ficam todas na fila; sem esta checagem, a volta da entrega dispararia
+ * os três reforços em sequência. Por isso só é repassada a etapa SOLICITADA
+ * MAIS RECENTE do alerta — e só se o recurso continua ligado, o alerta ACTIVE,
+ * sem confirmação humana e esta etapa ainda não repassada.
+ *
+ * Não afeta o push original do SOS nem os retries da etapa vigente.
  */
-export async function isEscalationStillWanted(db: Database, alertId: string): Promise<boolean> {
+export async function decideEscalationDelivery(
+  db: Database,
+  alertId: string,
+  step: number,
+  enabled: boolean,
+): Promise<EscalationDeliveryDecision> {
+  if (!enabled) return { send: false, reason: "disabled" };
+
   const [alert] = await db
     .select({
       status: emergencyAlerts.status,
@@ -225,8 +246,51 @@ export async function isEscalationStillWanted(db: Database, alertId: string): Pr
     .from(emergencyAlerts)
     .where(eq(emergencyAlerts.id, alertId))
     .limit(1);
-  if (!alert || alert.status !== "ACTIVE") return false;
-  return !(await hasHumanConfirmation(db, alertId, alert.groupId, alert.createdByUserId));
+  if (!alert || alert.status !== "ACTIVE") return { send: false, reason: "closed" };
+  if (await hasHumanConfirmation(db, alertId, alert.groupId, alert.createdByUserId)) {
+    return { send: false, reason: "acknowledged" };
+  }
+
+  const steps = await db
+    .select({ step: alertEscalationSteps.step, dispatchedAt: alertEscalationSteps.dispatchedAt })
+    .from(alertEscalationSteps)
+    .where(
+      and(eq(alertEscalationSteps.alertId, alertId), eq(alertEscalationSteps.status, "REQUESTED")),
+    );
+  const latest = steps.reduce((max, row) => Math.max(max, row.step), 0);
+  if (step < latest) return { send: false, reason: "superseded" };
+  // Retry depois de um envio que já deu certo (ex.: queda antes de marcar o
+  // evento como processado): não repete o mesmo reforço.
+  if (steps.some((row) => row.step === step && row.dispatchedAt !== null)) {
+    return { send: false, reason: "already_dispatched" };
+  }
+  return { send: true };
+}
+
+/** Registra o desfecho da entrega da etapa (só IDs e horários). */
+export async function markEscalationDelivery(
+  db: Database,
+  alertId: string,
+  step: number,
+  outcome: "dispatched" | "discarded",
+  now: Date = new Date(),
+): Promise<void> {
+  await db
+    .update(alertEscalationSteps)
+    .set(
+      outcome === "dispatched"
+        ? { dispatchedAt: now, updatedAt: now }
+        : { discardedAt: now, updatedAt: now },
+    )
+    .where(
+      and(
+        eq(alertEscalationSteps.alertId, alertId),
+        eq(alertEscalationSteps.step, step),
+        eq(alertEscalationSteps.status, "REQUESTED"),
+        isNull(alertEscalationSteps.dispatchedAt),
+        isNull(alertEscalationSteps.discardedAt),
+      ),
+    );
 }
 
 // ------------------------------------------------------------------
@@ -266,10 +330,12 @@ export async function processDueEscalationSteps(
   batchSize: number,
   options: ProcessEscalationOptions,
 ): Promise<ProcessedEscalation[]> {
-  const dueFilter = and(
-    eq(alertEscalationSteps.status, "PENDING"),
-    lte(alertEscalationSteps.dueAt, now),
-  );
+  // Ligado: só etapas vencidas. Desligado: TODAS as pendentes, vencidas ou não
+  // — a desativação encerra o escalonamento dos alertas em andamento, e uma
+  // reativação posterior não ressuscita essas etapas.
+  const dueFilter = options.enabled
+    ? and(eq(alertEscalationSteps.status, "PENDING"), lte(alertEscalationSteps.dueAt, now))
+    : eq(alertEscalationSteps.status, "PENDING");
   return db.transaction(async (tx) => {
     const firstDue = sql<Date>`min(${alertEscalationSteps.dueAt})`;
     const candidates = await tx
@@ -306,7 +372,8 @@ export async function processDueEscalationSteps(
         .for("update");
       if (steps.length === 0) continue; // outro processamento já tratou
 
-      for (const step of steps) {
+      // Atraso só faz sentido para etapas vencidas (desligado inclui futuras).
+      for (const step of options.enabled ? steps : []) {
         sosEscalationStepDelaySeconds.observe(
           Math.max(0, (now.getTime() - step.dueAt.getTime()) / 1000),
         );
@@ -384,9 +451,8 @@ async function processAlertSteps(
     } satisfies ProcessedEscalation;
   };
 
-  // Desligado: as etapas que vencem são encerradas sem envio. As futuras
-  // continuam PENDING e seguem a configuração vigente quando vencerem.
-  if (!options.enabled) return stop("STOPPED_DISABLED", false);
+  // Desligado: encerra sem envio todas as etapas pendentes do alerta.
+  if (!options.enabled) return stop("STOPPED_DISABLED", true);
   if (alert.status !== "ACTIVE") return stop("STOPPED_CLOSED", true);
   if (await hasHumanConfirmation(tx, alertId, alert.groupId, alert.createdByUserId)) {
     return stop("STOPPED_ACKNOWLEDGED", true);
@@ -457,14 +523,29 @@ async function processAlertSteps(
 // Visão para a API (o app NÃO deduz estados de temporizadores locais)
 // ------------------------------------------------------------------
 
+/**
+ * Estado do acompanhamento, do mais forte para o mais fraco. Três níveis que
+ * NUNCA se confundem (ADR 0019):
+ * - REINFORCEMENT_QUEUED: reforço enfileirado na outbox, ainda não repassado;
+ * - REINFORCEMENT_DISPATCHED: repassado ao provedor de push (aceito para ao
+ *   menos um aparelho) — não é entrega nem leitura comprovada;
+ * - CONFIRMED: confirmação humana de um membro.
+ */
 export type EscalationStatus =
-  "WAITING_CONFIRMATION" | "REINFORCEMENT_REQUESTED" | "CONFIRMED" | "STOPPED" | "CLOSED";
+  | "WAITING_CONFIRMATION"
+  | "REINFORCEMENT_QUEUED"
+  | "REINFORCEMENT_DISPATCHED"
+  | "CONFIRMED"
+  | "STOPPED"
+  | "CLOSED";
 
 export interface EscalationView {
   status: EscalationStatus;
-  /** Reforços SOLICITADOS ao provedor de push — não é entrega comprovada. */
-  reinforcementsRequested: number;
-  lastRequestedAt: string | null;
+  /** Reforços na fila de envio, dentro da validade (ainda podem sair). */
+  reinforcementsQueued: number;
+  /** Reforços repassados ao provedor de push — NÃO é entrega comprovada. */
+  reinforcementsDispatched: number;
+  lastDispatchedAt: string | null;
   /** Primeira confirmação humana de um membro (não o "visto" automático). */
   confirmation: { user: { id: string; name: string }; confirmedAt: string } | null;
 }
@@ -477,6 +558,7 @@ export interface EscalationView {
 export async function loadEscalationViews(
   db: Db,
   alerts: Array<{ id: string; status: AlertStatus; createdById: string }>,
+  now: Date = new Date(),
 ): Promise<Map<string, EscalationView>> {
   const views = new Map<string, EscalationView>();
   if (alerts.length === 0) return views;
@@ -487,6 +569,8 @@ export async function loadEscalationViews(
       alertId: alertEscalationSteps.alertId,
       status: alertEscalationSteps.status,
       processedAt: alertEscalationSteps.processedAt,
+      dispatchedAt: alertEscalationSteps.dispatchedAt,
+      discardedAt: alertEscalationSteps.discardedAt,
     })
     .from(alertEscalationSteps)
     .where(inArray(alertEscalationSteps.alertId, ids));
@@ -509,12 +593,22 @@ export async function loadEscalationViews(
     )
     .orderBy(asc(alertAcknowledgements.confirmedAt));
 
+  const queueCutoff = now.getTime() - ESCALATION_PUSH_TTL_MS;
   for (const alert of alerts) {
     const own = steps.filter((s) => s.alertId === alert.id);
     if (own.length === 0) continue;
-    const requested = own.filter((s) => s.status === "REQUESTED");
-    const lastRequestedAt = requested
-      .map((s) => s.processedAt?.getTime() ?? 0)
+    const dispatched = own.filter((s) => s.dispatchedAt !== null);
+    // Na fila = solicitado, sem desfecho de entrega e ainda dentro da validade
+    // do push (depois disso a outbox o expira e ele não sai mais).
+    const queued = own.filter(
+      (s) =>
+        s.status === "REQUESTED" &&
+        s.dispatchedAt === null &&
+        s.discardedAt === null &&
+        (s.processedAt?.getTime() ?? 0) > queueCutoff,
+    );
+    const lastDispatchedAt = dispatched
+      .map((s) => s.dispatchedAt!.getTime())
       .reduce((max, value) => Math.max(max, value), 0);
     const confirmation = confirmations.find(
       (c) => c.alertId === alert.id && c.userId !== alert.createdById,
@@ -524,14 +618,16 @@ export async function loadEscalationViews(
     let status: EscalationStatus;
     if (alert.status !== "ACTIVE") status = "CLOSED";
     else if (confirmation) status = "CONFIRMED";
-    else if (requested.length > 0) status = "REINFORCEMENT_REQUESTED";
+    else if (dispatched.length > 0) status = "REINFORCEMENT_DISPATCHED";
+    else if (queued.length > 0) status = "REINFORCEMENT_QUEUED";
     else if (hasPending) status = "WAITING_CONFIRMATION";
     else status = "STOPPED";
 
     views.set(alert.id, {
       status,
-      reinforcementsRequested: requested.length,
-      lastRequestedAt: lastRequestedAt > 0 ? new Date(lastRequestedAt).toISOString() : null,
+      reinforcementsQueued: alert.status === "ACTIVE" && !confirmation ? queued.length : 0,
+      reinforcementsDispatched: dispatched.length,
+      lastDispatchedAt: lastDispatchedAt > 0 ? new Date(lastDispatchedAt).toISOString() : null,
       confirmation: confirmation
         ? {
             user: { id: confirmation.userId, name: confirmation.userName },

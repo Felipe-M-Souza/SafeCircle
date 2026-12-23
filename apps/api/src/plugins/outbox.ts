@@ -40,6 +40,9 @@ export const outboxPlugin = fp(
       realtime: app.realtime,
       appSiteUrl: options.appSiteUrl,
       ...(options.emailReplyTo ? { emailReplyTo: options.emailReplyTo } : {}),
+      // ADR 0019: lido a cada entrega — desligar o recurso descarta os reforços
+      // que ainda estão na fila (o push original do SOS não é afetado).
+      isSosEscalationEnabled: () => app.sosEscalation?.enabled ?? false,
       log: app.log,
       pollIntervalMs: options.pollIntervalMs,
       batchSize: options.batchSize,

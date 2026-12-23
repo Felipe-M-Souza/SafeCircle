@@ -6,6 +6,8 @@ CREATE TABLE "alert_escalation_steps" (
 	"due_at" timestamp with time zone NOT NULL,
 	"status" "alert_escalation_step_status" DEFAULT 'PENDING' NOT NULL,
 	"processed_at" timestamp with time zone,
+	"dispatched_at" timestamp with time zone,
+	"discarded_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "alert_escalation_steps_step_range" CHECK ("alert_escalation_steps"."step" between 1 and 3)

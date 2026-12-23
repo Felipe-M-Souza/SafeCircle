@@ -657,11 +657,15 @@ padrão silencioso. No boot, o log `sos_escalation_config` mostra `enabled` e
 - **Ativar:** `SOS_ESCALATION_ENABLED=true` e reiniciar. Só alertas criados
   depois ganham etapas. Alertas já abertos **não** são escalonados
   retroativamente.
-- **Desativar / interromper novos escalonamentos:** `SOS_ESCALATION_ENABLED=false`
-  e reiniciar. Alertas novos não ganham etapas. Etapas pendentes de alertas
-  antigos são encerradas **sem envio** (`STOPPED_DISABLED`) quando vencem; não
-  precisa mexer no banco. Um reforço que já estava na outbox ainda pode sair
-  dentro da validade de 5 min.
+- **Desativar / interromper escalonamentos:** `SOS_ESCALATION_ENABLED=false` e
+  reiniciar. Alertas novos não ganham etapas. No primeiro tick, **todas** as
+  etapas pendentes viram `STOPPED_DISABLED`, sem envio. Reforços que estavam
+  na fila da outbox, e seus retries, são descartados na entrega
+  (`safecircle_sos_escalation_delivery_total{result="disabled"}`). O push
+  original do SOS continua saindo. Só um reforço que o provedor já aceitou antes
+  não pode ser retirado. Não precisa mexer no banco.
+- **Reativar:** `SOS_ESCALATION_ENABLED=true` e reiniciar. Só alertas novos
+  escalam. Etapas encerradas ou descartadas nunca são recriadas.
 - **Mudar intervalos:** `SOS_ESCALATION_STEPS_SECONDS` e reiniciar. Vale para
   alertas novos. Os existentes mantêm os `due_at` já gravados.
 
@@ -689,10 +693,15 @@ SELECT step, status, due_at, processed_at
   FROM alert_escalation_steps WHERE alert_id = '<uuid>' ORDER BY step;
 ```
 
-4. Reforço `REQUESTED` e ninguém avisado: o problema está na entrega. Veja
-   §4 (push) e §7 (outbox) com `event_type = 'PUSH_ALERT_ESCALATION'`. Um evento
-   `PROCESSED` sem envio é esperado quando o alerta foi encerrado ou confirmado
-   antes da entrega (revalidação no handler).
+4. Reforço `REQUESTED` e ninguém avisado: o problema está na entrega.
+   `dispatched_at` preenchido significa repassado ao provedor. `discarded_at`
+   significa descartado de propósito, e o motivo está em
+   `safecircle_sos_escalation_delivery_total{result}` e no log
+   `sos_escalation_push_discarded`. Os dois nulos por mais de 5 min indicam
+   evento expirado ou parado na outbox: veja §4 (push) e §7 (outbox) com
+   `event_type = 'PUSH_ALERT_ESCALATION'`.
+   Depois de o worker ou o provedor voltar de uma pausa, é esperado ver as
+   etapas antigas descartadas como `superseded` e só a mais recente repassada.
 5. Recuperação após reinício: `safecircle_sos_escalation_step_delay_seconds`
    com valores altos e etapas `SUPERSEDED` indicam que a API voltou com prazos
    vencidos. A regra anti-rajada solicita só a etapa mais recente por alerta, e

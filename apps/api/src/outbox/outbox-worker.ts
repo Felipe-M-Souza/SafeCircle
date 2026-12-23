@@ -59,6 +59,8 @@ export interface OutboxWorkerOptions {
   /** Deep link público do app, usado nos e-mails (Phase 13). */
   appSiteUrl: string;
   emailReplyTo?: string;
+  /** ADR 0019: consultado a cada entrega de reforço de SOS. */
+  isSosEscalationEnabled?: () => boolean;
   log: FastifyBaseLogger;
   pollIntervalMs?: number;
   batchSize?: number;
@@ -228,6 +230,9 @@ export class OutboxWorker {
           log: this.options.log,
           appSiteUrl: this.options.appSiteUrl,
           ...(this.options.emailReplyTo ? { emailReplyTo: this.options.emailReplyTo } : {}),
+          ...(this.options.isSosEscalationEnabled
+            ? { isSosEscalationEnabled: this.options.isSosEscalationEnabled }
+            : {}),
         },
         event,
       );

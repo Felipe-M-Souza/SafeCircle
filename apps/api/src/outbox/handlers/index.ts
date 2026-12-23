@@ -34,6 +34,11 @@ export interface OutboxHandlerContext {
   log: FastifyBaseLogger;
   appSiteUrl: string;
   emailReplyTo?: string;
+  /**
+   * ADR 0019: estado ATUAL do escalonamento de SOS, lido a cada entrega.
+   * Desligado → reforços ainda na fila são descartados. Ausente = ligado.
+   */
+  isSosEscalationEnabled?: () => boolean;
   /** Id do evento da outbox: correlação, dedupe realtime e idempotência do audit. */
   eventId: string;
 }
@@ -46,6 +51,7 @@ export interface HandlerDependencies {
   log: FastifyBaseLogger;
   appSiteUrl: string;
   emailReplyTo?: string;
+  isSosEscalationEnabled?: () => boolean;
 }
 
 /**

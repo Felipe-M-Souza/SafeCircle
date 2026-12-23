@@ -414,8 +414,8 @@ param quando um membro confirma (ESTOU INDO, ACIONEI EMERGÊNCIA ou o botão VI;
 o "visto" automático ao abrir não conta), quando o alerta é encerrado ou quando
 não há mais destinatários. Nenhum alerta novo é criado, nada é encerrado
 sozinho e nenhum serviço externo é acionado. Os detalhes do alerta mostram o
-acompanhamento confirmado pelo servidor ("reforço solicitado" não é entrega
-comprovada). O SafeCircle é apoio entre contatos de confiança e **não
+acompanhamento confirmado pelo servidor (na fila, repassado ao serviço de
+notificações ou confirmado por um membro; repassar não é entrega comprovada). O SafeCircle é apoio entre contatos de confiança e **não
 substitui** Polícia, SAMU ou Bombeiros. Decisão em
 `docs/decisions/0019-escalonamento-automatico-sos.md`; operação no runbook
 §16; migration `0013_sos_escalation` (só adições).

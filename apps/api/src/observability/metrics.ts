@@ -329,6 +329,20 @@ export const sosEscalationStepsTotal = register(
   }),
 );
 
+/**
+ * Desfecho da ENTREGA de cada push de reforço (handler da outbox). `result` ∈
+ * {dispatched, failed, superseded, disabled, closed, acknowledged,
+ * already_dispatched, no_devices}. `dispatched` = aceito pelo provedor para
+ * ao menos um aparelho — não é entrega nem leitura comprovada.
+ */
+export const sosEscalationDeliveryTotal = register(
+  new Counter({
+    name: `${METRICS_PREFIX}sos_escalation_delivery_total`,
+    help: "Entregas de push de reforço de SOS, por desfecho.",
+    labelNames: ["result"] as const,
+  }),
+);
+
 /** Atraso entre o prazo da etapa e o processamento (recuperação após reinício). */
 export const sosEscalationStepDelaySeconds = register(
   new Histogram({

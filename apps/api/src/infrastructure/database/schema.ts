@@ -411,6 +411,15 @@ export const alertEscalationSteps = pgTable(
     dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
     status: alertEscalationStepStatus("status").notNull().default("PENDING"),
     processedAt: timestamp("processed_at", { withTimezone: true }),
+    /**
+     * Entrega (handler da outbox): `dispatched_at` = repassado ao provedor de push
+     * (aceito por ele para ao menos um aparelho — NÃO é entrega nem leitura
+     * comprovada); `discarded_at` = descartado na entrega (etapa mais nova já
+     * solicitada, recurso desligado, alerta encerrado ou confirmado, ninguém com
+     * aparelho). Um dos dois, no máximo, por etapa REQUESTED.
+     */
+    dispatchedAt: timestamp("dispatched_at", { withTimezone: true }),
+    discardedAt: timestamp("discarded_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

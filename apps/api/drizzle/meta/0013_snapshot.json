@@ -1,5 +1,5 @@
 {
-  "id": "0cb7ca31-e44f-466b-9dfb-f1197ba7b23e",
+  "id": "1a360462-aae3-40a8-b738-03e1f9c11920",
   "prevId": "781de363-0b06-4a90-90dd-97b50d07a7e5",
   "version": "7",
   "dialect": "postgresql",
@@ -166,6 +166,18 @@
         },
         "processed_at": {
           "name": "processed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "dispatched_at": {
+          "name": "dispatched_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "discarded_at": {
+          "name": "discarded_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
