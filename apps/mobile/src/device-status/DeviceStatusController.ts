@@ -243,6 +243,9 @@ export class DeviceStatusController {
       }
     });
     const charging = this.watchCharging((state) => {
+      // Só em primeiro plano: em segundo plano, envio apenas pela execução que
+      // a localização ao vivo já mantém (ouvinte de tick), nunca por evento.
+      if (!this.isForeground()) return;
       if (this.lastSent && state !== this.lastSent.chargingState) {
         void this.sendNow("change");
       }

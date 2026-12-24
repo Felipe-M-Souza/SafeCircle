@@ -542,4 +542,27 @@ describe("DeviceStatusController", () => {
     expect(stopDeviceStatusForThisDevice).toHaveBeenCalledTimes(2);
     expect(hasPendingDeviceRevocation()).toBe(false);
   });
+
+  it("(Codex P2) em segundo plano, mudança de carregamento não envia (só o tick da localização ao vivo)", async () => {
+    const api = makeApi();
+    const h = harness();
+    const controller = new DeviceStatusController("alert", "alert-1", api, h.deps);
+    await controller.start();
+    await flush();
+    h.setForeground(false);
+    h.appState("background");
+    jest.setSystemTime(Date.now() + 20_000);
+    h.battery.current = { batteryLevel: 78, chargingState: "CHARGING" };
+    h.charging("CHARGING");
+    await flush();
+    expect(api.sendDeviceStatus).toHaveBeenCalledTimes(1);
+    expect(h.readBattery).toHaveBeenCalledTimes(1);
+
+    // O tick da localização ao vivo (quando ligada) é o único caminho.
+    jest.setSystemTime(Date.now() + 15_000);
+    h.tick();
+    await flush();
+    expect(api.sendDeviceStatus).toHaveBeenCalledTimes(2);
+    expect(api.sendDeviceStatus.mock.calls[1]?.[2]).toMatchObject({ chargingState: "CHARGING" });
+  });
 });
