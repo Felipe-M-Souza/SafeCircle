@@ -139,6 +139,29 @@ function parseEntries(raw: string | null): Revocation[] {
 
 type Listener = () => void;
 
+/** Retrato do que uma conta tinha em memória ao sair dela (troca de conta). */
+interface DetachedSnapshot {
+  userId: string;
+  sessionId: string | null;
+  entries: Revocation[];
+  /** A leitura inicial tinha terminado (o retrato é completo). */
+  loaded: boolean;
+}
+
+/** Divide as intenções em blocos; o que não couber fica só em memória. */
+function pack(entries: Revocation[]): { slots: string[]; overflow: boolean } {
+  const slots: Revocation[][] = Array.from({ length: LEDGER_SLOT_COUNT }, () => []);
+  let overflow = false;
+  for (const entry of entries) {
+    const slot = slots.find(
+      (candidate) => JSON.stringify([...candidate, entry]).length <= LEDGER_SLOT_MAX_CHARS,
+    );
+    if (slot) slot.push(entry);
+    else overflow = true;
+  }
+  return { slots: slots.map((slot) => (slot.length > 0 ? JSON.stringify(slot) : "")), overflow };
+}
+
 class RevocationLedger {
   private userId: string | null = null;
   private sessionId: string | null = null;
@@ -161,6 +184,14 @@ class RevocationLedger {
   /** Último conteúdo gravado por bloco (só grava o que mudou). */
   private written: Array<string | null> = [];
   private legacyCleared = false;
+  /**
+   * Fila única de acesso ao armazenamento: leitura inicial, gravações,
+   * marcador e limpeza rodam um de cada vez, na ordem em que foram pedidos.
+   * Cada gravação tira o retrato da memória quando chega a vez dela — uma
+   * gravação antiga nunca termina depois de uma nova e a sobrescreve.
+   */
+  private queue: Promise<void> = Promise.resolve();
+  private pendingWrites = 0;
   private readonly listeners = new Set<Listener>();
 
   /** Conta e sessão atuais. Trocar de conta descarta o que está em memória. */
@@ -175,6 +206,17 @@ class RevocationLedger {
     if (userId === this.userId) {
       this.sessionId = sessionId;
       return this.loading;
+    }
+    // Gravação da conta anterior ainda na fila: ela vai encontrar outra conta
+    // em memória, então leva junto o retrato final da conta que saiu.
+    if (this.userId && this.pendingWrites > 0) {
+      const snapshot: DetachedSnapshot = {
+        userId: this.userId,
+        sessionId: this.sessionId,
+        entries: [...this.entries],
+        loaded: this.loaded,
+      };
+      void this.enqueue(() => this.writeDetached(snapshot));
     }
     this.bindGeneration += 1;
     const generation = this.bindGeneration;
@@ -194,7 +236,9 @@ class RevocationLedger {
       this.loading = Promise.resolve();
       return this.loading;
     }
-    this.loading = (async () => {
+    // Na fila: gravações pedidas antes terminam antes da leitura, e as pedidas
+    // durante a leitura só gravam depois dela (com o que foi lido incluído).
+    this.loading = this.enqueue(async () => {
       const loaded: Revocation[] = [];
       let readFailed = false;
       let lostSession: string | null = null;
@@ -234,7 +278,7 @@ class RevocationLedger {
       }
       this.loaded = true;
       this.notify();
-    })();
+    });
     return this.loading;
   }
 
@@ -299,11 +343,15 @@ class RevocationLedger {
       this.durabilityLost = false;
       this.notify();
     }
-    await this.safeDelete(ledgerKeyFor(userId));
-    for (let slot = 0; slot < LEDGER_SLOT_COUNT; slot += 1) {
-      await this.safeDelete(ledgerSlotKeyFor(userId, slot));
-    }
-    await this.safeDelete(ledgerLostKeyFor(userId));
+    // Na fila: uma gravação em voo não recria nada depois da limpeza.
+    await this.enqueue(async () => {
+      await this.safeDelete(ledgerKeyFor(userId));
+      for (let slot = 0; slot < LEDGER_SLOT_COUNT; slot += 1) {
+        await this.safeDelete(ledgerSlotKeyFor(userId, slot));
+      }
+      await this.safeDelete(ledgerLostKeyFor(userId));
+      if (userId === this.userId) this.written = [];
+    });
   }
 
   subscribe(listener: Listener): () => void {
@@ -328,27 +376,33 @@ class RevocationLedger {
     if (!userId || !this.durabilityLost || !this.lostFromPreviousProcess) return;
     this.durabilityLost = false;
     this.lostFromPreviousProcess = false;
-    await this.safeDelete(ledgerLostKeyFor(userId));
+    await this.enqueue(() => this.safeDelete(ledgerLostKeyFor(userId)));
     this.notify();
   }
 
-  /** Divide as intenções em blocos; o que não couber fica só em memória. */
-  private pack(): { slots: string[]; overflow: boolean } {
-    const slots: Revocation[][] = Array.from({ length: LEDGER_SLOT_COUNT }, () => []);
-    let overflow = false;
-    for (const entry of this.entries) {
-      const slot = slots.find(
-        (candidate) => JSON.stringify([...candidate, entry]).length <= LEDGER_SLOT_MAX_CHARS,
-      );
-      if (slot) slot.push(entry);
-      else overflow = true;
-    }
-    return { slots: slots.map((slot) => (slot.length > 0 ? JSON.stringify(slot) : "")), overflow };
+  private enqueue(task: () => Promise<void>): Promise<void> {
+    const run = this.queue.then(task);
+    this.queue = run.catch(() => undefined);
+    return run;
   }
 
-  private async persist(userId: string): Promise<void> {
-    if (userId !== this.userId) return;
-    const { slots, overflow } = this.pack();
+  /** Pede uma gravação; o retrato da memória é tirado quando chega a vez dela. */
+  private persist(userId: string): Promise<void> {
+    this.pendingWrites += 1;
+    return this.enqueue(async () => {
+      try {
+        await this.writeCurrent(userId);
+      } finally {
+        this.pendingWrites -= 1;
+      }
+    });
+  }
+
+  private async writeCurrent(userId: string): Promise<void> {
+    // Outra conta (ou leitura de novo em curso): quem saiu já deixou o próprio
+    // retrato na fila (`writeDetached`).
+    if (userId !== this.userId || !this.loaded) return;
+    const { slots, overflow } = pack(this.entries);
     let failed = overflow;
     try {
       for (let slot = 0; slot < LEDGER_SLOT_COUNT; slot += 1) {
@@ -388,6 +442,47 @@ class RevocationLedger {
     }
   }
 
+  /**
+   * Grava o retrato final de uma conta que já saiu da memória. Se a leitura
+   * dela não tinha terminado, soma o que já estava gravado (nunca apaga
+   * intenção que não chegou a ser lida).
+   */
+  private async writeDetached(snapshot: DetachedSnapshot): Promise<void> {
+    const { userId } = snapshot;
+    let failed = false;
+    try {
+      const entries = [...snapshot.entries];
+      if (!snapshot.loaded) {
+        const keys = [ledgerKeyFor(userId)];
+        for (let slot = 0; slot < LEDGER_SLOT_COUNT; slot += 1) {
+          keys.push(ledgerSlotKeyFor(userId, slot));
+        }
+        for (const key of keys) {
+          for (const entry of parseEntries(await this.storage.getItem(key))) {
+            if (!entries.some((existing) => sameIntent(existing, entry))) entries.push(entry);
+          }
+        }
+      }
+      const { slots, overflow } = pack(entries);
+      failed = overflow;
+      for (let slot = 0; slot < LEDGER_SLOT_COUNT; slot += 1) {
+        const value = slots[slot] ?? "";
+        if (value) await this.storage.setItem(ledgerSlotKeyFor(userId, slot), value);
+        else await this.storage.deleteItem(ledgerSlotKeyFor(userId, slot));
+      }
+      await this.storage.deleteItem(ledgerKeyFor(userId));
+    } catch {
+      failed = true;
+    }
+    if (failed) {
+      try {
+        await this.storage.setItem(ledgerLostKeyFor(userId), snapshot.sessionId ?? NO_SESSION);
+      } catch {
+        // Armazenamento indisponível: durabilidade impossível (documentado).
+      }
+    }
+  }
+
   /** Só para testes. */
   reset(storage: LedgerStorage = defaultStorage): void {
     this.userId = null;
@@ -402,6 +497,8 @@ class RevocationLedger {
     this.lostFromPreviousProcess = false;
     this.written = [];
     this.legacyCleared = false;
+    this.queue = Promise.resolve();
+    this.pendingWrites = 0;
     this.storage = storage;
     this.notify();
   }

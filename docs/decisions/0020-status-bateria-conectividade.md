@@ -195,6 +195,14 @@ fechado ou instabilidade do SafeCircle.
     em memória e é tratado como falha de durabilidade (abaixo). Nunca se
     "compacta" ampliando o escopo (ex.: virar revogação do aparelho inteiro),
     para não derrubar compartilhamentos que a pessoa ainda quer;
+  - **gravações em série (revisão Codex de 2026-12-24):** leitura inicial,
+    gravações, marcador e limpeza passam por uma fila única, uma operação por
+    vez. Cada gravação tira o retrato da memória quando chega a vez dela, então
+    revogações simultâneas nunca se sobrescrevem (uma gravação antiga não
+    termina depois de uma nova). Revogação registrada antes de a leitura
+    inicial terminar só grava depois dela, sem apagar o que estava salvo; ao
+    trocar de conta com gravação pendente, a conta que saiu grava o próprio
+    retrato final;
   - **falha de armazenamento:** leitura que falha deixa o app no lado seguro
     (nada é retomado sozinho no processo). Escrita que falha (ou falta de
     espaço) mantém a revogação em memória e tentada na hora, e grava um
