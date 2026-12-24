@@ -781,7 +781,16 @@ Nunca mude a variável em produção sem decisão de release registrada.
    "Sem atualização recente" é esperado com o app em segundo plano **sem**
    localização ao vivo: o envio para até a pessoa voltar ao app (ADR 0020 §8).
 
-### 17.4 Retenção
+### 17.4 Revogação feita sem conexão
+
+O app grava a revogação no aparelho (só identificadores) e a reenvia sozinho
+quando a conexão volta, inclusive depois de fechado ou reiniciado. No servidor
+ela aparece como `stop_reason = 'STOPPED_BY_USER'` no momento da reconexão, não
+no momento do toque. Revogações reenviadas depois de um novo login chegam por
+`POST /me/device-status/stop` com `sourceSessionId`/`startedBefore`. Não há
+ação operacional; a amostra antiga fica STALE em 2 min e some em 24 h.
+
+### 17.5 Retenção
 
 - Encerrar, revogar, sair do grupo, logout e troca de aparelho apagam a
   amostra na hora.

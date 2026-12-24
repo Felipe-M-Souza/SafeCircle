@@ -29,6 +29,7 @@ import type {
   ChargingStateValue,
   DeviceStatusSampleInput,
   StartDeviceStatusInput,
+  StopDeviceStatusForDeviceInput,
 } from "./device-status.schemas.js";
 
 /**
@@ -568,15 +569,24 @@ export async function stopDeviceStatus(
 export async function stopDeviceStatusForCurrentSession(
   db: Database,
   auth: RequestAuth,
+  input: StopDeviceStatusForDeviceInput = {},
   options: DomainActionOptions & { now?: Date } = {},
 ): Promise<{ stopped: number }> {
   const now = options.now ?? new Date();
+  // Revogação persistida no aparelho e reenviada depois (ADR 0020 §8): ela vale
+  // para a sessão que a registrou — que pode não ser a atual, depois de um novo
+  // login — e só para compartilhamentos iniciados até o momento dela. Sempre
+  // restrita aos compartilhamentos do PRÓPRIO usuário.
+  const sessionId = input.sourceSessionId ?? auth.sessionId;
   const stopped = await db.transaction((tx) =>
     stopSharesWhere(
       tx,
       and(
         eq(activityDeviceStatus.userId, auth.userId),
-        eq(activityDeviceStatus.sourceSessionId, auth.sessionId),
+        eq(activityDeviceStatus.sourceSessionId, sessionId),
+        input.startedBefore
+          ? lte(activityDeviceStatus.startedAt, new Date(input.startedBefore))
+          : undefined,
       ),
       "STOPPED_BY_USER",
       { actorUserId: auth.userId, requestId: options.requestId ?? null, now },

@@ -5,6 +5,7 @@ import { AppError, errors } from "../../shared/errors.js";
 import {
   deviceStatusSampleSchema,
   startDeviceStatusSchema,
+  stopDeviceStatusForDeviceSchema,
   stopDeviceStatusSchema,
 } from "./device-status.schemas.js";
 import {
@@ -59,9 +60,11 @@ export async function deviceStatusRoutes(app: FastifyInstance): Promise<void> {
   // Desligar "Bateria e conexão" no aparelho: revoga tudo que tem esta sessão
   // como origem, inclusive o que o app ainda não restaurou. Sempre permitido.
   app.post("/me/device-status/stop", async (request) => {
+    const input = stopDeviceStatusForDeviceSchema.parse(request.body ?? {});
     return stopDeviceStatusForCurrentSession(
       app.db,
       { userId: request.auth.userId, sessionId: request.auth.sessionId },
+      input,
       { ...actionOptions(request), now: app.deviceStatus.now() },
     );
   });

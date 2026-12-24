@@ -83,7 +83,12 @@ opaco e vinculado à atividade; sozinho, não autoriza nada.
 - Desligar "Bateria e conexão" chama `POST /me/device-status/stop`, que revoga
   **todos** os compartilhamentos com esta sessão como origem, inclusive os que
   o app ainda não restaurou na memória (ex.: depois de reiniciar). Sem rede, a
-  chamada é repetida no resync e nada é retomado até confirmar.
+  chamada é repetida no resync e nada é retomado até confirmar. Reenviada
+  depois de um novo login, ela leva `sourceSessionId` (a sessão que revogou) e
+  `startedBefore` (o instante da revogação, com 2 min de folga para o relógio
+  estimado): nunca alcança outra sessão, outra conta ou um compartilhamento
+  autorizado depois. Enquanto ela estiver pendente, nenhuma ativação acontece
+  nesta sessão.
 - Revogação com `shareId` só encerra aquele compartilhamento: uma revogação
   atrasada do aparelho antigo não derruba o novo.
 
@@ -155,12 +160,40 @@ fechado ou instabilidade do SafeCircle.
   `ACCESS_BACKGROUND_LOCATION`.
 - **Sem fila:** falha de rede descarta a amostra. Na reconexão o app lê a
   bateria de novo e envia só o estado vigente.
-- **Revogação offline:** a coleta para na hora (timers e ouvintes removidos
-  antes de qualquer rede). A revogação é repetida quando a comunicação volta.
-  Até lá o servidor não sabe dela; a amostra que já existia continua visível
-  até ficar STALE, a atividade terminar ou a retenção de 24 h passar. Se o
-  processo do app for encerrado antes de reconectar, a revogação pendente se
-  perde (fica só em memória). A atividade ou a retenção encerram o resto.
+- **Revogação offline (durável):** a coleta para na hora (timers e ouvintes
+  removidos antes de qualquer rede). Antes de tentar a rede, a revogação é
+  gravada no **registro de revogações pendentes**
+  (`apps/mobile/src/device-status/revocation-ledger.ts`), que sobrevive ao app
+  encerrado e ao aparelho reiniciado:
+  - **o que guarda:** só identificadores — `shareId` (o compartilhamento
+    revogado), atividade, sessão de login de origem e instante. Nunca
+    bateria, localização, telemetria ou token;
+  - **onde:** expo-secure-store, uma chave por conta
+    (`safecircle.deviceStatusRevocations.<userId>`). Outra conta no mesmo
+    aparelho nunca lê nem reenvia; voltar à conta reenvia as pendências dela;
+  - **quando reenvia:** no login/abertura do app, ao voltar ao primeiro plano,
+    ao reconectar o realtime e antes de qualquer ativação — por eventos, nunca
+    por timer, uma tentativa por gatilho (sem laço);
+  - **quando sai:** só com resposta autoritativa do servidor (revogado, ou já
+    encerrado/trocado) ou prova de que é inaplicável (atividade ou acesso
+    inexistente, 403/404, API sem o recurso). Rede, 5xx, 401, 408 e 429
+    mantêm a pendência;
+  - **prioridade:** com revogação pendente da atividade (ou do aparelho), a
+    ativação resolve a revogação primeiro e, sem rede, não ativa; a retomada
+    automática fica bloqueada; o compartilhamento revogado nunca mais envia;
+  - **falha de armazenamento:** leitura que falha deixa o app no lado seguro
+    (nada é retomado sozinho no processo); escrita que falha mantém a revogação
+    em memória e tentada na hora — só a durabilidade se perde;
+  - **limite:** até 10 pendências por conta (o secure-store prefere valores
+    pequenos); acima disso, as revogações de compartilhamento mais antigas são
+    descartadas, nunca a do aparelho inteiro;
+  - **exclusão de conta:** o registro da conta é apagado.
+
+  Até a reconexão o servidor não sabe da revogação: a amostra que já existia
+  continua visível ao grupo até ficar STALE, a atividade terminar ou a
+  retenção de 24 h passar. A tela do dono avisa que a confirmação depende da
+  volta da conexão.
+
 - Para tudo: fim da atividade, revogação, logout, perda de acesso, outra origem,
   recurso desligado ou API sem suporte.
 

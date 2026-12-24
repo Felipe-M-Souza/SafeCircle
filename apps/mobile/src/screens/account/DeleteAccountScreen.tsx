@@ -8,6 +8,7 @@ import { strings, translateApiError } from "../../i18n/pt-BR";
 import { ApiError, type AccountDeletionPreview } from "../../lib/api";
 import { colors } from "../../theme/colors";
 import type { Nav } from "../../navigation/types";
+import { revocationLedger } from "../../device-status/revocation-ledger";
 
 type Step = "review" | "password" | "confirm";
 
@@ -22,7 +23,8 @@ type Step = "review" | "password" | "confirm";
  * volta para a tela pública. Não há reconexão: a conta não existe mais.
  */
 export function DeleteAccountScreen({ nav }: { nav: Nav }): React.JSX.Element {
-  const { api, signOut } = useAuth();
+  const { api, signOut, user } = useAuth();
+  const deletedUserId = user?.id ?? null;
   const t = strings.accountDeletion;
 
   const [preview, setPreview] = useState<AccountDeletionPreview | null>(null);
@@ -85,6 +87,8 @@ export function DeleteAccountScreen({ nav }: { nav: Nav }): React.JSX.Element {
       await api.deleteAccount(password);
       // A conta acabou: limpa a sessão local; o logout remoto falha (401) e é ignorado.
       await signOut();
+      // ADR 0020: revogações pendentes desta conta não têm mais o que revogar.
+      if (deletedUserId) await revocationLedger.clear(deletedUserId);
     } catch (error) {
       if (error instanceof ApiError && error.code === "INVALID_CREDENTIALS") {
         setPasswordError(strings.errors.INVALID_CREDENTIALS);

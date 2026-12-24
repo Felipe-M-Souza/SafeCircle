@@ -8,6 +8,7 @@ import { AlertDetailsScreen } from "../alerts/AlertDetailsScreen";
 import { DISCREET_COUNTDOWN_MS } from "../../components/DiscreetSosTrigger";
 import { DEFAULT_HOLD_DURATION_MS } from "../../components/useHoldGesture";
 import { resetDeviceStatusRegistry } from "../../device-status/DeviceStatusController";
+import { revocationLedger } from "../../device-status/revocation-ledger";
 import {
   ApiError,
   type DeviceStatusStart,
@@ -281,5 +282,62 @@ describe("Status de bateria nos fluxos de SOS e trajeto", () => {
     });
     expect(await screen.findByTestId("device-status-battery")).toHaveTextContent("Bateria: 64%");
     expect(api.getDeviceStatus).toHaveBeenCalledWith("journey", "journey-2");
+  });
+
+  it("(15) revogação pendente sem rede e armazenamento falhando: SOS normal e discreto seguem iguais", async () => {
+    preferences({ discreet: true, deviceStatus: true });
+    const failing = {
+      getItem: async () => {
+        throw new Error("leitura falhou");
+      },
+      setItem: async () => {
+        throw new Error("escrita falhou");
+      },
+      deleteItem: async () => {
+        throw new Error("escrita falhou");
+      },
+    };
+    revocationLedger.reset(failing);
+    await revocationLedger.bind(testUser.id, null);
+    await revocationLedger.add({
+      type: "device",
+      sessionId: null,
+      startedBefore: new Date().toISOString(),
+      createdAt: new Date().toISOString(),
+    });
+    const normal = makeAlert({ id: "alert-n2" });
+    const discreet = makeAlert({ id: "alert-d2", activationMode: "DISCREET" });
+    const api = createMockApi({
+      listGroups: jest.fn(async () => [familia]),
+      createAlert: jest.fn().mockResolvedValueOnce(normal).mockResolvedValueOnce(discreet),
+      stopDeviceStatusForThisDevice: jest.fn(async () => {
+        throw new ApiError("NETWORK", "offline", 0);
+      }),
+    });
+    const nav = createMockNav();
+    const view = await renderWithAuth(<AuthenticatedHomeScreen nav={nav} />, { api });
+
+    await fireEvent(await screen.findByTestId("sos-button"), "pressIn");
+    await advance(DEFAULT_HOLD_DURATION_MS);
+    await waitFor(() =>
+      expect(nav.navigate).toHaveBeenCalledWith({
+        name: "alertDetails",
+        alertId: "alert-n2",
+        justActivated: true,
+      }),
+    );
+    await view.unmount();
+
+    await renderWithAuth(<AuthenticatedHomeScreen nav={createMockNav()} />, { api });
+    const area = await screen.findByTestId("discreet-sos");
+    jest.mocked(api.listAlerts).mockResolvedValue([discreet]);
+    await fireEvent(area, "pressIn");
+    await advance(DEFAULT_HOLD_DURATION_MS);
+    await advance(DISCREET_COUNTDOWN_MS);
+    expect(await screen.findByText("Solicitação enviada.")).toBeOnTheScreen();
+    expect(api.createAlert).toHaveBeenCalledTimes(2);
+    // A bateria não começa enquanto a revogação do aparelho não for confirmada.
+    await advance(60_000);
+    expect(api.startDeviceStatus).not.toHaveBeenCalled();
   });
 });

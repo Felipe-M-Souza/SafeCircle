@@ -9,6 +9,7 @@ import {
   markDeviceStatusUnsupported,
   type DeviceStatusSnapshot,
 } from "../device-status/DeviceStatusController";
+import { revocationLedger } from "../device-status/revocation-ledger";
 import { strings } from "../i18n/pt-BR";
 import { ApiError, type DeviceStatusActivityKind, type DeviceStatusView } from "../lib/api";
 import { formatTime } from "../lib/time";
@@ -78,6 +79,17 @@ function ActivityDeviceStatus({
   const mounted = useRef(true);
   const resumeTried = useRef(false);
   const requestGeneration = useRef(0);
+  // Revogação deste aparelho ainda sem confirmação do servidor (registro durável).
+  const [revocationPending, setRevocationPending] = useState(
+    () => isOwner && revocationLedger.hasActivityRevocation(kind, activityId),
+  );
+  useEffect(() => {
+    if (!isOwner) return undefined;
+    const refresh = () =>
+      setRevocationPending(revocationLedger.hasActivityRevocation(kind, activityId));
+    refresh();
+    return revocationLedger.subscribe(refresh);
+  }, [isOwner, kind, activityId]);
 
   useEffect(() => {
     mounted.current = true;
@@ -220,9 +232,19 @@ function ActivityDeviceStatus({
     <View style={styles.card} testID="device-status">
       <Text style={styles.title}>{t.sectionTitle}</Text>
       {view === null ? null : renderBody()}
+      {view && view.battery && status !== "STOPPED" ? (
+        <Text style={styles.note} testID="device-status-not-safety">
+          {t.notSafetyConfirmation}
+        </Text>
+      ) : null}
       {viewerOffline ? (
         <Text style={styles.note} testID="device-status-viewer-offline">
           {t.viewerOffline}
+        </Text>
+      ) : null}
+      {revocationPending && activityOpen ? (
+        <Text style={styles.note} testID="device-status-revocation-pending">
+          {t.ownerRevocationPending}
         </Text>
       ) : null}
       {renderOwnerControls()}

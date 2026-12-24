@@ -159,7 +159,12 @@ describe("DeviceStatusSection", () => {
     expect(screen.getByTestId("device-status-last")).toHaveTextContent(
       `Última comunicação às ${formatTime("2026-12-24T11:59:42.000Z")}.`,
     );
-    expect(screen.getByText(/Não significa que o celular desligou/)).toBeOnTheScreen();
+    expect(
+      screen.getByText(/Não significa necessariamente que o celular está sem internet, que desligou/),
+    ).toBeOnTheScreen();
+    expect(screen.getByTestId("device-status-not-safety")).toHaveTextContent(
+      "Bateria e comunicação recentes não confirmam que a pessoa está em segurança.",
+    );
     expect(
       screen.queryByText(/OFFLINE|desligado\.|bateria acabou|em perigo/i),
     ).not.toBeOnTheScreen();

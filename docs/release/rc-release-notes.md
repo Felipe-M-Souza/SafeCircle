@@ -142,6 +142,9 @@ deploy, sem build e sem mudança no teste interno 0.1.0 (6).
   24 h. Nada de rede, operadora, IP ou identificador de hardware. Nenhum push.
 - **Compatibilidade:** o app 0.1.0 (6) continua igual; o app novo esconde a
   seção contra uma API sem o recurso.
+- **Revogação offline durável:** parar sem conexão é gravado no aparelho (só
+  identificadores, por conta) e confirmado com o servidor quando a conexão
+  volta, mesmo se o app for fechado ou o celular reiniciar.
 - **Limitação:** com a tela bloqueada, só envia se a localização ao vivo estiver
   ligada; app fechado não envia.
 - **Migration:** `0014_activity_device_status`, só adições. **Dependência:**

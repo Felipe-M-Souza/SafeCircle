@@ -24,6 +24,7 @@ import {
   resetDeviceStatusRegistry,
 } from "../DeviceStatusController";
 import { DeviceStatusLifecycle } from "../DeviceStatusLifecycle";
+import { revocationLedger } from "../revocation-ledger";
 
 const mockedGetItem = jest.mocked(SecureStore.getItemAsync);
 const PREF_KEY = `safecircle.deviceStatus.${testUser.id}`;
@@ -40,8 +41,14 @@ async function flush() {
   });
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   resetDeviceStatusRegistry();
+  revocationLedger.reset({
+    getItem: async () => null,
+    setItem: async () => undefined,
+    deleteItem: async () => undefined,
+  });
+  await revocationLedger.bind(testUser.id, null);
   consent(false);
 });
 afterEach(() => {

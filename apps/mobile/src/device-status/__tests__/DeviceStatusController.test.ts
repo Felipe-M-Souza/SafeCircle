@@ -1,5 +1,24 @@
 import { ApiError, type DeviceChargingState, type DeviceStatusStart } from "../../lib/api";
 import type { BatterySnapshot } from "../battery";
+import { revocationLedger, type LedgerStorage } from "../revocation-ledger";
+
+const SESSION_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+function memoryStorage(initial: Record<string, string> = {}): LedgerStorage & {
+  data: Map<string, string>;
+} {
+  const data = new Map(Object.entries(initial));
+  return {
+    data,
+    getItem: async (key) => data.get(key) ?? null,
+    setItem: async (key, value) => {
+      data.set(key, value);
+    },
+    deleteItem: async (key) => {
+      data.delete(key);
+    },
+  };
+}
 import {
   DeviceStatusController,
   hasPendingDeviceRevocation,
@@ -104,10 +123,12 @@ async function advance(ms: number) {
 }
 
 describe("DeviceStatusController", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.useFakeTimers();
     jest.setSystemTime(new Date("2026-12-24T12:00:00.000Z"));
     resetDeviceStatusRegistry();
+    revocationLedger.reset(memoryStorage());
+    await revocationLedger.bind("user-1", SESSION_A);
   });
   afterEach(() => {
     jest.useRealTimers();

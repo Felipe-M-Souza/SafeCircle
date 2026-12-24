@@ -15,6 +15,7 @@ import {
   resolveParams,
   type ClientDeviceStatusParams,
 } from "./device-status-params";
+import { revocationLedger, type Revocation, type ShareRevocation } from "./revocation-ledger";
 
 /**
  * Compartilhamento de bateria e conectividade de UMA atividade (ADR 0020).
@@ -35,8 +36,10 @@ import {
  *
  * Interrupção: revogação, fim da atividade, perda de acesso, outra origem,
  * logout e recurso desligado. Todo timer e ouvinte é removido na hora. A
- * revogação feita sem conexão para a coleta imediatamente e é repetida no
- * servidor quando a comunicação volta (até lá o servidor não sabe dela).
+ * revogação é gravada no registro DURÁVEL (`revocation-ledger`) antes de
+ * qualquer rede: sem conexão, a coleta para imediatamente e a revogação é
+ * repetida quando a comunicação volta — inclusive depois de o app ser
+ * encerrado ou o aparelho reiniciar. Até lá o servidor não sabe dela.
  */
 
 export type DeviceStatusState =
@@ -60,7 +63,10 @@ export interface DeviceStatusDeps {
   serverNow?: () => number;
 }
 
-type Api = Pick<ApiClient, "startDeviceStatus" | "sendDeviceStatus" | "stopDeviceStatus">;
+type Api = Pick<ApiClient, "startDeviceStatus" | "sendDeviceStatus" | "stopDeviceStatus"> &
+  Partial<Pick<ApiClient, "stopDeviceStatusForThisDevice">>;
+type RevocationApi = Pick<ApiClient, "stopDeviceStatus"> &
+  Partial<Pick<ApiClient, "stopDeviceStatusForThisDevice">>;
 type Listener = (snapshot: DeviceStatusSnapshot) => void;
 
 /** API sem suporte ou recurso desligado: não insistir por um tempo. */
@@ -101,8 +107,6 @@ export class DeviceStatusController {
   private lastAttemptAt = 0;
   private inFlight = false;
   private lastSent: BatterySnapshot | null = null;
-  /** Revogação que não chegou ao servidor (sem conexão): repetida no resync. */
-  private pendingRevocation: string | null = null;
   /** Revogação enviada e ainda sem resposta: ativar de novo espera por ela. */
   private revocationInFlight: Promise<void> | null = null;
   /**
@@ -177,34 +181,25 @@ export class DeviceStatusController {
     const generation = ++this.startGeneration;
     const superseded = () => generation !== this.startGeneration;
     this.update({ state: "STARTING", degraded: false });
+    // O registro durável precisa estar carregado: pode haver revogação de antes
+    // de o app ser encerrado.
+    if (!revocationLedger.isReady()) {
+      await revocationLedger.whenReady();
+      if (superseded() || !this.wanted) return false;
+    }
     // Revogação em voo: espera a resposta antes de qualquer outra coisa.
     if (this.revocationInFlight) {
       await this.revocationInFlight;
       if (superseded() || !this.wanted) return false;
     }
-    // Revogação anterior ainda não confirmada pelo servidor: resolve ANTES de
-    // ativar. Senão a ativação (idempotente na mesma sessão) devolveria o
-    // compartilhamento antigo e a revogação atrasada o derrubaria depois.
-    if (this.pendingRevocation) {
-      const pending = this.pendingRevocation;
-      try {
-        await this.api.stopDeviceStatus(this.kind, this.activityId, pending);
-        if (this.pendingRevocation === pending) this.pendingRevocation = null;
-      } catch (error) {
-        if (superseded()) return false;
-        if (isNetworkError(error)) {
-          this.update({ state: "IDLE", degraded: true });
-          return false;
-        }
-        if (this.pendingRevocation === pending) this.pendingRevocation = null;
-      }
+    // Revogação ainda não confirmada (desta atividade ou do aparelho inteiro):
+    // resolve ANTES de ativar. Senão a ativação (idempotente na mesma sessão)
+    // devolveria o compartilhamento antigo e a revogação atrasada o derrubaria
+    // depois. Sem rede, não ativa.
+    if (this.hasBlockingRevocation()) {
+      await reconcileRevocations(this.api);
       if (superseded() || !this.wanted) return false;
-    }
-    // Revogação do aparelho inteiro (preferência desligada) pendente ou em voo.
-    if (hasDeviceRevocationWork()) {
-      const deviceSettled = await settleDeviceRevocation();
-      if (superseded() || !this.wanted) return false;
-      if (!deviceSettled) {
+      if (this.hasBlockingRevocation()) {
         this.update({ state: "IDLE", degraded: true });
         return false;
       }
@@ -242,9 +237,7 @@ export class DeviceStatusController {
     if (superseded() && this.wanted) return false;
     // A pessoa revogou enquanto a ativação estava em voo.
     if (superseded() || !this.wanted) {
-      void this.api.stopDeviceStatus(this.kind, this.activityId, response.shareId).catch(() => {
-        this.pendingRevocation = response.shareId;
-      });
+      void this.revokeOrphan(response.shareId);
       return false;
     }
 
@@ -317,6 +310,11 @@ export class DeviceStatusController {
     reason: "start" | "interval" | "tick" | "foreground" | "change" | "resync",
   ): Promise<void> {
     if (!this.isActive() || this.inFlight || !this.shareId) return;
+    // Compartilhamento com revogação registrada: nunca mais envia por ele.
+    if (revocationLedger.hasShareRevocation(this.shareId)) {
+      await this.stop({ notifyBackend: false });
+      return;
+    }
     const sinceLast = this.now() - this.lastAttemptAt;
     const minimum =
       reason === "change"
@@ -429,11 +427,28 @@ export class DeviceStatusController {
 
   /** Revoga um compartilhamento que ninguém autorizou manter; sem rede, fica pendente. */
   private async revokeOrphan(orphanShareId: string): Promise<void> {
-    try {
-      await this.api.stopDeviceStatus(this.kind, this.activityId, orphanShareId);
-    } catch (error) {
-      if (isNetworkError(error)) this.pendingRevocation = orphanShareId;
-    }
+    const entry = this.shareRevocation(orphanShareId);
+    await revocationLedger.add(entry);
+    await attemptRevocation(this.api, entry);
+  }
+
+  private shareRevocation(shareId: string): ShareRevocation {
+    return {
+      type: "share",
+      shareId,
+      kind: this.kind,
+      activityId: this.activityId,
+      sessionId: revocationLedger.currentSessionId(),
+      createdAt: new Date(this.now()).toISOString(),
+    };
+  }
+
+  /** Revogação pendente que impede ativar ou retomar ESTA atividade. */
+  private hasBlockingRevocation(): boolean {
+    return (
+      revocationLedger.hasActivityRevocation(this.kind, this.activityId) ||
+      revocationLedger.hasDeviceRevocation()
+    );
   }
 
   /**
@@ -442,7 +457,16 @@ export class DeviceStatusController {
    * pessoa parou aqui — mesmo com a revogação ainda pendente —, nunca retoma.
    */
   canAutoResume(): boolean {
-    return this.snapshot.state === "IDLE" && !this.wanted && this.pendingRevocation === null;
+    return (
+      this.snapshot.state === "IDLE" &&
+      !this.wanted &&
+      this.revocationInFlight === null &&
+      // Registro durável carregado e legível: sem saber se havia revogação
+      // pendente (falha de leitura), não retoma nada sozinho.
+      revocationLedger.isReady() &&
+      !revocationLedger.readFailed &&
+      !this.hasBlockingRevocation()
+    );
   }
 
   private async handleSendError(error: unknown): Promise<void> {
@@ -478,20 +502,15 @@ export class DeviceStatusController {
       this.update({ state: options.state ?? "STOPPED", degraded: false });
     }
     if (options.notifyBackend && shareId) {
-      // Registrada ANTES de esperar a rede: uma reativação nesse intervalo vê a
-      // revogação e espera por ela (a ativação é idempotente na mesma sessão e
-      // devolveria o compartilhamento que está sendo revogado).
-      this.pendingRevocation = shareId;
-      const attempt = this.api.stopDeviceStatus(this.kind, this.activityId, shareId).then(
-        () => {
-          if (this.pendingRevocation === shareId) this.pendingRevocation = null;
-        },
-        (error: unknown) => {
-          if (!isNetworkError(error) && this.pendingRevocation === shareId) {
-            this.pendingRevocation = null;
-          }
-        },
-      );
+      // Registrada (e gravada) ANTES de esperar a rede: sobrevive ao app ser
+      // encerrado, e uma reativação nesse intervalo vê a revogação e espera por
+      // ela (a ativação é idempotente na mesma sessão e devolveria o
+      // compartilhamento que está sendo revogado).
+      const entry = this.shareRevocation(shareId);
+      const attempt = (async () => {
+        await revocationLedger.add(entry);
+        await attemptRevocation(this.api, entry);
+      })();
       this.revocationInFlight = attempt;
       await attempt;
       if (this.revocationInFlight === attempt) this.revocationInFlight = null;
@@ -500,15 +519,7 @@ export class DeviceStatusController {
 
   /** Volta ao app ou reconexão: reconcilia revogação, retoma ou envia agora. */
   async resync(): Promise<void> {
-    if (this.pendingRevocation) {
-      const shareId = this.pendingRevocation;
-      try {
-        await this.api.stopDeviceStatus(this.kind, this.activityId, shareId);
-        this.pendingRevocation = null;
-      } catch (error) {
-        if (!isNetworkError(error)) this.pendingRevocation = null;
-      }
-    }
+    await reconcileRevocations(this.api);
     if (this.isActive()) {
       await this.sendNow("resync");
     } else if (this.wanted && this.snapshot.state === "IDLE") {
@@ -516,9 +527,9 @@ export class DeviceStatusController {
     }
   }
 
-  /** Só para testes. */
+  /** Revogação desta atividade ainda sem confirmação do servidor. */
   hasPendingRevocation(): boolean {
-    return this.pendingRevocation !== null;
+    return revocationLedger.hasActivityRevocation(this.kind, this.activityId);
   }
 }
 
@@ -550,65 +561,94 @@ export function findDeviceStatusController(
   return controllers.get(`${kind}:${activityId}`) ?? null;
 }
 
-/**
- * Revogação de TODO o aparelho pendente (desligou a preferência sem conexão):
- * repetida no resync. Até confirmar, nada é retomado automaticamente.
- */
-let pendingDeviceRevocation: Pick<ApiClient, "stopDeviceStatusForThisDevice"> | null = null;
+/** Tolerância do instante da revogação do aparelho (relógio estimado). */
+export const DEVICE_REVOCATION_CLOCK_TOLERANCE_MS = 2 * 60 * 1000;
 
 export function hasPendingDeviceRevocation(): boolean {
-  return pendingDeviceRevocation !== null;
+  return revocationLedger.hasDeviceRevocation();
 }
 
 /**
- * A pessoa desligou "Bateria e conexão": para a coleta local na hora e revoga
- * no servidor tudo que tem esta sessão como origem — inclusive compartilhamentos
- * que o app ainda não restaurou (ex.: depois de reiniciar).
+ * Resposta que prova que não há mais o que revogar: compartilhamento já
+ * encerrado ou trocado (200), atividade/acesso inexistente ou proibido (4xx),
+ * API sem o recurso (404). Rede, 5xx, 401 (sessão a renovar), 408 e 429 não
+ * provam nada: a revogação continua pendente.
  */
-export async function revokeAllDeviceStatusForThisDevice(
-  api: Pick<ApiClient, "stopDeviceStatusForThisDevice">,
-): Promise<void> {
-  pendingDeviceRevocation = api;
-  await stopAllDeviceStatus({ notifyBackend: true });
-  await reconcileDeviceRevocation();
+function isDefinitiveAnswer(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    !isNetworkError(error) &&
+    error.status !== 401 &&
+    error.status !== 408 &&
+    error.status !== 429
+  );
 }
 
-let deviceRevocationInFlight: Promise<void> | null = null;
+/** Uma tentativa; remove do registro só com resposta autoritativa. */
+async function attemptRevocation(api: RevocationApi, entry: Revocation): Promise<boolean> {
+  try {
+    if (entry.type === "share") {
+      await api.stopDeviceStatus(entry.kind, entry.activityId, entry.shareId);
+    } else {
+      if (!api.stopDeviceStatusForThisDevice) return false;
+      await api.stopDeviceStatusForThisDevice({
+        ...(entry.sessionId ? { sourceSessionId: entry.sessionId } : {}),
+        startedBefore: entry.startedBefore,
+      });
+    }
+  } catch (error) {
+    if (!isDefinitiveAnswer(error)) return false;
+  }
+  await revocationLedger.remove(entry);
+  return true;
+}
 
-/** Uma revogação do aparelho por vez; chamadas concorrentes esperam a mesma. */
-function reconcileDeviceRevocation(): Promise<void> {
-  if (deviceRevocationInFlight) return deviceRevocationInFlight;
-  const api = pendingDeviceRevocation;
-  if (!api) return Promise.resolve();
-  const attempt = (async () => {
+let reconcileInFlight: Promise<void> | null = null;
+
+/**
+ * Reenvia as revogações pendentes da conta atual, uma vez cada. Disparado por
+ * eventos (ativar, voltar ao app, reconectar, login) — nunca por timer, então
+ * não há laço de tentativas. Chamadas concorrentes esperam a mesma rodada.
+ */
+export function reconcileRevocations(api: RevocationApi): Promise<void> {
+  if (reconcileInFlight) return reconcileInFlight;
+  const round = (async () => {
     try {
-      await api.stopDeviceStatusForThisDevice();
-      if (pendingDeviceRevocation === api) pendingDeviceRevocation = null;
-    } catch (error) {
-      // Sem rede: tenta de novo no próximo resync. API antiga/recurso desligado
-      // (404) ou qualquer resposta definitiva: não há o que revogar.
-      if (!isNetworkError(error) && pendingDeviceRevocation === api) pendingDeviceRevocation = null;
+      await revocationLedger.whenReady();
+      for (const entry of revocationLedger.list()) {
+        await attemptRevocation(api, entry);
+      }
     } finally {
-      deviceRevocationInFlight = null;
+      reconcileInFlight = null;
     }
   })();
-  deviceRevocationInFlight = attempt;
-  return attempt;
+  reconcileInFlight = round;
+  return round;
 }
 
 /**
- * Antes de ativar: a revogação do aparelho inteiro (preferência desligada)
- * precisa terminar, senão ela derrubaria o compartilhamento recém-autorizado.
- * `false` quando ela continua pendente (sem rede).
+ * A pessoa desligou "Bateria e conexão": registra (de forma durável) a
+ * revogação de tudo que esta sessão compartilha, para a coleta local na hora e
+ * avisa o servidor — inclusive sobre compartilhamentos que o app ainda não
+ * restaurou depois de reiniciar.
  */
-function hasDeviceRevocationWork(): boolean {
-  return pendingDeviceRevocation !== null || deviceRevocationInFlight !== null;
-}
-
-async function settleDeviceRevocation(): Promise<boolean> {
-  if (!hasDeviceRevocationWork()) return true;
-  await reconcileDeviceRevocation();
-  return pendingDeviceRevocation === null;
+export async function revokeAllDeviceStatusForThisDevice(
+  api: RevocationApi,
+  now: number = estimatedServerNow(),
+): Promise<void> {
+  // Registro síncrono quando já carregado: uma ativação logo em seguida já vê
+  // a revogação pendente.
+  if (!revocationLedger.isReady()) await revocationLedger.whenReady();
+  await revocationLedger.add({
+    type: "device",
+    sessionId: revocationLedger.currentSessionId(),
+    // Folga para o erro do relógio estimado: enquanto esta revogação estiver
+    // pendente, nenhuma ativação nesta sessão acontece (ver `start`).
+    startedBefore: new Date(now + DEVICE_REVOCATION_CLOCK_TOLERANCE_MS).toISOString(),
+    createdAt: new Date(now).toISOString(),
+  });
+  await stopAllDeviceStatus({ notifyBackend: true });
+  await reconcileRevocations(api);
 }
 
 /** Logout / sessão inválida / preferência desligada: para tudo. */
@@ -618,8 +658,8 @@ export async function stopAllDeviceStatus(
   await Promise.all([...controllers.values()].map((controller) => controller.stop(options)));
 }
 
-export async function resyncAllDeviceStatus(): Promise<void> {
-  await reconcileDeviceRevocation();
+export async function resyncAllDeviceStatus(api?: RevocationApi): Promise<void> {
+  if (api) await reconcileRevocations(api);
   await Promise.all([...controllers.values()].map((controller) => controller.resync()));
 }
 
@@ -628,6 +668,6 @@ export function resetDeviceStatusRegistry(): void {
   for (const controller of controllers.values()) void controller.stop();
   controllers.clear();
   unsupportedUntil = 0;
-  pendingDeviceRevocation = null;
-  deviceRevocationInFlight = null;
+  reconcileInFlight = null;
+  revocationLedger.reset();
 }

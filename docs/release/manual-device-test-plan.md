@@ -578,13 +578,16 @@ Android e se a economia de bateria estava ligada.
 
 ### DEVICE-STATUS-ANDROID-07 — revogar ou encerrar
 
-| Passo | Ação                                                  | Esperado                                                                  | AF           |
-| ----- | ----------------------------------------------------- | ------------------------------------------------------------------------- | ------------ |
-| 1     | A: PARAR DE COMPARTILHAR BATERIA                      | B vê "Compartilhamento de bateria encerrado." em segundos; a amostra some | NOT EXECUTED |
-| 2     | A: COMPARTILHAR de novo e, depois, encerrar o alerta  | Mesmo resultado                                                           | NOT EXECUTED |
-| 3     | A: em modo avião, PARAR; depois religar a rede        | Coleta para na hora; ao reconectar, B vê "encerrado"                      | NOT EXECUTED |
-| 4     | A: desligar "Bateria e conexão" na Home com SOS ativo | O compartilhamento para                                                   | NOT EXECUTED |
-| 5     | A: sair da conta com SOS ativo                        | B vê "encerrado"                                                          | NOT EXECUTED |
+| Passo | Ação                                                                                                               | Esperado                                                                                    | AF           |
+| ----- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- | ------------ |
+| 1     | A: PARAR DE COMPARTILHAR BATERIA                                                                                   | B vê "Compartilhamento de bateria encerrado." em segundos; a amostra some                   | NOT EXECUTED |
+| 2     | A: COMPARTILHAR de novo e, depois, encerrar o alerta                                                               | Mesmo resultado                                                                             | NOT EXECUTED |
+| 3     | A: em modo avião, PARAR; depois religar a rede                                                                     | Coleta para na hora; ao reconectar, B vê "encerrado"                                        | NOT EXECUTED |
+| 4     | A: desligar "Bateria e conexão" na Home com SOS ativo                                                              | O compartilhamento para                                                                     | NOT EXECUTED |
+| 5     | A: sair da conta com SOS ativo                                                                                     | B vê "encerrado"                                                                            | NOT EXECUTED |
+| 6     | A: modo avião; PARAR; **fechar o app** (remover dos recentes) e **reiniciar o celular**; abrir o app ainda offline | A mostra "Este celular parou de enviar…"; nenhuma retomada sozinha                          | NOT EXECUTED |
+| 7     | A: religar a rede e abrir o app                                                                                    | B vê "encerrado" sem nenhuma ação extra de A                                                | NOT EXECUTED |
+| 8     | A: offline, desligar "Bateria e conexão"; fechar o app; entrar com **outra conta** e reconectar                    | Nada da conta anterior é enviado; voltar à conta original e reconectar confirma a revogação | NOT EXECUTED |
 
 ### DEVICE-STATUS-ANDROID-08 — consumo de bateria
 

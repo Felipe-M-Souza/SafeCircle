@@ -219,6 +219,8 @@ export const ptBR = {
       "Ativado. Nos próximos SOS e Trajetos Seguros seu grupo verá a bateria e a última comunicação deste celular.",
     disabledMessage:
       "Desativado. Os compartilhamentos em andamento neste celular foram interrompidos.",
+    disabledPendingMessage:
+      "Desativado neste celular, que já parou de enviar. Sem conexão agora: o SafeCircle confirma a interrupção para o grupo assim que a conexão voltar, mesmo se o app for fechado.",
     saveError: "Não foi possível salvar. Tente novamente.",
 
     // Seção da atividade
@@ -242,7 +244,9 @@ export const ptBR = {
     staleTitle: "Sem atualização recente.",
     staleAt: (time: string) => `Última comunicação às ${time}.`,
     staleExplanation:
-      "Isso pode acontecer por falta de conexão, economia de energia do sistema, app fechado ou instabilidade no SafeCircle. Não significa que o celular desligou ou que algo aconteceu.",
+      "Isso pode acontecer por falta de conexão, economia de energia do sistema, app fechado ou instabilidade no SafeCircle. Não significa necessariamente que o celular está sem internet, que desligou ou que algo aconteceu.",
+    notSafetyConfirmation:
+      "Bateria e comunicação recentes não confirmam que a pessoa está em segurança.",
     lastLocation: (time: string) => `Última localização registrada às ${time}.`,
     viewerOffline:
       "Este aparelho está sem conexão com o SafeCircle. As informações acima podem estar desatualizadas.",
@@ -257,6 +261,8 @@ export const ptBR = {
     ownerOtherDevice: "Outro celular seu está compartilhando a bateria nesta atividade.",
     ownerUseThisDevice: "USAR ESTE CELULAR",
     ownerUnsupported: "Este recurso não está disponível no momento.",
+    ownerRevocationPending:
+      "Este celular parou de enviar. A confirmação para o grupo depende da volta da conexão; até lá o grupo pode ver a última informação enviada.",
   },
   realtime: {
     reconnecting: "Reconectando às atualizações em tempo real...",

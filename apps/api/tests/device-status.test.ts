@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { FastifyInstance, LightMyRequestResponse } from "fastify";
 import { createTestApp } from "./helpers/app.js";
 import { createCleaner } from "./helpers/test-db.js";
-import { authHeaders, registerUser, type TestUser } from "./helpers/auth.js";
+import { authHeaders, registerUser, sessionIdOf, type TestUser } from "./helpers/auth.js";
 import { addMember, createGroup } from "./helpers/groups.js";
 import { newIdempotencyKey, postAlert, SYNTHETIC_LOCATION } from "./helpers/alerts.js";
 import { createJourney, journeyAction } from "./helpers/journeys.js";
@@ -708,6 +708,76 @@ describe("Aparelhos, sessões e conta", () => {
     expect(view.status).toBe("RECENT");
     expect(view.battery.level).toBe(44);
     expect((await read(phoneB, "alerts", alertId)).json().viewer.shareId).toBe(shareB);
+  });
+
+  it("revogação do aparelho reenviada depois: vale só para a sessão de origem e até o instante dela", async () => {
+    const alertId = await createSos();
+    const shareOld = await share(owner, "alerts", alertId);
+    const oldSession = sessionIdOf(owner);
+    const revokedAt = clock().toISOString();
+
+    // Novo login (outra sessão) autoriza outra atividade.
+    const phoneB = await loginAgain(owner);
+    const journey = await createJourney(app, owner, groupId);
+    advance(5);
+    const shareNew = (await start(phoneB, "journeys", journey.id)).json().shareId as string;
+    expect(shareNew).toBeTruthy();
+
+    // A revogação persistida da sessão antiga chega pela sessão nova.
+    const res = await app.inject({
+      method: "POST",
+      url: "/me/device-status/stop",
+      headers: authHeaders(phoneB),
+      payload: { sourceSessionId: oldSession, startedBefore: revokedAt },
+    });
+    expect(res.json()).toEqual({ stopped: 1 });
+    expect((await rowsFor(alertId))[0]).toMatchObject({ status: "STOPPED" });
+    expect((await rowsFor(journey.id))[0]).toMatchObject({ status: "ACTIVE" });
+    expect(shareOld).toBeTruthy();
+
+    // Mesma sessão, compartilhamento autorizado DEPOIS do instante: intocado.
+    const later = await app.inject({
+      method: "POST",
+      url: "/me/device-status/stop",
+      headers: authHeaders(phoneB),
+      payload: { startedBefore: revokedAt },
+    });
+    expect(later.json()).toEqual({ stopped: 0 });
+    expect((await rowsFor(journey.id))[0]).toMatchObject({ status: "ACTIVE" });
+
+    // Sessão de OUTRA pessoa: nunca alcança compartilhamentos dela.
+    const memberAlert = await postAlert(app, member, { groupId }, newIdempotencyKey());
+    await share(member, "alerts", memberAlert.json().id);
+    const cross = await app.inject({
+      method: "POST",
+      url: "/me/device-status/stop",
+      headers: authHeaders(owner),
+      payload: { sourceSessionId: sessionIdOf(member) },
+    });
+    expect(cross.json()).toEqual({ stopped: 0 });
+    expect((await rowsFor(memberAlert.json().id))[0]).toMatchObject({ status: "ACTIVE" });
+
+    // Corpo estrito.
+    const bad = await app.inject({
+      method: "POST",
+      url: "/me/device-status/stop",
+      headers: authHeaders(owner),
+      payload: { sourceSessionId: "x", ssid: "rede" },
+    });
+    expect(bad.statusCode).toBe(400);
+  });
+
+  it("revogação por compartilhamento é idempotente e funciona com o recurso desligado ou a atividade encerrada", async () => {
+    const alertId = await createSos();
+    const shareId = await share(owner, "alerts", alertId);
+    await closeAlert(owner, alertId);
+    app.deviceStatus.enabled = false;
+    const phoneB = await loginAgain(owner);
+    for (let i = 0; i < 2; i += 1) {
+      const res = await stop(phoneB, "alerts", alertId, { shareId });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ changed: false });
+    }
   });
 
   it("mesma sessão retoma (start idempotente) a partir da última sequência", async () => {

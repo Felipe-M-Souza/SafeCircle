@@ -44,6 +44,17 @@ export const stopDeviceStatusSchema = z.strictObject({
   shareId: z.string().uuid("Compartilhamento inválido.").optional(),
 });
 
+/**
+ * Revogação do aparelho inteiro. Sem corpo: a sessão atual. Reenviada depois de
+ * reiniciar o app, traz a sessão de origem e o instante da revogação, para nunca
+ * alcançar outra sessão nem compartilhamentos autorizados depois dela.
+ */
+export const stopDeviceStatusForDeviceSchema = z.strictObject({
+  sourceSessionId: z.string().uuid("Sessão inválida.").optional(),
+  startedBefore: z.iso.datetime({ offset: true, message: "Data inválida." }).optional(),
+});
+
+export type StopDeviceStatusForDeviceInput = z.infer<typeof stopDeviceStatusForDeviceSchema>;
 export type ChargingStateValue = (typeof chargingStateValues)[number];
 export type StartDeviceStatusInput = z.infer<typeof startDeviceStatusSchema>;
 export type DeviceStatusSampleInput = z.infer<typeof deviceStatusSampleSchema>;
