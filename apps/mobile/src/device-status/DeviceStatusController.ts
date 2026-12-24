@@ -200,6 +200,15 @@ export class DeviceStatusController {
       }
       if (superseded() || !this.wanted) return false;
     }
+    // Revogação do aparelho inteiro (preferência desligada) pendente ou em voo.
+    if (hasDeviceRevocationWork()) {
+      const deviceSettled = await settleDeviceRevocation();
+      if (superseded() || !this.wanted) return false;
+      if (!deviceSettled) {
+        this.update({ state: "IDLE", degraded: true });
+        return false;
+      }
+    }
     let response;
     const startSentAt = this.now();
     try {
@@ -540,17 +549,42 @@ export async function revokeAllDeviceStatusForThisDevice(
   await reconcileDeviceRevocation();
 }
 
-async function reconcileDeviceRevocation(): Promise<void> {
+let deviceRevocationInFlight: Promise<void> | null = null;
+
+/** Uma revogação do aparelho por vez; chamadas concorrentes esperam a mesma. */
+function reconcileDeviceRevocation(): Promise<void> {
+  if (deviceRevocationInFlight) return deviceRevocationInFlight;
   const api = pendingDeviceRevocation;
-  if (!api) return;
-  try {
-    await api.stopDeviceStatusForThisDevice();
-    if (pendingDeviceRevocation === api) pendingDeviceRevocation = null;
-  } catch (error) {
-    // Sem rede: tenta de novo no próximo resync. API antiga/recurso desligado
-    // (404) ou qualquer resposta definitiva: não há o que revogar.
-    if (!isNetworkError(error) && pendingDeviceRevocation === api) pendingDeviceRevocation = null;
-  }
+  if (!api) return Promise.resolve();
+  const attempt = (async () => {
+    try {
+      await api.stopDeviceStatusForThisDevice();
+      if (pendingDeviceRevocation === api) pendingDeviceRevocation = null;
+    } catch (error) {
+      // Sem rede: tenta de novo no próximo resync. API antiga/recurso desligado
+      // (404) ou qualquer resposta definitiva: não há o que revogar.
+      if (!isNetworkError(error) && pendingDeviceRevocation === api) pendingDeviceRevocation = null;
+    } finally {
+      deviceRevocationInFlight = null;
+    }
+  })();
+  deviceRevocationInFlight = attempt;
+  return attempt;
+}
+
+/**
+ * Antes de ativar: a revogação do aparelho inteiro (preferência desligada)
+ * precisa terminar, senão ela derrubaria o compartilhamento recém-autorizado.
+ * `false` quando ela continua pendente (sem rede).
+ */
+function hasDeviceRevocationWork(): boolean {
+  return pendingDeviceRevocation !== null || deviceRevocationInFlight !== null;
+}
+
+async function settleDeviceRevocation(): Promise<boolean> {
+  if (!hasDeviceRevocationWork()) return true;
+  await reconcileDeviceRevocation();
+  return pendingDeviceRevocation === null;
 }
 
 /** Logout / sessão inválida / preferência desligada: para tudo. */
@@ -571,4 +605,5 @@ export function resetDeviceStatusRegistry(): void {
   controllers.clear();
   unsupportedUntil = 0;
   pendingDeviceRevocation = null;
+  deviceRevocationInFlight = null;
 }

@@ -640,4 +640,46 @@ describe("DeviceStatusController", () => {
     expect(controller.getSnapshot().state).toBe("STOPPED");
     expect(api.sendDeviceStatus).not.toHaveBeenCalled();
   });
+
+  it("(Codex P2) ativar com a revogação do aparelho pendente: revoga antes; sem rede, não ativa", async () => {
+    const stopDeviceStatusForThisDevice = jest
+      .fn()
+      .mockRejectedValueOnce(new ApiError("NETWORK", "offline", 0))
+      .mockRejectedValueOnce(new ApiError("NETWORK", "offline", 0))
+      .mockResolvedValue({ stopped: 0 });
+    const api = { ...makeApi(), stopDeviceStatusForThisDevice };
+    const h = harness();
+    await revokeAllDeviceStatusForThisDevice(api);
+    expect(hasPendingDeviceRevocation()).toBe(true);
+
+    const controller = new DeviceStatusController("alert", "alert-1", api, h.deps);
+    expect(await controller.start()).toBe(false);
+    expect(api.startDeviceStatus).not.toHaveBeenCalled();
+    expect(controller.getSnapshot()).toMatchObject({ state: "IDLE", degraded: true });
+
+    expect(await controller.start()).toBe(true);
+    expect(stopDeviceStatusForThisDevice.mock.invocationCallOrder.at(-1)!).toBeLessThan(
+      api.startDeviceStatus.mock.invocationCallOrder[0]!,
+    );
+    expect(hasPendingDeviceRevocation()).toBe(false);
+  });
+
+  it("ativar com a revogação do aparelho EM VOO espera a resposta", async () => {
+    let resolveAll: (value: { stopped: number }) => void = () => undefined;
+    const stopDeviceStatusForThisDevice = jest.fn(
+      () => new Promise<{ stopped: number }>((r) => (resolveAll = r)),
+    );
+    const api = { ...makeApi(), stopDeviceStatusForThisDevice };
+    const h = harness();
+    const revoking = revokeAllDeviceStatusForThisDevice(api);
+    const controller = new DeviceStatusController("journey", "j-1", api, h.deps);
+    const starting = controller.start();
+    await flush();
+    expect(api.startDeviceStatus).not.toHaveBeenCalled();
+    resolveAll({ stopped: 1 });
+    await revoking;
+    expect(await starting).toBe(true);
+    expect(stopDeviceStatusForThisDevice).toHaveBeenCalledTimes(1);
+    expect(api.startDeviceStatus).toHaveBeenCalledTimes(1);
+  });
 });
