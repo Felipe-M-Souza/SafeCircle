@@ -60,6 +60,7 @@ export const ptBR = {
     ownActiveAlert: "Você tem um alerta ativo neste grupo.",
     viewAlert: "Ver alerta",
     discreetSos: "SOS discreto",
+    deviceStatus: "Bateria e conexão",
   },
   // SOS discreto v1 (ADR 0018). "Discreto" = menos elementos visuais no
   // aparelho de quem pede ajuda; o grupo recebe a emergência normalmente.
@@ -184,6 +185,78 @@ export const ptBR = {
     closed: "Alerta encerrado. Reforços automáticos interrompidos.",
     lastDispatched: (time: string) => `Último repasse às ${time}.`,
     note: "Repassar ao serviço de notificações não garante que a notificação foi entregue, vista ou atendida. Só a resposta de um membro confirma.",
+  },
+  // Status de Bateria e Conectividade v1 (ADR 0020). Nunca afirmar que o
+  // aparelho desligou, que a bateria acabou ou que a pessoa está em perigo, e
+  // nunca usar "OFFLINE" para o aparelho de outra pessoa.
+  deviceStatus: {
+    // Configuração (consentimento prévio)
+    settingsTitle: "Bateria e conexão",
+    settingsIntro:
+      "Permite que seu grupo de confiança veja o nível de bateria do seu celular e quando o SafeCircle recebeu notícias dele pela última vez, durante um SOS ou um Trajeto Seguro.",
+    whatIsSentTitle: "O que é enviado",
+    whatIsSent: [
+      "Nível de bateria (0 a 100%), quando o sistema informa.",
+      "Se o celular está carregando.",
+      "O horário em que o SafeCircle recebeu a última atualização.",
+    ],
+    whatIsNotSent:
+      "Não enviamos nome da rede Wi-Fi, operadora, endereço IP, identificadores do aparelho nem histórico de bateria. Nenhuma permissão nova é pedida.",
+    whoSeesTitle: "Quem vê",
+    whoSees:
+      "Somente os membros atuais do grupo da atividade, enquanto ela estiver aberta. Ao encerrar o SOS ou o trajeto, a informação é apagada. Sem atualização por 24 horas, ela também é apagada.",
+    whenTitle: "Quando é enviado",
+    when: "A cada 30 segundos com o app aberto. Com a tela bloqueada, só enquanto a localização ao vivo estiver ligada; sem ela, o envio para até você voltar ao app. Você pode parar a qualquer momento na tela da atividade.",
+    discreetNote:
+      "No SOS discreto o compartilhamento começa sozinho, sem nenhuma tela ou pergunta durante o gesto, e nada muda na sua tela.",
+    trainingNote: "O teste do gesto do SOS discreto nunca envia bateria nem conexão.",
+    statusLabel: "Compartilhamento automático",
+    statusOn: "ativado",
+    statusOff: "desativado",
+    enable: "ATIVAR",
+    disable: "DESATIVAR",
+    enabledMessage:
+      "Ativado. Nos próximos SOS e Trajetos Seguros seu grupo verá a bateria e a última comunicação deste celular.",
+    disabledMessage:
+      "Desativado. Os compartilhamentos em andamento neste celular foram interrompidos.",
+    saveError: "Não foi possível salvar. Tente novamente.",
+
+    // Seção da atividade
+    sectionTitle: "Bateria e conexão",
+    unavailable: "Informações indisponíveis.",
+    stopped: "Compartilhamento de bateria encerrado.",
+    battery: (level: number) => `Bateria: ${level}%`,
+    batteryLow: (level: number) => `Bateria baixa: ${level}%`,
+    batteryCritical: (level: number) => `Bateria crítica: ${level}%`,
+    lastReported: (level: number) => `Última bateria informada: ${level}%`,
+    levelUnknown: "Nível de bateria não informado pelo aparelho.",
+    charging: "Carregando",
+    full: "Carga completa",
+    notCharging: "Não está carregando",
+    recentAgo: (seconds: number) =>
+      seconds < 5
+        ? "Última comunicação agora há pouco."
+        : seconds < 60
+          ? `Última comunicação há ${seconds} segundos.`
+          : `Última comunicação há ${Math.floor(seconds / 60)} min.`,
+    staleTitle: "Sem atualização recente.",
+    staleAt: (time: string) => `Última comunicação às ${time}.`,
+    staleExplanation:
+      "Isso pode acontecer por falta de conexão, economia de energia do sistema, app fechado ou instabilidade no SafeCircle. Não significa que o celular desligou ou que algo aconteceu.",
+    lastLocation: (time: string) => `Última localização registrada às ${time}.`,
+    viewerOffline:
+      "Este aparelho está sem conexão com o SafeCircle. As informações acima podem estar desatualizadas.",
+    batteryA11y: (level: number) => `Nível de bateria ${level} por cento`,
+    // Dono
+    ownerSharing: "Seu grupo está vendo a bateria e a última comunicação deste celular.",
+    ownerDegraded: "Não foi possível enviar a última atualização. O app tenta de novo sozinho.",
+    ownerOffer:
+      "Compartilhe a bateria e o horário da última comunicação deste celular com o grupo enquanto esta atividade estiver aberta.",
+    ownerStart: "COMPARTILHAR BATERIA E CONEXÃO",
+    ownerStop: "PARAR DE COMPARTILHAR BATERIA",
+    ownerOtherDevice: "Outro celular seu está compartilhando a bateria nesta atividade.",
+    ownerUseThisDevice: "USAR ESTE CELULAR",
+    ownerUnsupported: "Este recurso não está disponível no momento.",
   },
   realtime: {
     reconnecting: "Reconectando às atualizações em tempo real...",
@@ -695,6 +768,10 @@ export const ptBR = {
     // Phase 6 — Localização ao Vivo
     LIVE_LOCATION_NOT_ACTIVE: "O compartilhamento de localização ao vivo não está ativo.",
     LOCATION_UPDATE_TOO_FREQUENT: "Atualizações de localização muito frequentes.",
+    DEVICE_STATUS_UNAVAILABLE: "O status de bateria e conexão não está disponível.",
+    DEVICE_STATUS_OTHER_SOURCE: "Outro celular seu já compartilha a bateria nesta atividade.",
+    DEVICE_STATUS_NOT_ACTIVE: "O compartilhamento de bateria não está ativo neste celular.",
+    DEVICE_STATUS_TOO_FREQUENT: "Atualizações de bateria muito frequentes.",
     // Phase 7 — Check-in de Segurança
     CHECKIN_NOT_FOUND: "Check-in não encontrado.",
     CHECKIN_ALREADY_ACTIVE: "Você já possui um check-in ativo neste grupo.",

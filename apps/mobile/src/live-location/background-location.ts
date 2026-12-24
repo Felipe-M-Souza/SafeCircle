@@ -51,6 +51,35 @@ function deliver(sample: LocationSample): void {
   }
 }
 
+/**
+ * Escuta PASSIVA de "a localização ao vivo acordou o app" (ADR 0020).
+ *
+ * Não liga o GPS, não conta como assinante e não muda frequência nem
+ * precisão: só aproveita a execução que já existe quando a pessoa está
+ * compartilhando a localização (serviço em primeiro plano). É assim que o
+ * status de bateria continua com a tela bloqueada SEM serviço, tarefa ou wake
+ * lock próprios. Sem localização ao vivo ligada, nunca dispara.
+ */
+type TickListener = () => void;
+const tickListeners = new Set<TickListener>();
+
+export function addLocationTickListener(listener: TickListener): () => void {
+  tickListeners.add(listener);
+  return () => {
+    tickListeners.delete(listener);
+  };
+}
+
+function notifyTick(): void {
+  for (const listener of [...tickListeners]) {
+    try {
+      listener();
+    } catch {
+      // Um ouvinte com problema nunca atrapalha a localização.
+    }
+  }
+}
+
 interface LocationTaskData {
   locations?: Location.LocationObject[];
 }
@@ -75,6 +104,7 @@ if (!TaskManager.isTaskDefined(LIVE_LOCATION_TASK)) {
       const sample = toLocationSample(position);
       if (sample) deliver(sample);
     }
+    if (locations.length > 0) notifyTick();
   });
 }
 

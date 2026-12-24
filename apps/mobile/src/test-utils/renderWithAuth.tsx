@@ -1,6 +1,6 @@
 import { render, type RenderResult } from "@testing-library/react-native";
 import { AuthContext, type AuthContextValue } from "../auth/AuthContext";
-import type { ApiClient, AuthUser, EmergencyAlert } from "../lib/api";
+import { ApiError, type ApiClient, type AuthUser, type EmergencyAlert } from "../lib/api";
 import type { Nav } from "../navigation/types";
 import type { RealtimeEvent } from "../realtime/events";
 import { RealtimeContext, type RealtimeContextValue } from "../realtime/RealtimeProvider";
@@ -98,6 +98,18 @@ export function createMockApi(overrides: Partial<ApiClient> = {}): jest.Mocked<A
       latest: null,
     })),
     getLiveLocationHistory: jest.fn(async () => ({ sessionId: null, points: [] })),
+    // ADR 0020: por padrão a API "não oferece" o recurso (como uma API antiga):
+    // a seção some e nada é coletado. Os testes do recurso sobrescrevem.
+    startDeviceStatus: jest.fn(async () => {
+      throw new ApiError("NOT_FOUND", "Rota não encontrada.", 404);
+    }),
+    sendDeviceStatus: jest.fn(async () => {
+      throw new ApiError("NOT_FOUND", "Rota não encontrada.", 404);
+    }),
+    stopDeviceStatus: jest.fn(async () => ({ changed: false })),
+    getDeviceStatus: jest.fn(async () => {
+      throw new ApiError("NOT_FOUND", "Rota não encontrada.", 404);
+    }),
     createCheckin: jest.fn(),
     listMyCheckins: jest.fn(async () => []),
     getCheckin: jest.fn(),

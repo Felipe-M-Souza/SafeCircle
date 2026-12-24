@@ -13,6 +13,7 @@ import {
 } from "../../lib/api";
 import { formatTime } from "../../lib/time";
 import { AlertEscalationSection } from "../../components/AlertEscalationSection";
+import { DeviceStatusSection } from "../../components/DeviceStatusSection";
 import { isLiveLocationEvent, type RealtimeEvent } from "../../realtime/events";
 import { useRealtimeEvents } from "../../realtime/RealtimeProvider";
 import { colors } from "../../theme/colors";
@@ -217,6 +218,13 @@ export function AlertDetailsScreen({
       {alert.escalation ? <AlertEscalationSection escalation={alert.escalation} /> : null}
 
       <LiveLocationSection alert={alert} isCreator={isCreator} />
+
+      <DeviceStatusSection
+        kind="alert"
+        activityId={alert.id}
+        isOwner={isCreator}
+        activityOpen={isActive}
+      />
 
       {isCreator && isActive ? (
         <View style={styles.actions}>

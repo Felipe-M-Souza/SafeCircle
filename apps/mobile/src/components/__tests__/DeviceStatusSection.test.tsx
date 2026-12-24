@@ -1,0 +1,366 @@
+import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
+import { ApiError, type DeviceStatusView } from "../../lib/api";
+import { formatTime } from "../../lib/time";
+import { createMockApi, createMockRealtime, renderWithAuth } from "../../test-utils/renderWithAuth";
+import { resetDeviceStatusRegistry } from "../../device-status/DeviceStatusController";
+import { DeviceStatusSection } from "../DeviceStatusSection";
+
+/**
+ * Seção "Bateria e conexão" (ADR 0020). Relógio simulado: a passagem para
+ * "Sem atualização recente" acontece sem nenhum evento nem nova consulta.
+ */
+
+const NOW = "2026-12-24T12:00:00.000Z";
+
+function view(overrides: Partial<DeviceStatusView> = {}): DeviceStatusView {
+  return {
+    status: "RECENT",
+    battery: { level: 78, band: "NORMAL", chargingState: "NOT_CHARGING" },
+    lastCommunicationAt: "2026-12-24T11:59:42.000Z", // 18 s antes
+    lastLocationAt: "2026-12-24T11:58:00.000Z",
+    serverNow: NOW,
+    params: { staleAfterSeconds: 120, lowBatteryPercent: 20, criticalBatteryPercent: 10 },
+    viewer: { isOwner: false, shareId: null, lastSequence: null, otherSourceActive: false },
+    ...overrides,
+  };
+}
+
+async function advance(ms: number) {
+  await act(async () => {
+    jest.advanceTimersByTime(ms);
+  });
+}
+
+function renderSection(
+  api: ReturnType<typeof createMockApi>,
+  props: Partial<React.ComponentProps<typeof DeviceStatusSection>> = {},
+  realtime = createMockRealtime(),
+) {
+  return renderWithAuth(
+    <DeviceStatusSection
+      kind="alert"
+      activityId="alert-1"
+      isOwner={false}
+      activityOpen
+      {...props}
+    />,
+    { api, realtime },
+  );
+}
+
+describe("DeviceStatusSection", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(NOW));
+    resetDeviceStatusRegistry();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("(1) recente: percentual, barra acessível, ícone e há quantos segundos", async () => {
+    const api = createMockApi({ getDeviceStatus: jest.fn(async () => view()) });
+    await renderSection(api);
+    expect(await screen.findByTestId("device-status-battery")).toHaveTextContent("Bateria: 78%");
+    expect(screen.getByTestId("device-status-bar")).toHaveProp("accessibilityValue", {
+      min: 0,
+      max: 100,
+      now: 78,
+    });
+    expect(
+      screen.getByTestId("device-status-icon", { includeHiddenElements: true }),
+    ).toHaveTextContent("🔋");
+    expect(screen.getByTestId("device-status-last")).toHaveTextContent(
+      "Última comunicação há 18 segundos.",
+    );
+    expect(screen.getByTestId("device-status-location")).toHaveTextContent(
+      `Última localização registrada às ${formatTime("2026-12-24T11:58:00.000Z")}.`,
+    );
+    expect(screen.getByTestId("device-status-charging")).toHaveTextContent("Não está carregando");
+  });
+
+  it("(7) baixa e crítica aparecem em texto e ícone, não só na cor", async () => {
+    const api = createMockApi({
+      getDeviceStatus: jest
+        .fn()
+        .mockResolvedValueOnce(
+          view({ battery: { level: 15, band: "LOW", chargingState: "UNKNOWN" } }),
+        )
+        .mockResolvedValue(
+          view({ battery: { level: 8, band: "CRITICAL", chargingState: "CHARGING" } }),
+        ),
+    });
+    const realtime = createMockRealtime();
+    await renderSection(api, {}, realtime);
+    expect(await screen.findByTestId("device-status-battery")).toHaveTextContent(
+      "Bateria baixa: 15%",
+    );
+    expect(
+      screen.getByTestId("device-status-icon", { includeHiddenElements: true }),
+    ).toHaveTextContent("🪫");
+
+    // (23) evento realtime (só IDs) faz a tela buscar o estado atualizado.
+    await act(async () => {
+      realtime.emit({
+        version: 1,
+        type: "ACTIVITY_DEVICE_STATUS_UPDATED",
+        eventId: "e-1",
+        occurredAt: NOW,
+        data: { alertId: "alert-1", groupId: "g-1" },
+      });
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("device-status-battery")).toHaveTextContent("Bateria crítica: 8%"),
+    );
+    expect(screen.getByTestId("device-status-charging")).toHaveTextContent("⚡ Carregando");
+    expect(api.getDeviceStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it("evento de outra atividade não recarrega", async () => {
+    const api = createMockApi({ getDeviceStatus: jest.fn(async () => view()) });
+    const realtime = createMockRealtime();
+    await renderSection(api, {}, realtime);
+    await screen.findByTestId("device-status-battery");
+    await act(async () => {
+      realtime.emit({
+        version: 1,
+        type: "ACTIVITY_DEVICE_STATUS_UPDATED",
+        eventId: "e-2",
+        occurredAt: NOW,
+        data: { journeyId: "alert-1", groupId: "g-1" },
+      });
+    });
+    expect(api.getDeviceStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("(24) fica desatualizado sozinho, sem evento: último valor INFORMADO e sem afirmar desligamento", async () => {
+    const api = createMockApi({
+      getDeviceStatus: jest.fn(async () =>
+        view({ battery: { level: 12, band: "LOW", chargingState: "NOT_CHARGING" } }),
+      ),
+    });
+    await renderSection(api);
+    expect(await screen.findByTestId("device-status-battery")).toHaveTextContent(
+      "Bateria baixa: 12%",
+    );
+    await advance(103_000); // 18 + 103 = 121 s
+    expect(screen.getByTestId("device-status-state")).toHaveTextContent("Sem atualização recente.");
+    expect(screen.getByTestId("device-status-battery")).toHaveTextContent(
+      "Última bateria informada: 12%",
+    );
+    expect(screen.getByTestId("device-status-last")).toHaveTextContent(
+      `Última comunicação às ${formatTime("2026-12-24T11:59:42.000Z")}.`,
+    );
+    expect(screen.getByText(/Não significa que o celular desligou/)).toBeOnTheScreen();
+    expect(
+      screen.queryByText(/OFFLINE|desligado\.|bateria acabou|em perigo/i),
+    ).not.toBeOnTheScreen();
+    expect(screen.queryByTestId("device-status-charging")).not.toBeOnTheScreen();
+    expect(api.getDeviceStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("STALE vindo do servidor e relógio do aparelho adiantado: usa o relógio do servidor", async () => {
+    jest.setSystemTime(new Date("2026-12-24T15:00:00.000Z")); // aparelho 3 h à frente
+    const api = createMockApi({ getDeviceStatus: jest.fn(async () => view()) });
+    await renderSection(api);
+    // O servidor disse "agora = 12:00"; 18 s de idade, não 3 h.
+    expect(await screen.findByTestId("device-status-last")).toHaveTextContent(
+      "Última comunicação há 18 segundos.",
+    );
+  });
+
+  it("indisponível, encerrado e nível não informado", async () => {
+    const getDeviceStatus = jest
+      .fn()
+      .mockResolvedValueOnce(
+        view({ status: "UNAVAILABLE", battery: null, lastCommunicationAt: null }),
+      )
+      .mockResolvedValueOnce(view({ status: "STOPPED", battery: null }))
+      .mockResolvedValueOnce(
+        view({ battery: { level: null, band: null, chargingState: "UNKNOWN" } }),
+      );
+    const api = createMockApi({ getDeviceStatus });
+    const first = await renderSection(api);
+    expect(await screen.findByTestId("device-status-state")).toHaveTextContent(
+      "Informações indisponíveis.",
+    );
+    await first.unmount();
+    const second = await renderSection(api);
+    expect(await screen.findByTestId("device-status-state")).toHaveTextContent(
+      "Compartilhamento de bateria encerrado.",
+    );
+    await second.unmount();
+    await renderSection(api);
+    expect(await screen.findByTestId("device-status-battery")).toHaveTextContent(
+      "Nível de bateria não informado pelo aparelho.",
+    );
+    expect(screen.queryByTestId("device-status-bar")).not.toBeOnTheScreen();
+  });
+
+  it("(20/21) API antiga ou recurso desligado: a seção não aparece", async () => {
+    const api = createMockApi(); // padrão: 404 NOT_FOUND
+    await renderSection(api);
+    await act(async () => undefined);
+    expect(screen.queryByTestId("device-status")).not.toBeOnTheScreen();
+  });
+
+  it("(14) perda de acesso: dados em cache somem", async () => {
+    const getDeviceStatus = jest
+      .fn()
+      .mockResolvedValueOnce(view())
+      .mockRejectedValue(new ApiError("ALERT_NOT_FOUND", "x", 404));
+    const realtime = createMockRealtime();
+    const api = createMockApi({ getDeviceStatus });
+    await renderSection(api, {}, realtime);
+    expect(await screen.findByTestId("device-status-battery")).toBeOnTheScreen();
+    await act(async () => {
+      realtime.emit({
+        version: 1,
+        type: "GROUP_MEMBERSHIP_CHANGED",
+        eventId: "e-3",
+        occurredAt: NOW,
+        data: { groupId: "g-1", userId: "user-1" },
+      });
+    });
+    // Membership não é desta atividade: recarga vem do resync/evento da atividade.
+    await act(async () => {
+      realtime.emit({
+        version: 1,
+        type: "ALERT_CANCELLED",
+        eventId: "e-4",
+        occurredAt: NOW,
+        data: { alertId: "alert-1", groupId: "g-1" },
+      });
+    });
+    await waitFor(() => expect(screen.queryByTestId("device-status")).not.toBeOnTheScreen());
+  });
+
+  it("conexão do PRÓPRIO aparelho com a API aparece separada do estado de quem compartilha", async () => {
+    const getDeviceStatus = jest
+      .fn()
+      .mockResolvedValueOnce(view())
+      .mockRejectedValue(new ApiError("NETWORK", "offline", 0));
+    const realtime = createMockRealtime();
+    const api = createMockApi({ getDeviceStatus });
+    await renderSection(api, {}, realtime);
+    await screen.findByTestId("device-status-battery");
+    await act(async () => {
+      realtime.emit({
+        version: 1,
+        type: "ACTIVITY_DEVICE_STATUS_UPDATED",
+        eventId: "e-5",
+        occurredAt: NOW,
+        data: { alertId: "alert-1", groupId: "g-1" },
+      });
+    });
+    expect(await screen.findByTestId("device-status-viewer-offline")).toHaveTextContent(
+      /^Este aparelho está sem conexão com o SafeCircle./,
+    );
+    // A última informação válida continua, como estava.
+    expect(screen.getByTestId("device-status-battery")).toHaveTextContent("Bateria: 78%");
+  });
+
+  it("dono: oferece compartilhar, ativa por toque explícito e permite parar", async () => {
+    const getDeviceStatus = jest.fn(async () =>
+      view({
+        status: "UNAVAILABLE",
+        battery: null,
+        lastCommunicationAt: null,
+        viewer: { isOwner: true, shareId: null, lastSequence: null, otherSourceActive: false },
+      }),
+    );
+    const api = createMockApi({
+      getDeviceStatus,
+      startDeviceStatus: jest.fn(async () => ({
+        shareId: "s-1",
+        lastSequence: 0,
+        serverNow: NOW,
+        params: {
+          updateIntervalSeconds: 30,
+          minIntervalSeconds: 10,
+          staleAfterSeconds: 120,
+          maxSampleAgeSeconds: 60,
+        },
+      })),
+      sendDeviceStatus: jest.fn(async () => ({
+        result: "ACCEPTED" as const,
+        receivedAt: NOW,
+        serverNow: NOW,
+      })),
+    });
+    await renderSection(api, { isOwner: true });
+    expect(await screen.findByText(/Compartilhe a bateria e o horário/)).toBeOnTheScreen();
+    expect(api.startDeviceStatus).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByTestId("device-status-start"));
+    await waitFor(() =>
+      expect(screen.getByTestId("device-status-owner-sharing")).toBeOnTheScreen(),
+    );
+    expect(api.startDeviceStatus).toHaveBeenCalledWith("alert", "alert-1", false);
+    await waitFor(() => expect(api.sendDeviceStatus).toHaveBeenCalledTimes(1));
+
+    await fireEvent.press(screen.getByTestId("device-status-stop"));
+    await waitFor(() =>
+      expect(api.stopDeviceStatus).toHaveBeenCalledWith("alert", "alert-1", "s-1"),
+    );
+    expect(await screen.findByTestId("device-status-start")).toBeOnTheScreen();
+  });
+
+  it("(13) dono com outro aparelho compartilhando: troca só por toque em USAR ESTE CELULAR", async () => {
+    const api = createMockApi({
+      getDeviceStatus: jest.fn(async () =>
+        view({
+          viewer: { isOwner: true, shareId: null, lastSequence: null, otherSourceActive: true },
+        }),
+      ),
+      startDeviceStatus: jest.fn(async () => ({
+        shareId: "s-2",
+        lastSequence: 0,
+        serverNow: NOW,
+        params: {
+          updateIntervalSeconds: 30,
+          minIntervalSeconds: 10,
+          staleAfterSeconds: 120,
+          maxSampleAgeSeconds: 60,
+        },
+      })),
+      sendDeviceStatus: jest.fn(async () => ({
+        result: "ACCEPTED" as const,
+        receivedAt: NOW,
+        serverNow: NOW,
+      })),
+    });
+    await renderSection(api, { isOwner: true });
+    expect(await screen.findByText(/Outro celular seu está compartilhando/)).toBeOnTheScreen();
+    expect(api.startDeviceStatus).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId("device-status-use-this-device"));
+    await waitFor(() =>
+      expect(api.startDeviceStatus).toHaveBeenCalledWith("alert", "alert-1", true),
+    );
+    await act(async () => {
+      jest.runOnlyPendingTimers();
+    });
+  });
+
+  it("atividade encerrada: dono não vê controles", async () => {
+    const api = createMockApi({
+      getDeviceStatus: jest.fn(async () => view({ status: "STOPPED" })),
+    });
+    await renderSection(api, { isOwner: true, activityOpen: false });
+    await screen.findByTestId("device-status-state");
+    expect(screen.queryByTestId("device-status-start")).not.toBeOnTheScreen();
+    expect(api.startDeviceStatus).not.toHaveBeenCalled();
+  });
+
+  it("(27) desmontar a tela limpa o relógio de exibição", async () => {
+    const api = createMockApi({ getDeviceStatus: jest.fn(async () => view()) });
+    const rendered = await renderSection(api);
+    await screen.findByTestId("device-status-battery");
+    const clearSpy = jest.spyOn(globalThis, "clearInterval");
+    await rendered.unmount();
+    expect(clearSpy).toHaveBeenCalled();
+    clearSpy.mockRestore();
+    await advance(10 * 60_000);
+    expect(api.getDeviceStatus).toHaveBeenCalledTimes(1);
+  });
+});

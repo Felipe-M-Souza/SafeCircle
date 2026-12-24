@@ -47,6 +47,63 @@ export interface AccountDeletionPreview {
   };
 }
 
+// --- Status de bateria e conectividade (ADR 0020) ---
+export type DeviceStatusActivityKind = "alert" | "journey";
+export type DeviceChargingState = "CHARGING" | "FULL" | "NOT_CHARGING" | "UNKNOWN";
+export type DeviceStatusState = "UNAVAILABLE" | "RECENT" | "STALE" | "STOPPED";
+export type BatteryBand = "NORMAL" | "LOW" | "CRITICAL";
+
+/** Resposta da ativação: parâmetros vêm do servidor (fonte de verdade). */
+export interface DeviceStatusStart {
+  shareId: string;
+  lastSequence: number;
+  serverNow: string;
+  params: {
+    updateIntervalSeconds: number;
+    minIntervalSeconds: number;
+    staleAfterSeconds: number;
+    maxSampleAgeSeconds: number;
+  };
+}
+
+export interface DeviceStatusSampleInput {
+  shareId: string;
+  sequence: number;
+  batteryLevel: number | null;
+  chargingState: DeviceChargingState;
+  capturedAt: string;
+}
+
+export interface DeviceStatusSampleResult {
+  result: "ACCEPTED" | "DUPLICATE" | "TOO_OLD";
+  receivedAt: string | null;
+  serverNow: string;
+}
+
+export interface DeviceStatusView {
+  status: DeviceStatusState;
+  /** Em STALE é o último valor INFORMADO, nunca o nível atual comprovado. */
+  battery: {
+    level: number | null;
+    band: BatteryBand | null;
+    chargingState: DeviceChargingState;
+  } | null;
+  lastCommunicationAt: string | null;
+  lastLocationAt: string | null;
+  serverNow: string;
+  params: { staleAfterSeconds: number; lowBatteryPercent: number; criticalBatteryPercent: number };
+  viewer: {
+    isOwner: boolean;
+    shareId: string | null;
+    lastSequence: number | null;
+    otherSourceActive: boolean;
+  };
+}
+
+function deviceStatusPath(kind: DeviceStatusActivityKind, id: string): string {
+  return `${kind === "alert" ? "/alerts" : "/journeys"}/${id}/device-status`;
+}
+
 export interface TokenPair {
   accessToken: string;
   refreshToken: string;
@@ -670,6 +727,40 @@ export function createApiClient(bridge?: AuthBridge) {
     },
     getJourneyLiveLocationHistory(journeyId: string): Promise<LiveLocationHistory> {
       return authed<LiveLocationHistory>("GET", `/journeys/${journeyId}/live-location/history`);
+    },
+
+    // --- Status de bateria e conectividade (ADR 0020) ---
+    startDeviceStatus(
+      kind: DeviceStatusActivityKind,
+      id: string,
+      replaceOtherSource = false,
+    ): Promise<DeviceStatusStart> {
+      return authed<DeviceStatusStart>(
+        "POST",
+        `${deviceStatusPath(kind, id)}/start`,
+        replaceOtherSource ? { replaceOtherSource: true } : {},
+      );
+    },
+    sendDeviceStatus(
+      kind: DeviceStatusActivityKind,
+      id: string,
+      input: DeviceStatusSampleInput,
+    ): Promise<DeviceStatusSampleResult> {
+      return authed<DeviceStatusSampleResult>("PUT", deviceStatusPath(kind, id), input);
+    },
+    stopDeviceStatus(
+      kind: DeviceStatusActivityKind,
+      id: string,
+      shareId?: string,
+    ): Promise<{ changed: boolean }> {
+      return authed<{ changed: boolean }>(
+        "POST",
+        `${deviceStatusPath(kind, id)}/stop`,
+        shareId ? { shareId } : {},
+      );
+    },
+    getDeviceStatus(kind: DeviceStatusActivityKind, id: string): Promise<DeviceStatusView> {
+      return authed<DeviceStatusView>("GET", deviceStatusPath(kind, id));
     },
 
     // --- Locais Seguros (v1) ---

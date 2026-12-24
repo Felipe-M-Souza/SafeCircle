@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "../../auth/AuthContext";
 import { JourneyLiveLocationSection } from "../../components/JourneyLiveLocationSection";
+import { DeviceStatusSection } from "../../components/DeviceStatusSection";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { Screen } from "../../components/Screen";
 import { getJourneyLiveLocationController } from "../../live-location/LiveLocationController";
@@ -192,6 +193,13 @@ export function JourneyDetailsScreen({
       </View>
 
       <JourneyLiveLocationSection journey={journey} isOwner={isOwner} />
+
+      <DeviceStatusSection
+        kind="journey"
+        activityId={journey.id}
+        isOwner={isOwner}
+        activityOpen={isActive || isOverdue}
+      />
 
       {isOwner && (isActive || isOverdue) ? (
         <View style={styles.actions}>

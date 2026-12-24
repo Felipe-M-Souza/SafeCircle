@@ -8,6 +8,8 @@ import { AuthProvider, useAuth } from "./src/auth/AuthContext";
 import { ErrorBoundary } from "./src/components/ErrorBoundary";
 import type { ApiClient } from "./src/lib/api";
 import { LiveLocationLifecycle } from "./src/live-location/LiveLocationLifecycle";
+import { DeviceStatusLifecycle } from "./src/device-status/DeviceStatusLifecycle";
+import { stopAllDeviceStatus } from "./src/device-status/DeviceStatusController";
 import { stopAllLiveLocation } from "./src/live-location/LiveLocationController";
 import { unregisterCurrentDevice } from "./src/notifications/device-registration";
 import { NotificationsProvider } from "./src/notifications/NotificationsProvider";
@@ -58,6 +60,8 @@ function Root(): React.JSX.Element {
  */
 async function beforeSignOut(api: ApiClient): Promise<void> {
   await stopAllLiveLocation({ notifyBackend: true });
+  // ADR 0020: revoga ainda autenticado; o servidor também encerra ao revogar a sessão.
+  await stopAllDeviceStatus({ notifyBackend: true });
   await unregisterCurrentDevice(api);
 }
 
@@ -71,6 +75,7 @@ export default function App(): React.JSX.Element {
           <NotificationsProvider>
             <RealtimeProvider>
               <LiveLocationLifecycle />
+              <DeviceStatusLifecycle />
               <StatusBar style="light" />
               {/* Android edge-to-edge: status bar e barra de navegação não cobrem o conteúdo. */}
               <SafeAreaView style={styles.safeArea} edges={["top", "bottom", "left", "right"]}>
