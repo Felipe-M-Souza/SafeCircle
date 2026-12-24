@@ -420,4 +420,67 @@ describe("DeviceStatusController", () => {
     await advance(30_000);
     expect(sendDeviceStatus.mock.calls[1]?.[2].sequence).toBe(41);
   });
+
+  it("(Codex P2) erro atrasado de um envio do compartilhamento antigo não derruba o novo", async () => {
+    let rejectOld: (error: unknown) => void = () => undefined;
+    const sendDeviceStatus = jest
+      .fn()
+      .mockImplementationOnce(() => new Promise((_, reject) => (rejectOld = reject)))
+      .mockResolvedValue({ result: "ACCEPTED", receivedAt: null, serverNow: START.serverNow });
+    const startDeviceStatus = jest
+      .fn()
+      .mockResolvedValueOnce(START)
+      .mockResolvedValueOnce({ ...START, shareId: "share-2" });
+    const api = makeApi({ sendDeviceStatus, startDeviceStatus });
+    const h = harness();
+    const controller = new DeviceStatusController("alert", "alert-1", api, h.deps);
+    await controller.start(); // envio do share-1 fica em voo
+    await flush();
+    await controller.stop({ notifyBackend: true });
+    expect(await controller.start()).toBe(true);
+    rejectOld(new ApiError("DEVICE_STATUS_NOT_ACTIVE", "share-1 encerrado", 409));
+    await flush();
+    expect(controller.getSnapshot().state).toBe("ACTIVE");
+    expect(controller.attachedCount()).toBeGreaterThan(0);
+    await advance(30_000);
+    expect(sendDeviceStatus.mock.calls.at(-1)?.[2]).toMatchObject({ shareId: "share-2" });
+  });
+
+  it("(Codex P1) reativar com revogação pendente resolve a revogação antes; sem rede, não ativa", async () => {
+    const stopDeviceStatus = jest
+      .fn()
+      .mockRejectedValueOnce(new ApiError("NETWORK", "offline", 0))
+      .mockRejectedValueOnce(new ApiError("NETWORK", "offline", 0))
+      .mockResolvedValue({ changed: true });
+    const api = makeApi({ stopDeviceStatus });
+    const h = harness();
+    const controller = new DeviceStatusController("alert", "alert-1", api, h.deps);
+    await controller.start();
+    await flush();
+    await controller.stop({ notifyBackend: true });
+    expect(controller.hasPendingRevocation()).toBe(true);
+    expect(controller.canAutoResume()).toBe(false);
+
+    // Ainda sem rede: não ativa (a revogação não foi confirmada).
+    expect(await controller.start()).toBe(false);
+    expect(api.startDeviceStatus).toHaveBeenCalledTimes(1);
+    expect(controller.hasPendingRevocation()).toBe(true);
+
+    // Com rede: revoga o antigo PRIMEIRO e só então ativa de novo.
+    expect(await controller.start()).toBe(true);
+    const stopOrder = stopDeviceStatus.mock.invocationCallOrder.at(-1)!;
+    const startOrder = api.startDeviceStatus.mock.invocationCallOrder.at(-1)!;
+    expect(stopOrder).toBeLessThan(startOrder);
+    expect(controller.hasPendingRevocation()).toBe(false);
+  });
+
+  it("retomada automática só para controller intocado neste processo", async () => {
+    const api = makeApi();
+    const h = harness();
+    const fresh = new DeviceStatusController("alert", "alert-1", api, h.deps);
+    expect(fresh.canAutoResume()).toBe(true);
+    await fresh.start();
+    await fresh.stop({ notifyBackend: true });
+    expect(fresh.canAutoResume()).toBe(false);
+  });
 });

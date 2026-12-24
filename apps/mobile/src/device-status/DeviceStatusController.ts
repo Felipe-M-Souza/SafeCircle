@@ -163,6 +163,23 @@ export class DeviceStatusController {
     }
     this.wanted = true;
     this.update({ state: "STARTING", degraded: false });
+    // Revogação anterior ainda não confirmada pelo servidor: resolve ANTES de
+    // ativar. Senão a ativação (idempotente na mesma sessão) devolveria o
+    // compartilhamento antigo e a revogação atrasada o derrubaria depois.
+    if (this.pendingRevocation) {
+      const pending = this.pendingRevocation;
+      try {
+        await this.api.stopDeviceStatus(this.kind, this.activityId, pending);
+        this.pendingRevocation = null;
+      } catch (error) {
+        if (isNetworkError(error)) {
+          this.update({ state: "IDLE", degraded: true });
+          return false;
+        }
+        this.pendingRevocation = null;
+      }
+      if (!this.wanted) return false;
+    }
     let response;
     try {
       response = await this.api.startDeviceStatus(
@@ -300,7 +317,9 @@ export class DeviceStatusController {
         void this.resume();
       }
     } catch (error) {
-      await this.handleSendError(error);
+      // Resposta atrasada de um compartilhamento que já foi trocado ou parado
+      // não pode derrubar o atual.
+      if (this.shareId === shareId) await this.handleSendError(error);
     } finally {
       this.inFlight = false;
     }
@@ -317,14 +336,24 @@ export class DeviceStatusController {
   }
 
   private async resume(): Promise<void> {
+    const shareId = this.shareId;
     try {
       const response = await this.api.startDeviceStatus(this.kind, this.activityId, false);
       if (response.shareId === this.shareId) {
         this.sequence = Math.max(this.sequence, response.lastSequence);
       }
     } catch (error) {
-      await this.handleSendError(error);
+      if (this.shareId === shareId) await this.handleSendError(error);
     }
+  }
+
+  /**
+   * Retomada automática (app reiniciado com compartilhamento ainda ativo no
+   * servidor para esta sessão). Só quando nada aconteceu neste processo: se a
+   * pessoa parou aqui — mesmo com a revogação ainda pendente —, nunca retoma.
+   */
+  canAutoResume(): boolean {
+    return this.snapshot.state === "IDLE" && !this.wanted && this.pendingRevocation === null;
   }
 
   private async handleSendError(error: unknown): Promise<void> {

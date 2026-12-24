@@ -147,7 +147,7 @@ export function DeviceStatusSection({
   // Mesma sessão já autorizou esta atividade (ex.: app reiniciado): retoma.
   useEffect(() => {
     if (!controller || !loaded || resumeTried.current || !activityOpen) return;
-    if (loaded.view.viewer.shareId && !controller.isActive()) {
+    if (loaded.view.viewer.shareId && controller.canAutoResume()) {
       resumeTried.current = true;
       void controller.start();
     }

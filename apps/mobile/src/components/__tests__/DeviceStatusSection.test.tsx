@@ -363,4 +363,45 @@ describe("DeviceStatusSection", () => {
     await advance(10 * 60_000);
     expect(api.getDeviceStatus).toHaveBeenCalledTimes(1);
   });
+
+  it("(Codex P1) parar com revogação pendente: remontar a tela não retoma sozinho", async () => {
+    const ownerView = view({
+      viewer: { isOwner: true, shareId: "s-1", lastSequence: 1, otherSourceActive: false },
+    });
+    const api = createMockApi({
+      getDeviceStatus: jest.fn(async () => ownerView),
+      startDeviceStatus: jest.fn(async () => ({
+        shareId: "s-1",
+        lastSequence: 1,
+        serverNow: NOW,
+        params: {
+          updateIntervalSeconds: 30,
+          minIntervalSeconds: 10,
+          staleAfterSeconds: 120,
+          maxSampleAgeSeconds: 60,
+        },
+      })),
+      sendDeviceStatus: jest.fn(async () => ({
+        result: "ACCEPTED" as const,
+        receivedAt: NOW,
+        serverNow: NOW,
+      })),
+      stopDeviceStatus: jest.fn(async () => {
+        throw new ApiError("NETWORK", "offline", 0);
+      }),
+    });
+    const first = await renderSection(api, { isOwner: true });
+    // App "reiniciado" (controller intocado) com share ativo desta sessão: retoma uma vez.
+    await waitFor(() => expect(api.startDeviceStatus).toHaveBeenCalledTimes(1));
+    await fireEvent.press(await screen.findByTestId("device-status-stop"));
+    await waitFor(() => expect(api.stopDeviceStatus).toHaveBeenCalled());
+    await first.unmount();
+
+    // O servidor ainda diz shareId (a revogação não chegou), mas nada retoma.
+    await renderSection(api, { isOwner: true });
+    await screen.findByTestId("device-status");
+    await act(async () => undefined);
+    expect(api.startDeviceStatus).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("device-status-start")).toBeOnTheScreen();
+  });
 });
