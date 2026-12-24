@@ -458,6 +458,38 @@ describe("DeviceStatusSection", () => {
     expect(screen.getByTestId("device-status-viewer-offline")).toBeOnTheScreen();
   });
 
+  it("(Codex P2) resposta atrasada de uma consulta antiga não sobrescreve o estado novo", async () => {
+    let resolveOld: (value: DeviceStatusView) => void = () => undefined;
+    const getDeviceStatus = jest
+      .fn()
+      .mockImplementationOnce(() => new Promise<DeviceStatusView>((r) => (resolveOld = r)))
+      .mockResolvedValue(view({ status: "STOPPED", battery: null, lastCommunicationAt: null }));
+    const realtime = createMockRealtime();
+    const api = createMockApi({ getDeviceStatus });
+    await renderSection(api, {}, realtime);
+    // Revogação chega por realtime: a 2ª consulta responde STOPPED primeiro.
+    await act(async () => {
+      realtime.emit({
+        version: 1,
+        type: "ACTIVITY_DEVICE_STATUS_UPDATED",
+        eventId: "e-9",
+        occurredAt: NOW,
+        data: { alertId: "alert-1", groupId: "g-1" },
+      });
+    });
+    expect(await screen.findByTestId("device-status-state")).toHaveTextContent(
+      "Compartilhamento de bateria encerrado.",
+    );
+    // A 1ª consulta (lida antes da revogação) termina depois: é ignorada.
+    await act(async () => {
+      resolveOld(view());
+    });
+    expect(screen.getByTestId("device-status-state")).toHaveTextContent(
+      "Compartilhamento de bateria encerrado.",
+    );
+    expect(screen.queryByTestId("device-status-battery")).not.toBeOnTheScreen();
+  });
+
   afterAll(() => {
     jest.mocked(SecureStore.getItemAsync).mockReset();
     jest.mocked(SecureStore.getItemAsync).mockResolvedValue(null);

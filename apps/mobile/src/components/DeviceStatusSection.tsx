@@ -77,6 +77,7 @@ function ActivityDeviceStatus({
   );
   const mounted = useRef(true);
   const resumeTried = useRef(false);
+  const requestGeneration = useRef(0);
 
   useEffect(() => {
     mounted.current = true;
@@ -92,14 +93,18 @@ function ActivityDeviceStatus({
   }, [controller]);
 
   const load = useCallback(async () => {
+    // Só a consulta mais recente vale: uma resposta atrasada (ex.: lida antes
+    // da revogação) nunca sobrescreve um estado mais novo já exibido.
+    const generation = ++requestGeneration.current;
+    const current = () => mounted.current && generation === requestGeneration.current;
     try {
       const view = await api.getDeviceStatus(kind, activityId);
-      if (!mounted.current) return;
+      if (!current()) return;
       setLoaded({ view, fetchedAtLocal: Date.now() });
       setViewerOffline(false);
       setHidden(false);
     } catch (error) {
-      if (!mounted.current) return;
+      if (!current()) return;
       if (error instanceof ApiError && error.status === 404) {
         // Sem suporte, recurso desligado ou sem acesso à atividade: some, e o
         // que estava em cache é descartado.

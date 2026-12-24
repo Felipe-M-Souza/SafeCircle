@@ -692,6 +692,24 @@ describe("Aparelhos, sessões e conta", () => {
     );
   });
 
+  it("(Codex P2) leitura prefere o compartilhamento ativo mesmo com encerrado de horário mais novo", async () => {
+    const alertId = await createSos();
+    const phoneB = await loginAgain(owner);
+    const shareA = await share(owner, "alerts", alertId);
+    const replaced = await start(phoneB, "alerts", alertId, { replaceOtherSource: true });
+    const shareB = replaced.json().shareId as string;
+    await send(phoneB, "alerts", alertId, sample({ shareId: shareB, batteryLevel: 44 }));
+    // Trocas concorrentes processadas fora de ordem: o encerrado fica "mais novo".
+    await cleaner.sql`
+      UPDATE activity_device_status SET started_at = now() + interval '1 hour',
+        created_at = now() + interval '1 hour' WHERE id = ${shareA}
+    `;
+    const view = (await read(member, "alerts", alertId)).json();
+    expect(view.status).toBe("RECENT");
+    expect(view.battery.level).toBe(44);
+    expect((await read(phoneB, "alerts", alertId)).json().viewer.shareId).toBe(shareB);
+  });
+
   it("mesma sessão retoma (start idempotente) a partir da última sequência", async () => {
     const alertId = await createSos();
     const shareId = await share(owner, "alerts", alertId);

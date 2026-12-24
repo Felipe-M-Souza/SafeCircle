@@ -662,7 +662,14 @@ export async function getDeviceStatus(
     })
     .from(activityDeviceStatus)
     .where(eq(activityColumn(ref.kind), ref.id))
-    .orderBy(desc(activityDeviceStatus.startedAt), desc(activityDeviceStatus.createdAt))
+    // O compartilhamento ATIVO vem primeiro (no máximo um, pelo índice único);
+    // só sem ele vale o mais recente encerrado. Trocas concorrentes podem
+    // deixar o ativo com horário anterior ao de um encerrado.
+    .orderBy(
+      sql`(${activityDeviceStatus.status} = 'ACTIVE') desc`,
+      desc(activityDeviceStatus.startedAt),
+      desc(activityDeviceStatus.createdAt),
+    )
     .limit(1);
 
   const location = await lastLocationAt(db, ref);
