@@ -490,6 +490,28 @@ describe("DeviceStatusSection", () => {
     expect(screen.queryByTestId("device-status-battery")).not.toBeOnTheScreen();
   });
 
+  it("(Codex P2) visualizador removido do grupo: revalida e o cache some", async () => {
+    const getDeviceStatus = jest
+      .fn()
+      .mockResolvedValueOnce(view())
+      .mockRejectedValue(new ApiError("ALERT_NOT_FOUND", "x", 404));
+    const realtime = createMockRealtime();
+    const api = createMockApi({ getDeviceStatus });
+    await renderSection(api, {}, realtime);
+    expect(await screen.findByTestId("device-status-battery")).toBeOnTheScreen();
+    await act(async () => {
+      realtime.emit({
+        version: 1,
+        type: "GROUP_MEMBERSHIP_CHANGED",
+        eventId: "e-m",
+        occurredAt: NOW,
+        data: { groupId: "g-1", userId: "user-1" },
+      });
+    });
+    await waitFor(() => expect(screen.queryByTestId("device-status")).not.toBeOnTheScreen());
+    expect(getDeviceStatus).toHaveBeenCalledTimes(2);
+  });
+
   afterAll(() => {
     jest.mocked(SecureStore.getItemAsync).mockReset();
     jest.mocked(SecureStore.getItemAsync).mockResolvedValue(null);

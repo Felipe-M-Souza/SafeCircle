@@ -135,6 +135,12 @@ function ActivityDeviceStatus({
 
   const onEvent = useCallback(
     (event: RealtimeEvent) => {
+      // Mudança de grupo do PRÓPRIO visualizador (evento sem id de atividade):
+      // revalida — se perdeu o acesso, o GET dá 404 e o cache some.
+      if (event.type === "GROUP_MEMBERSHIP_CHANGED") {
+        void load();
+        return;
+      }
       const matches =
         kind === "alert" ? event.data.alertId === activityId : event.data.journeyId === activityId;
       if (!matches) return;

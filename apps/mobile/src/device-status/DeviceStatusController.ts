@@ -400,15 +400,39 @@ export class DeviceStatusController {
     return batteryBandOf(previous.batteryLevel) !== batteryBandOf(battery.batteryLevel);
   }
 
+  /**
+   * Recuperação da sequência (DUPLICATE). Só serve para RETOMAR o mesmo
+   * compartilhamento: se a resposta trouxer outro (o nosso já foi encerrado no
+   * servidor) ou chegar depois de a pessoa parar, o compartilhamento devolvido
+   * é revogado — a recuperação nunca cria um compartilhamento novo sozinha.
+   */
   private async resume(): Promise<void> {
     const shareId = this.shareId;
+    const generation = this.startGeneration;
     try {
       const response = await this.api.startDeviceStatus(this.kind, this.activityId, false);
-      if (response.shareId === this.shareId) {
+      const stillCurrent =
+        generation === this.startGeneration && this.isActive() && this.shareId === shareId;
+      if (stillCurrent && response.shareId === shareId) {
         this.sequence = Math.max(this.sequence, response.lastSequence);
+        return;
       }
+      if (response.shareId === this.shareId && this.isActive()) return;
+      await this.revokeOrphan(response.shareId);
+      if (stillCurrent) await this.stop({ notifyBackend: false });
     } catch (error) {
-      if (this.shareId === shareId) await this.handleSendError(error);
+      if (generation === this.startGeneration && this.shareId === shareId) {
+        await this.handleSendError(error);
+      }
+    }
+  }
+
+  /** Revoga um compartilhamento que ninguém autorizou manter; sem rede, fica pendente. */
+  private async revokeOrphan(orphanShareId: string): Promise<void> {
+    try {
+      await this.api.stopDeviceStatus(this.kind, this.activityId, orphanShareId);
+    } catch (error) {
+      if (isNetworkError(error)) this.pendingRevocation = orphanShareId;
     }
   }
 

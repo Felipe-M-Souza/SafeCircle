@@ -682,4 +682,46 @@ describe("DeviceStatusController", () => {
     expect(stopDeviceStatusForThisDevice).toHaveBeenCalledTimes(1);
     expect(api.startDeviceStatus).toHaveBeenCalledTimes(1);
   });
+
+  it("(Codex P2) recuperação por DUPLICATE que termina depois de parar revoga o compartilhamento criado", async () => {
+    let resolveResume: (value: DeviceStatusStart) => void = () => undefined;
+    const startDeviceStatus = jest
+      .fn()
+      .mockResolvedValueOnce(START)
+      .mockImplementationOnce(() => new Promise<DeviceStatusStart>((r) => (resolveResume = r)));
+    const sendDeviceStatus = jest
+      .fn()
+      .mockResolvedValue({ result: "DUPLICATE", receivedAt: null, serverNow: START.serverNow });
+    const api = makeApi({ startDeviceStatus, sendDeviceStatus });
+    const h = harness();
+    const controller = new DeviceStatusController("alert", "alert-1", api, h.deps);
+    await controller.start();
+    await flush(); // envio → DUPLICATE → resume() em voo
+    expect(startDeviceStatus).toHaveBeenCalledTimes(2);
+
+    await controller.stop({ notifyBackend: true }); // revoga share-1
+    resolveResume({ ...START, shareId: "share-new" }); // servidor criou outro
+    await flush();
+    expect(api.stopDeviceStatus).toHaveBeenCalledWith("alert", "alert-1", "share-new");
+    expect(controller.getSnapshot().state).toBe("STOPPED");
+  });
+
+  it("recuperação que devolve OUTRO compartilhamento (o nosso acabou) não o adota", async () => {
+    const startDeviceStatus = jest
+      .fn()
+      .mockResolvedValueOnce(START)
+      .mockResolvedValueOnce({ ...START, shareId: "share-other" });
+    const sendDeviceStatus = jest
+      .fn()
+      .mockResolvedValue({ result: "DUPLICATE", receivedAt: null, serverNow: START.serverNow });
+    const api = makeApi({ startDeviceStatus, sendDeviceStatus });
+    const h = harness();
+    const controller = new DeviceStatusController("alert", "alert-1", api, h.deps);
+    await controller.start();
+    await flush();
+    await flush();
+    expect(api.stopDeviceStatus).toHaveBeenCalledWith("alert", "alert-1", "share-other");
+    expect(controller.getSnapshot().state).toBe("STOPPED");
+    expect(controller.attachedCount()).toBe(0);
+  });
 });
