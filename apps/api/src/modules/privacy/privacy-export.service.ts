@@ -64,7 +64,12 @@ export interface PrivacyExport {
     initialLocation: { latitude: number; longitude: number; accuracy: number | null } | null;
     liveLocationSessions: Array<{ startedAt: string; stoppedAt: string | null }>;
   }>;
-  acknowledgements: Array<{ alertId: string; type: string; updatedAt: string }>;
+  acknowledgements: Array<{
+    alertId: string;
+    type: string;
+    updatedAt: string;
+    confirmedAt: string | null;
+  }>;
   checkins: Array<{
     id: string;
     groupId: string;
@@ -196,6 +201,7 @@ export async function buildPrivacyExport(
       alertId: alertAcknowledgements.alertId,
       type: alertAcknowledgements.type,
       updatedAt: alertAcknowledgements.updatedAt,
+      confirmedAt: alertAcknowledgements.confirmedAt,
     })
     .from(alertAcknowledgements)
     .where(eq(alertAcknowledgements.userId, userId))
@@ -345,6 +351,7 @@ export async function buildPrivacyExport(
       alertId: row.alertId,
       type: row.type,
       updatedAt: isoRequired(row.updatedAt),
+      confirmedAt: iso(row.confirmedAt),
     })),
     checkins: checkins.map((row) => ({
       id: row.id,

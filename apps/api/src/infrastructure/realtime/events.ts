@@ -35,6 +35,8 @@ export interface RealtimeEventDataMap {
   JOURNEY_LOCATION_UPDATED: { journeyId: string; groupId: string; userId: string };
   // Locais Seguros v1 (ADR 0017): só IDs — nunca coordenada, raio, nome ou endereço.
   JOURNEY_DESTINATION_AREA_ENTERED: { journeyId: string; groupId: string; userId: string };
+  // Escalonamento de SOS (ADR 0019): só IDs. Clientes antigos ignoram o tipo.
+  ALERT_ESCALATION_UPDATED: { alertId: string; groupId: string };
 }
 
 export type RealtimeEventType = keyof RealtimeEventDataMap;

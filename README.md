@@ -404,6 +404,22 @@ e mostra a notificação fixa do Android. Decisão em
 `docs/decisions/0018-sos-discreto.md`; migration `0012_discreet_sos` (só
 adições).
 
+### Escalonamento automático de SOS
+
+Quando ligado (`SOS_ESCALATION_ENABLED=true`; **desligado por padrão**), um SOS
+sem confirmação humana recebe até três reforços de push para o grupo, 30, 60 e
+120 s depois da criação (configurável). O servidor programa e entrega os
+reforços pela outbox, sem depender do aparelho de quem pediu ajuda. Os reforços
+param quando um membro confirma (ESTOU INDO, ACIONEI EMERGÊNCIA ou o botão VI;
+o "visto" automático ao abrir não conta), quando o alerta é encerrado ou quando
+não há mais destinatários. Nenhum alerta novo é criado, nada é encerrado
+sozinho e nenhum serviço externo é acionado. Os detalhes do alerta mostram o
+acompanhamento confirmado pelo servidor (na fila, repassado ao serviço de
+notificações ou confirmado por um membro; repassar não é entrega comprovada). O SafeCircle é apoio entre contatos de confiança e **não
+substitui** Polícia, SAMU ou Bombeiros. Decisão em
+`docs/decisions/0019-escalonamento-automatico-sos.md`; operação no runbook
+§16; migration `0013_sos_escalation` (só adições).
+
 ### Site institucional e páginas legais
 
 `apps/web` é o site em `safecircle.softechconsulting.com.br`: página inicial,
@@ -1560,6 +1576,21 @@ Escopo original (referência):
 - Compartilhamento
 - Confirmação de chegada
 - Escalonamento
+
+---
+
+## Escalonamento automático de SOS v1
+
+Implementado atrás de flag, **desligado por padrão** (ver ADR 0019):
+
+- Até três reforços de push (30/60/120 s) para SOS sem confirmação humana
+- Interrupção por confirmação, encerramento ou falta de destinatários
+- Persistente, sem rajada após indisponibilidade, compatível com o app atual
+
+Planejado (fases futuras, cada uma com ADR própria):
+
+- Canais fora do app (SMS, WhatsApp, ligação)
+- Alertas de bateria e conectividade
 
 ---
 

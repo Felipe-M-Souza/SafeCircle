@@ -8,6 +8,12 @@ import {
   users,
 } from "../../infrastructure/database/schema.js";
 import { buildAlertPushMessage } from "../../modules/notifications/alert-notifications.service.js";
+import { buildAlertEscalationPushMessage } from "../../modules/notifications/alert-escalation-notifications.service.js";
+import {
+  decideEscalationDelivery,
+  markEscalationDelivery,
+} from "../../modules/alerts/escalation.service.js";
+import { sosEscalationDeliveryTotal } from "../../observability/metrics.js";
 import { buildInvitationPushMessage } from "../../modules/groups/invitation-notifications.service.js";
 import { buildCheckinOverdueMessage } from "../../modules/checkins/checkin-notifications.service.js";
 import {
@@ -67,6 +73,8 @@ const BUILDERS: Record<PushEventType, MessageBuilder> = {
       userName: "",
       destinationName: null,
     }),
+  // Reforço usa um caminho próprio (precisa do número da etapa); nunca chega aqui.
+  PUSH_ALERT_ESCALATION: (token, resource) => buildAlertEscalationPushMessage(token, resource, 3),
   // Convite usa um caminho próprio (buildInvitationRecipients); nunca chega aqui.
   PUSH_GROUP_INVITATION_CREATED: (token, resource) =>
     buildInvitationPushMessage(token, {
@@ -84,6 +92,7 @@ const DESCRIPTIONS: Record<PushEventType, string> = {
   PUSH_JOURNEY_OVERDUE: "trajeto atrasado",
   PUSH_GROUP_INVITATION_CREATED: "convite para grupo",
   PUSH_JOURNEY_DESTINATION_AREA_ENTERED: "entrada na área do destino",
+  PUSH_ALERT_ESCALATION: "reforço de alerta de emergência",
 };
 
 /**
@@ -171,6 +180,42 @@ export async function handlePushEvent(
     return success;
   }
 
+  // ADR 0019: decide na ENTREGA. Recurso desligado, alerta encerrado ou
+  // confirmado, ou uma etapa mais nova já solicitada → descarta sem enviar e
+  // marca o evento como processado (o retry obsoleto não volta).
+  const escalationStep =
+    eventType === "PUSH_ALERT_ESCALATION" ? (payload.escalationStep ?? 3) : null;
+  if (escalationStep !== null) {
+    const decision = await decideEscalationDelivery(
+      ctx.db,
+      payload.resourceId,
+      escalationStep,
+      ctx.isSosEscalationEnabled?.() ?? true,
+    );
+    if (!decision.send) {
+      sosEscalationDeliveryTotal.inc({ result: decision.reason });
+      if (decision.reason !== "already_dispatched" && decision.reason !== "already_finalized") {
+        await markEscalationDelivery(
+          ctx.db,
+          payload.resourceId,
+          payload.groupId,
+          escalationStep,
+          "discarded",
+        );
+      }
+      ctx.log.info(
+        {
+          event: "sos_escalation_push_discarded",
+          alertId: payload.resourceId,
+          step: escalationStep,
+          reason: decision.reason,
+        },
+        "Reforço de SOS descartado na entrega",
+      );
+      return success;
+    }
+  }
+
   let areaJourney: Awaited<ReturnType<typeof loadAreaEnteredJourney>> = null;
   if (eventType === "PUSH_JOURNEY_DESTINATION_AREA_ENTERED") {
     areaJourney = await loadAreaEnteredJourney(ctx, payload);
@@ -181,6 +226,16 @@ export async function handlePushEvent(
   const tokens = await loadGroupRecipientTokens(ctx.db, payload.groupId, payload.actorUserId);
   if (tokens.length === 0) {
     // Ninguém com dispositivo ativo: nada a fazer, e não é erro.
+    if (escalationStep !== null) {
+      sosEscalationDeliveryTotal.inc({ result: "no_devices" });
+      await markEscalationDelivery(
+        ctx.db,
+        payload.resourceId,
+        payload.groupId,
+        escalationStep,
+        "discarded",
+      );
+    }
     return success;
   }
 
@@ -192,7 +247,13 @@ export async function handlePushEvent(
           userName: areaJourney.userName,
           destinationName: areaJourney.destinationName,
         })
-      : build(token, { id: payload.resourceId, groupId: payload.groupId }),
+      : eventType === "PUSH_ALERT_ESCALATION"
+        ? buildAlertEscalationPushMessage(
+            token,
+            { id: payload.resourceId, groupId: payload.groupId },
+            payload.escalationStep ?? 3,
+          )
+        : build(token, { id: payload.resourceId, groupId: payload.groupId }),
   );
   const summary = await dispatchPush(
     { db: ctx.db, pushProvider: ctx.pushProvider, log: ctx.log },
@@ -203,7 +264,32 @@ export async function handlePushEvent(
 
   // Provedor totalmente indisponível: transitório, vale a pena tentar de novo.
   if (summary.sent === 0 && summary.failed > 0) {
+    if (escalationStep !== null) sosEscalationDeliveryTotal.inc({ result: "failed" });
     return transient("PUSH_PROVIDER_FAILED");
+  }
+  // Nenhum aparelho aceitou e nenhum falhou de forma transitória (ex.: todos
+  // os tokens inválidos): não há retry possível, então o desfecho é descarte.
+  if (escalationStep !== null && summary.sent === 0) {
+    sosEscalationDeliveryTotal.inc({ result: "no_devices" });
+    await markEscalationDelivery(
+      ctx.db,
+      payload.resourceId,
+      payload.groupId,
+      escalationStep,
+      "discarded",
+    );
+    return success;
+  }
+  // Reforço aceito pelo provedor para ao menos um aparelho (não é leitura).
+  if (escalationStep !== null && summary.sent > 0) {
+    sosEscalationDeliveryTotal.inc({ result: "dispatched" });
+    await markEscalationDelivery(
+      ctx.db,
+      payload.resourceId,
+      payload.groupId,
+      escalationStep,
+      "dispatched",
+    );
   }
   // Sucesso total ou parcial: reenviar o lote inteiro duplicaria quem recebeu.
   return success;

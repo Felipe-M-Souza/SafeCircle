@@ -159,7 +159,7 @@ describe("Acknowledgements de alerta", () => {
     expect(read.json()[0]).toMatchObject({ user: { name: "Maria" }, type: "GOING_TO_HELP" });
   });
 
-  it("GET lista apenas dados seguros (id, nome, tipo, updatedAt)", async () => {
+  it("GET lista apenas dados seguros (id, nome, tipo, updatedAt, confirmedAt)", async () => {
     await put(maria, alertId, "GOING_TO_HELP");
     await put(joao, alertId, "SEEN");
 
@@ -167,8 +167,12 @@ describe("Acknowledgements de alerta", () => {
     expect(res.statusCode).toBe(200);
     const body = res.json() as Array<Record<string, unknown>>;
     expect(body).toHaveLength(2);
+    // ADR 0019: confirmedAt só existe para confirmação humana (não o SEEN automático).
+    const byType = new Map(body.map((item) => [item.type, item.confirmedAt]));
+    expect(typeof byType.get("GOING_TO_HELP")).toBe("string");
+    expect(byType.get("SEEN")).toBeNull();
     for (const item of body) {
-      expect(Object.keys(item).sort()).toEqual(["type", "updatedAt", "user"]);
+      expect(Object.keys(item).sort()).toEqual(["confirmedAt", "type", "updatedAt", "user"]);
       expect(Object.keys(item.user as object).sort()).toEqual(["id", "name"]);
     }
     for (const forbidden of ["email", "password", "refreshToken", "PushToken", maria.email]) {

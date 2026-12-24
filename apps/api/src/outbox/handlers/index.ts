@@ -4,10 +4,13 @@ import type { EmailProvider } from "../../infrastructure/email/email-provider.js
 import type { PushProvider } from "../../infrastructure/push/push-provider.js";
 import type { RealtimePublisher } from "../../infrastructure/realtime/realtime-publisher.js";
 import type { OutboxEvent } from "../../infrastructure/database/schema.js";
+import { markEscalationDelivery } from "../../modules/alerts/escalation.service.js";
+import { sosEscalationDeliveryTotal } from "../../observability/metrics.js";
 import {
   familyOf,
   payloadSchemaFor,
   permanent,
+  pushPayloadSchema,
   type AuditOutboxEventType,
   type EmailEventType,
   type HandlerResult,
@@ -34,6 +37,11 @@ export interface OutboxHandlerContext {
   log: FastifyBaseLogger;
   appSiteUrl: string;
   emailReplyTo?: string;
+  /**
+   * ADR 0019: estado ATUAL do escalonamento de SOS, lido a cada entrega.
+   * Desligado → reforços ainda na fila são descartados. Ausente = ligado.
+   */
+  isSosEscalationEnabled?: () => boolean;
   /** Id do evento da outbox: correlação, dedupe realtime e idempotência do audit. */
   eventId: string;
 }
@@ -46,6 +54,32 @@ export interface HandlerDependencies {
   log: FastifyBaseLogger;
   appSiteUrl: string;
   emailReplyTo?: string;
+  isSosEscalationEnabled?: () => boolean;
+}
+
+/**
+ * Evento encerrado SEM entrega (expirou ou foi para DEAD). Para o reforço de
+ * SOS (ADR 0019), registra o descarte da etapa e avisa os apps por realtime —
+ * senão a tela, que não faz polling, continuaria mostrando "na fila". Os outros
+ * tipos não têm estado de domínio a atualizar. Melhor esforço: quem chama
+ * captura erros para nunca travar o worker.
+ */
+export async function finalizeUndeliveredOutboxEvent(
+  deps: HandlerDependencies,
+  event: OutboxEvent,
+  reason: "expired" | "dead",
+): Promise<void> {
+  if (event.eventType !== "PUSH_ALERT_ESCALATION") return;
+  const parsed = pushPayloadSchema.safeParse(event.payload);
+  if (!parsed.success) return;
+  sosEscalationDeliveryTotal.inc({ result: reason });
+  await markEscalationDelivery(
+    deps.db,
+    parsed.data.resourceId,
+    parsed.data.groupId,
+    parsed.data.escalationStep ?? 3,
+    "discarded",
+  );
 }
 
 /**

@@ -46,6 +46,11 @@ export const acknowledgementTypeValues = [
 
 export const setAcknowledgementSchema = z.object({
   type: z.enum(acknowledgementTypeValues),
+  /**
+   * ADR 0019: `true` quando a pessoa tocou no botão (VI O ALERTA). O "visto"
+   * automático ao abrir a tela não envia o campo. Apps antigos também não.
+   */
+  explicit: z.boolean().optional(),
 });
 
 export type SetAcknowledgementInput = z.infer<typeof setAcknowledgementSchema>;

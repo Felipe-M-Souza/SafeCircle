@@ -12,6 +12,7 @@ import {
   type EmergencyAlert,
 } from "../../lib/api";
 import { formatTime } from "../../lib/time";
+import { AlertEscalationSection } from "../../components/AlertEscalationSection";
 import { isLiveLocationEvent, type RealtimeEvent } from "../../realtime/events";
 import { useRealtimeEvents } from "../../realtime/RealtimeProvider";
 import { colors } from "../../theme/colors";
@@ -133,8 +134,10 @@ export function AlertDetailsScreen({
     setAckBusy(type);
     setAckError(null);
     try {
-      await api.setAcknowledgement(alertId, type);
-      await loadAcknowledgements();
+      // Toque no botão = confirmação humana explícita (ADR 0019).
+      await api.setAcknowledgement(alertId, type, true);
+      // Recarrega alerta + respostas: o acompanhamento muda com a confirmação.
+      await load();
     } catch (e) {
       setAckError(translateApiError(e, strings.common.genericError));
       await load();
@@ -162,6 +165,10 @@ export function AlertDetailsScreen({
         ? t.titleResolved
         : t.titleCancelled;
   const myAcknowledgement = acknowledgements.find((item) => item.user.id === user?.id) ?? null;
+  // ADR 0019: o "visto" automático não marca o botão VI como escolhido — senão a
+  // pessoa acharia que já confirmou. API antiga (sem o campo) mantém o anterior.
+  const isOpenedOnly = (item: { type: AcknowledgementType; confirmedAt?: string | null }) =>
+    item.type === "SEEN" && item.confirmedAt === null;
 
   return (
     <Screen title={title} onBack={() => nav.goBack()}>
@@ -206,6 +213,8 @@ export function AlertDetailsScreen({
           <Row label={t.cancelledAt} value={formatTime(alert.cancelledAt)} />
         ) : null}
       </View>
+
+      {alert.escalation ? <AlertEscalationSection escalation={alert.escalation} /> : null}
 
       <LiveLocationSection alert={alert} isCreator={isCreator} />
 
@@ -261,7 +270,8 @@ export function AlertDetailsScreen({
         <View style={styles.actions}>
           <Text style={styles.sectionTitle}>{ta.yourResponse}</Text>
           {MEMBER_ACTIONS.map((action) => {
-            const selected = myAcknowledgement?.type === action.type;
+            const selected =
+              myAcknowledgement?.type === action.type && !isOpenedOnly(myAcknowledgement);
             const disabled = !isActive || ackBusy !== null;
             return (
               <Pressable
@@ -296,7 +306,9 @@ export function AlertDetailsScreen({
           acknowledgements.map((item) => (
             <View key={item.user.id} style={styles.row}>
               <Text style={styles.rowValue}>{item.user.name}</Text>
-              <Text style={styles.rowLabel}>{ta.types[item.type] ?? item.type}</Text>
+              <Text style={styles.rowLabel}>
+                {isOpenedOnly(item) ? ta.openedOnly : (ta.types[item.type] ?? item.type)}
+              </Text>
             </View>
           ))
         )}

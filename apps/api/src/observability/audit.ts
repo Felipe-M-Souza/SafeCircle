@@ -65,6 +65,10 @@ export const AUDIT_EVENT_TYPES = [
   "SAFE_PLACE_CREATED",
   "SAFE_PLACE_UPDATED",
   "SAFE_PLACE_DELETED",
+  // Escalonamento de SOS (ADR 0019) — sem nomes, tokens ou localização.
+  "ALERT_ESCALATION_STARTED",
+  "ALERT_ESCALATION_STEP_REQUESTED",
+  "ALERT_ESCALATION_STOPPED",
 ] as const;
 
 export type AuditEventType = (typeof AUDIT_EVENT_TYPES)[number];
@@ -109,6 +113,9 @@ export const ALLOWED_METADATA_KEYS = [
   "groupsDeleted",
   // SOS discreto v1 (ADR 0018): "STANDARD" | "DISCREET" na criação do alerta.
   "activationMode",
+  // Escalonamento de SOS (ADR 0019): número da etapa (1–3) e contagens.
+  "step",
+  "stepsStopped",
 ] as const;
 
 export type AuditMetadataKey = (typeof ALLOWED_METADATA_KEYS)[number];

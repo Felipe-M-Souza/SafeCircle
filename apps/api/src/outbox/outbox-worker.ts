@@ -15,7 +15,7 @@ import {
   outboxRetriesTotal,
   safeLabel,
 } from "../observability/metrics.js";
-import { dispatchOutboxEvent } from "./handlers/index.js";
+import { dispatchOutboxEvent, finalizeUndeliveredOutboxEvent } from "./handlers/index.js";
 import {
   claimOutboxEvents,
   getOutboxBacklog,
@@ -59,6 +59,8 @@ export interface OutboxWorkerOptions {
   /** Deep link público do app, usado nos e-mails (Phase 13). */
   appSiteUrl: string;
   emailReplyTo?: string;
+  /** ADR 0019: consultado a cada entrega de reforço de SOS. */
+  isSosEscalationEnabled?: () => boolean;
   log: FastifyBaseLogger;
   pollIntervalMs?: number;
   batchSize?: number;
@@ -191,6 +193,37 @@ export class OutboxWorker {
     return events.length;
   }
 
+  /**
+   * Evento encerrado sem entrega (expirou ou foi para DEAD): deixa o domínio
+   * registrar o desfecho (ADR 0019: reforço de SOS descartado + realtime).
+   * Melhor esforço — uma falha aqui é logada e nunca trava o worker.
+   */
+  private async finalizeUndelivered(event: OutboxEvent, reason: "expired" | "dead") {
+    try {
+      await finalizeUndeliveredOutboxEvent({ ...this.handlerDependencies() }, event, reason);
+    } catch (error) {
+      this.options.log.error(
+        { event: "outbox_finalize_undelivered_failed", err: error, outboxEventId: event.id },
+        "Falha ao registrar evento da outbox encerrado sem entrega",
+      );
+    }
+  }
+
+  private handlerDependencies() {
+    return {
+      db: this.options.db,
+      pushProvider: this.options.pushProvider,
+      emailProvider: this.options.emailProvider,
+      realtime: this.options.realtime,
+      log: this.options.log,
+      appSiteUrl: this.options.appSiteUrl,
+      ...(this.options.emailReplyTo ? { emailReplyTo: this.options.emailReplyTo } : {}),
+      ...(this.options.isSosEscalationEnabled
+        ? { isSosEscalationEnabled: this.options.isSosEscalationEnabled }
+        : {}),
+    };
+  }
+
   private async processEvent(event: OutboxEvent): Promise<void> {
     const eventType = safeLabel(event.eventType);
     const startedAt = process.hrtime.bigint();
@@ -214,23 +247,13 @@ export class OutboxWorker {
         { event: "outbox_event_expired", outboxEventId: event.id, eventType: event.eventType },
         "Evento da outbox expirou antes da entrega",
       );
+      await this.finalizeUndelivered(event, "expired");
       return;
     }
 
     let result;
     try {
-      result = await dispatchOutboxEvent(
-        {
-          db: this.options.db,
-          pushProvider: this.options.pushProvider,
-          emailProvider: this.options.emailProvider,
-          realtime: this.options.realtime,
-          log: this.options.log,
-          appSiteUrl: this.options.appSiteUrl,
-          ...(this.options.emailReplyTo ? { emailReplyTo: this.options.emailReplyTo } : {}),
-        },
-        event,
-      );
+      result = await dispatchOutboxEvent(this.handlerDependencies(), event);
     } catch (error) {
       // Handler quebrou de forma inesperada: trata como transitório, mas
       // registra — é bug até prova em contrário.
@@ -260,6 +283,7 @@ export class OutboxWorker {
     if (result.outcome === "EXPIRED") {
       await markExpired(this.options.db, event.id, this.now());
       outboxExpiredTotal.inc({ event_type: eventType });
+      await this.finalizeUndelivered(event, "expired");
       return;
     }
 
@@ -282,6 +306,7 @@ export class OutboxWorker {
         },
         "Evento da outbox descartado por falha permanente",
       );
+      await this.finalizeUndelivered(event, "dead");
       return;
     }
 
@@ -306,6 +331,7 @@ export class OutboxWorker {
         },
         "Evento da outbox atingiu o limite de tentativas",
       );
+      await this.finalizeUndelivered(event, "dead");
       return;
     }
 

@@ -69,6 +69,7 @@ export const ALL_TABLES = [
   "safety_checkins",
   "alert_location_updates",
   "alert_location_sessions",
+  "alert_escalation_steps",
   "alert_acknowledgements",
   "push_devices",
   "alert_locations",

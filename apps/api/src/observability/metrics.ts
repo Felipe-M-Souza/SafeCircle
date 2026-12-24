@@ -301,6 +301,57 @@ export const emergencyAlertCreatedTotal = register(
   }),
 );
 
+/**
+ * Escalonamento automático de SOS (ADR 0019). Rótulos fechados:
+ * `step` ∈ {1,2,3}; `outcome` ∈ {requested, superseded, acknowledged,
+ * closed, no_recipients, disabled}. Nunca usuário, grupo ou alerta.
+ */
+export const sosEscalationStartedTotal = register(
+  new Counter({
+    name: `${METRICS_PREFIX}sos_escalation_started_total`,
+    help: "Alertas que tiveram escalonamento programado na criação.",
+  }),
+);
+
+export const sosEscalationStepsScheduledTotal = register(
+  new Counter({
+    name: `${METRICS_PREFIX}sos_escalation_steps_scheduled_total`,
+    help: "Etapas de reforço programadas, por etapa.",
+    labelNames: ["step"] as const,
+  }),
+);
+
+export const sosEscalationStepsTotal = register(
+  new Counter({
+    name: `${METRICS_PREFIX}sos_escalation_steps_total`,
+    help: "Etapas de reforço finalizadas, por etapa e desfecho.",
+    labelNames: ["step", "outcome"] as const,
+  }),
+);
+
+/**
+ * Desfecho da ENTREGA de cada push de reforço (handler da outbox). `result` ∈
+ * {dispatched, failed, superseded, disabled, closed, acknowledged,
+ * already_dispatched, no_devices}. `dispatched` = aceito pelo provedor para
+ * ao menos um aparelho — não é entrega nem leitura comprovada.
+ */
+export const sosEscalationDeliveryTotal = register(
+  new Counter({
+    name: `${METRICS_PREFIX}sos_escalation_delivery_total`,
+    help: "Entregas de push de reforço de SOS, por desfecho.",
+    labelNames: ["result"] as const,
+  }),
+);
+
+/** Atraso entre o prazo da etapa e o processamento (recuperação após reinício). */
+export const sosEscalationStepDelaySeconds = register(
+  new Histogram({
+    name: `${METRICS_PREFIX}sos_escalation_step_delay_seconds`,
+    help: "Atraso entre o prazo da etapa e seu processamento, em segundos.",
+    buckets: [1, 5, 15, 30, 60, 300, 900, 3600],
+  }),
+);
+
 export const checkinTransitionsTotal = register(
   new Counter({
     name: `${METRICS_PREFIX}checkin_transitions_total`,

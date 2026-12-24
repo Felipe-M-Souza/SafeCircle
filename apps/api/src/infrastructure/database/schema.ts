@@ -354,12 +354,81 @@ export const alertAcknowledgements = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     type: acknowledgementType("type").notNull(),
+    /**
+     * Escalonamento de SOS (ADR 0019): quando o membro CONFIRMOU de forma
+     * explícita (ESTOU INDO, ACIONEI EMERGÊNCIA ou o botão VI com `explicit`).
+     * O "visto" automático ao abrir a tela NÃO preenche este campo.
+     */
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     uniqueIndex("alert_acknowledgements_alert_user_unique").on(table.alertId, table.userId),
     index("alert_acknowledgements_alert_id_idx").on(table.alertId),
+  ],
+);
+
+// ------------------------------------------------------------------
+// Escalonamento automático de SOS v1 (ADR 0019)
+// ------------------------------------------------------------------
+
+/**
+ * Estado de cada etapa de reforço. PENDING é a única que o scheduler processa;
+ * todas as outras são finais.
+ * - REQUESTED: push de reforço enfileirado na outbox (não é entrega comprovada).
+ * - STOPPED_ACKNOWLEDGED / STOPPED_CLOSED / STOPPED_NO_RECIPIENTS /
+ *   STOPPED_DISABLED: interrompida antes do envio, pelo motivo do nome.
+ * - SUPERSEDED: venceu junto com uma etapa posterior (servidor fora do ar) e
+ *   foi pulada para não disparar uma rajada de notificações atrasadas.
+ */
+export const alertEscalationStepStatus = pgEnum("alert_escalation_step_status", [
+  "PENDING",
+  "REQUESTED",
+  "STOPPED_ACKNOWLEDGED",
+  "STOPPED_CLOSED",
+  "STOPPED_NO_RECIPIENTS",
+  "STOPPED_DISABLED",
+  "SUPERSEDED",
+]);
+
+/**
+ * Etapas de reforço de um alerta (1, 2 e 3). Criadas na MESMA transação do
+ * alerta, só quando o recurso está ligado — alertas antigos nunca ganham
+ * etapas. `UNIQUE (alert_id, step)` impede etapa duplicada; o índice parcial
+ * de PENDING por prazo é o que o scheduler varre.
+ */
+export const alertEscalationSteps = pgTable(
+  "alert_escalation_steps",
+  {
+    id: uuid("id")
+      .primaryKey()
+      .default(sql`gen_random_uuid()`),
+    alertId: uuid("alert_id")
+      .notNull()
+      .references(() => emergencyAlerts.id, { onDelete: "cascade" }),
+    step: integer("step").notNull(),
+    dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+    status: alertEscalationStepStatus("status").notNull().default("PENDING"),
+    processedAt: timestamp("processed_at", { withTimezone: true }),
+    /**
+     * Entrega (handler da outbox): `dispatched_at` = repassado ao provedor de push
+     * (aceito por ele para ao menos um aparelho — NÃO é entrega nem leitura
+     * comprovada); `discarded_at` = descartado na entrega (etapa mais nova já
+     * solicitada, recurso desligado, alerta encerrado ou confirmado, ninguém com
+     * aparelho). Um dos dois, no máximo, por etapa REQUESTED.
+     */
+    dispatchedAt: timestamp("dispatched_at", { withTimezone: true }),
+    discardedAt: timestamp("discarded_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("alert_escalation_steps_alert_step_unique").on(table.alertId, table.step),
+    index("alert_escalation_steps_pending_due_idx")
+      .on(table.dueAt)
+      .where(sql`${table.status} = 'PENDING'`),
+    check("alert_escalation_steps_step_range", sql`${table.step} between 1 and 3`),
   ],
 );
 
@@ -959,6 +1028,7 @@ export type AlertLocation = typeof alertLocations.$inferSelect;
 export type IdempotencyKey = typeof idempotencyKeys.$inferSelect;
 export type AlertStatus = (typeof alertStatus.enumValues)[number];
 export type AlertActivationMode = (typeof alertActivationMode.enumValues)[number];
+export type AlertEscalationStepStatus = (typeof alertEscalationStepStatus.enumValues)[number];
 export type PushDevice = typeof pushDevices.$inferSelect;
 export type PushPlatform = (typeof pushPlatform.enumValues)[number];
 export type AlertAcknowledgement = typeof alertAcknowledgements.$inferSelect;

@@ -63,3 +63,12 @@ describe("JOURNEY_DESTINATION_AREA_ENTERED (Locais Seguros v1)", () => {
     ).toEqual(event);
   });
 });
+
+describe("ALERT_ESCALATION_UPDATED (ADR 0019)", () => {
+  it("é aceito, só com IDs, e conta como evento de alerta (recarrega a tela)", () => {
+    const event = parseRealtimeEvent({ ...valid, type: "ALERT_ESCALATION_UPDATED" });
+    expect(event?.type).toBe("ALERT_ESCALATION_UPDATED");
+    expect(event?.data).toEqual({ alertId: "a1", groupId: "g1" });
+    expect(event && isAlertEvent(event)).toBe(true);
+  });
+});
