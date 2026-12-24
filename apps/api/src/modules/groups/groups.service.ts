@@ -14,6 +14,7 @@ import {
 } from "../../outbox/effects.js";
 import { errors } from "../../shared/errors.js";
 import { findMembershipRole, requireGroupRole, requireMembership } from "./authorization.js";
+import { stopDeviceStatusForUserInGroup } from "../device-status/device-status.service.js";
 
 export interface GroupSummary {
   id: string;
@@ -189,6 +190,13 @@ export async function leaveGroup(
     await tx
       .delete(groupMemberships)
       .where(and(eq(groupMemberships.groupId, groupId), eq(groupMemberships.userId, userId)));
+    // ADR 0020: sem acesso ao grupo, o status do aparelho dela ali termina.
+    await stopDeviceStatusForUserInGroup(tx, {
+      userId,
+      groupId,
+      actorUserId: userId,
+      requestId: options.requestId ?? null,
+    });
     await enqueueMembershipChangedEffects(tx, {
       groupId,
       targetUserId: userId,
@@ -224,6 +232,12 @@ export async function removeMember(
     await tx
       .delete(groupMemberships)
       .where(and(eq(groupMemberships.groupId, groupId), eq(groupMemberships.userId, targetUserId)));
+    await stopDeviceStatusForUserInGroup(tx, {
+      userId: targetUserId,
+      groupId,
+      actorUserId,
+      requestId: options.requestId ?? null,
+    });
     await enqueueMembershipChangedEffects(tx, {
       groupId,
       targetUserId,

@@ -58,6 +58,11 @@ export type ErrorCode =
   // Phase 6 — Localização ao Vivo
   | "LIVE_LOCATION_NOT_ACTIVE"
   | "LOCATION_UPDATE_TOO_FREQUENT"
+  // Status de bateria e conectividade (ADR 0020)
+  | "DEVICE_STATUS_UNAVAILABLE"
+  | "DEVICE_STATUS_OTHER_SOURCE"
+  | "DEVICE_STATUS_NOT_ACTIVE"
+  | "DEVICE_STATUS_TOO_FREQUENT"
   // Phase 7 — Check-in de Segurança
   | "CHECKIN_NOT_FOUND"
   | "CHECKIN_ALREADY_ACTIVE"
@@ -196,6 +201,33 @@ export const errors = {
       "LOCATION_UPDATE_TOO_FREQUENT",
       429,
       "Atualizações de localização muito frequentes.",
+    ),
+
+  // Status de bateria e conectividade (ADR 0020)
+  /** Recurso desligado no servidor: mesma resposta de rota inexistente para o app. */
+  deviceStatusUnavailable: () =>
+    new AppError(
+      "DEVICE_STATUS_UNAVAILABLE",
+      404,
+      "O status de bateria e conexão não está disponível.",
+    ),
+  deviceStatusOtherSource: () =>
+    new AppError(
+      "DEVICE_STATUS_OTHER_SOURCE",
+      409,
+      "Outro aparelho já compartilha a bateria nesta atividade.",
+    ),
+  deviceStatusNotActive: () =>
+    new AppError(
+      "DEVICE_STATUS_NOT_ACTIVE",
+      409,
+      "O compartilhamento de bateria e conexão não está ativo neste aparelho.",
+    ),
+  deviceStatusTooFrequent: () =>
+    new AppError(
+      "DEVICE_STATUS_TOO_FREQUENT",
+      429,
+      "Atualizações de bateria e conexão muito frequentes.",
     ),
 
   // Phase 7 — Check-in de Segurança

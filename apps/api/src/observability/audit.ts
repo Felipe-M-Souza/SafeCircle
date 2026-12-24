@@ -69,6 +69,10 @@ export const AUDIT_EVENT_TYPES = [
   "ALERT_ESCALATION_STARTED",
   "ALERT_ESCALATION_STEP_REQUESTED",
   "ALERT_ESCALATION_STOPPED",
+  // Status de bateria e conectividade (ADR 0020): ativação e encerramento,
+  // nunca cada amostra. Sem percentual, horário ou identificador de aparelho.
+  "DEVICE_STATUS_SHARING_STARTED",
+  "DEVICE_STATUS_SHARING_STOPPED",
 ] as const;
 
 export type AuditEventType = (typeof AUDIT_EVENT_TYPES)[number];

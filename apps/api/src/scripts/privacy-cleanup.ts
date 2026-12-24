@@ -16,6 +16,7 @@ import {
   deleteExpiredJourneys,
 } from "../modules/journeys/journeys.service.js";
 import { deleteExpiredOutboxEvents } from "../outbox/outbox.service.js";
+import { deleteExpiredDeviceStatusData } from "../modules/device-status/device-status.service.js";
 import {
   AUTH_SESSION_RETENTION_DAYS,
   deleteExpiredAuthData,
@@ -60,6 +61,14 @@ export const CLEANUP_STEPS: CleanupStep[] = [
       const location = await deleteExpiredJourneyLocationData(db, now);
       const journeys = await deleteExpiredJourneys(db, now, JOURNEY_RETENTION_DAYS);
       return { ...location, journeys };
+    },
+  },
+  {
+    // ADR 0020: amostra sem renovação há 24 h e compartilhamentos encerrados há 30 dias.
+    name: "status_aparelho",
+    run: async (db, now) => {
+      const summary = await deleteExpiredDeviceStatusData(db, now);
+      return { ...summary };
     },
   },
   {

@@ -29,7 +29,9 @@ import { journeySchedulerPlugin } from "./plugins/journey-scheduler.js";
 import { privacyRoutes } from "./modules/privacy/privacy.routes.js";
 import { outboxPlugin } from "./plugins/outbox.js";
 import { sosEscalationSchedulerPlugin } from "./plugins/sos-escalation-scheduler.js";
-import type { SosEscalationConfig } from "./config/env.js";
+import type { ActivityDeviceStatusConfig, SosEscalationConfig } from "./config/env.js";
+import { deviceStatusPlugin } from "./plugins/device-status.js";
+import { deviceStatusRoutes } from "./modules/device-status/device-status.routes.js";
 import type { Clock } from "./shared/overdue-scheduler.js";
 import { REDACTED_LOG_PATHS, resolveRequestId } from "./observability/request-context.js";
 import type { EmailProvider } from "./infrastructure/email/email-provider.js";
@@ -83,6 +85,13 @@ export interface BuildAppOptions {
   sosEscalation?: Partial<SosEscalationConfig> & { now?: Clock };
   /** Inicia o scheduler de escalonamento. Padrão: ligado, exceto em NODE_ENV=test. */
   sosEscalationSchedulerAutoStart?: boolean;
+  /**
+   * Status de bateria e conectividade (ADR 0020): sobrescreve a configuração do
+   * ambiente (testes ligam o recurso e injetam um relógio simulado).
+   */
+  deviceStatus?: Partial<ActivityDeviceStatusConfig> & { now?: Clock };
+  /** Inicia a varredura do status do aparelho. Padrão: ligada, exceto em NODE_ENV=test. */
+  deviceStatusSchedulerAutoStart?: boolean;
   /** Sobrescreve METRICS_ENABLED (Phase 9; usado pelos testes). */
   metricsEnabled?: boolean;
   /** Sobrescreve METRICS_TOKEN (Phase 9; usado pelos testes). */
@@ -270,6 +279,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       ...(escalationClock ? { now: escalationClock } : {}),
     });
     await app.register(alertsRoutes);
+    const { now: deviceStatusClock, ...deviceStatusOverrides } = options.deviceStatus ?? {};
+    await app.register(deviceStatusPlugin, {
+      config: { ...config.activityDeviceStatus, ...deviceStatusOverrides },
+      autoStart: options.deviceStatusSchedulerAutoStart ?? config.nodeEnv !== "test",
+      ...(deviceStatusClock ? { now: deviceStatusClock } : {}),
+    });
+    await app.register(deviceStatusRoutes);
     await app.register(pushDevicesRoutes);
     await app.register(checkinsRoutes, { appConfig: config });
     await app.register(checkinSchedulerPlugin, {

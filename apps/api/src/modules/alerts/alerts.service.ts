@@ -20,6 +20,7 @@ import { hashRequestPayload } from "../../shared/idempotency.js";
 import { findMembershipRole, requireMembership } from "../groups/authorization.js";
 import type { CreateAlertInput } from "./alerts.schemas.js";
 import { stopActiveSessionForAlert } from "./live-location.service.js";
+import { stopDeviceStatusForActivity } from "../device-status/device-status.service.js";
 import {
   loadEscalationViews,
   scheduleEscalation,
@@ -509,6 +510,12 @@ async function closeAlert(
       throw errors.invalidAlertTransition();
     }
     const stoppedSessionId = await stopActiveSessionForAlert(tx, alertId, now);
+    // ADR 0020: sem alerta ativo não há status do aparelho; a amostra é apagada.
+    await stopDeviceStatusForActivity(
+      tx,
+      { kind: "alert", id: alertId },
+      { actorUserId: userId, requestId: options.requestId ?? null, now },
+    );
     // ADR 0019: encerrar o alerta interrompe os reforços pendentes.
     await stopPendingEscalation(tx, {
       alertId,

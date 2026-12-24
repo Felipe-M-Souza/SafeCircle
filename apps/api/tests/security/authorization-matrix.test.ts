@@ -47,7 +47,8 @@ interface Ctx {
 let ctx: Ctx;
 
 beforeAll(async () => {
-  app = await createTestApp();
+  // ADR 0020: status do aparelho ligado para que os endpoints entrem na matriz.
+  app = await createTestApp({ deviceStatus: { enabled: true } });
 });
 afterAll(async () => {
   await app.close();
@@ -365,6 +366,80 @@ const ENDPOINTS: Endpoint[] = [
     name: "histórico do trajeto",
     method: "GET",
     url: (c) => `/journeys/${c.journeyId}/live-location/history`,
+    notFoundCode: "JOURNEY_NOT_FOUND",
+    memberAllowed: 200,
+  },
+  {
+    name: "ativar status do aparelho (alerta)",
+    method: "POST",
+    url: (c) => `/alerts/${c.alertId}/device-status/start`,
+    body: () => ({}),
+    notFoundCode: "ALERT_NOT_FOUND",
+    memberDenied: { status: 403, code: "FORBIDDEN" },
+  },
+  {
+    name: "enviar status do aparelho (alerta)",
+    method: "PUT",
+    url: (c) => `/alerts/${c.alertId}/device-status`,
+    body: () => ({
+      shareId: "00000000-0000-4000-8000-000000000000",
+      sequence: 1,
+      batteryLevel: 50,
+      chargingState: "UNKNOWN",
+      capturedAt: new Date().toISOString(),
+    }),
+    notFoundCode: "ALERT_NOT_FOUND",
+    memberDenied: { status: 403, code: "FORBIDDEN" },
+  },
+  {
+    name: "revogar status do aparelho (alerta)",
+    method: "POST",
+    url: (c) => `/alerts/${c.alertId}/device-status/stop`,
+    body: () => ({}),
+    notFoundCode: "ALERT_NOT_FOUND",
+    memberDenied: { status: 403, code: "FORBIDDEN" },
+  },
+  {
+    name: "ler status do aparelho (alerta)",
+    method: "GET",
+    url: (c) => `/alerts/${c.alertId}/device-status`,
+    notFoundCode: "ALERT_NOT_FOUND",
+    memberAllowed: 200,
+  },
+  {
+    name: "ativar status do aparelho (trajeto)",
+    method: "POST",
+    url: (c) => `/journeys/${c.journeyId}/device-status/start`,
+    body: () => ({}),
+    notFoundCode: "JOURNEY_NOT_FOUND",
+    memberDenied: { status: 403, code: "FORBIDDEN" },
+  },
+  {
+    name: "enviar status do aparelho (trajeto)",
+    method: "PUT",
+    url: (c) => `/journeys/${c.journeyId}/device-status`,
+    body: () => ({
+      shareId: "00000000-0000-4000-8000-000000000000",
+      sequence: 1,
+      batteryLevel: 50,
+      chargingState: "UNKNOWN",
+      capturedAt: new Date().toISOString(),
+    }),
+    notFoundCode: "JOURNEY_NOT_FOUND",
+    memberDenied: { status: 403, code: "FORBIDDEN" },
+  },
+  {
+    name: "revogar status do aparelho (trajeto)",
+    method: "POST",
+    url: (c) => `/journeys/${c.journeyId}/device-status/stop`,
+    body: () => ({}),
+    notFoundCode: "JOURNEY_NOT_FOUND",
+    memberDenied: { status: 403, code: "FORBIDDEN" },
+  },
+  {
+    name: "ler status do aparelho (trajeto)",
+    method: "GET",
+    url: (c) => `/journeys/${c.journeyId}/device-status`,
     notFoundCode: "JOURNEY_NOT_FOUND",
     memberAllowed: 200,
   },

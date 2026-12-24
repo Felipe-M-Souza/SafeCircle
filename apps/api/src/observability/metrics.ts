@@ -352,6 +352,40 @@ export const sosEscalationStepDelaySeconds = register(
   }),
 );
 
+/**
+ * Status de bateria e conectividade (ADR 0020). Rótulos fechados — nunca
+ * usuário, atividade, percentual de bateria ou horário.
+ *
+ * `result` ∈ {accepted, duplicate, too_old, rate_limited, rejected, failed}:
+ * `duplicate` = replay ou amostra fora de ordem ignorada; `too_old` = amostra
+ * atrasada demais para renovar a validade; `rejected` = compartilhamento
+ * encerrado, trocado ou sem permissão; `failed` = erro de processamento.
+ */
+export const deviceStatusUpdatesTotal = register(
+  new Counter({
+    name: `${METRICS_PREFIX}device_status_updates_total`,
+    help: "Amostras de status do aparelho recebidas, por recurso e desfecho.",
+    labelNames: ["resource", "result"] as const,
+  }),
+);
+
+/** Compartilhamentos iniciados (`event=started`) e encerrados (`event=<motivo>`). */
+export const deviceStatusSharesTotal = register(
+  new Counter({
+    name: `${METRICS_PREFIX}device_status_shares_total`,
+    help: "Compartilhamentos de status do aparelho iniciados e encerrados, por motivo.",
+    labelNames: ["resource", "event"] as const,
+  }),
+);
+
+/** Amostras apagadas por passarem da retenção máxima sem renovação (24 h). */
+export const deviceStatusSamplesExpiredTotal = register(
+  new Counter({
+    name: `${METRICS_PREFIX}device_status_samples_expired_total`,
+    help: "Últimas amostras de status do aparelho apagadas por retenção.",
+  }),
+);
+
 export const checkinTransitionsTotal = register(
   new Counter({
     name: `${METRICS_PREFIX}checkin_transitions_total`,

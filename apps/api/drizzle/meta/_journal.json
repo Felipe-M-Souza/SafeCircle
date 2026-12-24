@@ -99,6 +99,13 @@
       "when": 1798056155931,
       "tag": "0013_sos_escalation",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798114890368,
+      "tag": "0014_activity_device_status",
+      "breakpoints": true
     }
   ]
 }

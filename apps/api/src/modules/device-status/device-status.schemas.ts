@@ -1,0 +1,50 @@
+import { z } from "zod";
+
+/**
+ * Validação do status de bateria e conectividade (ADR 0020).
+ *
+ * Objetos **estritos**: qualquer campo fora da lista (rede, operadora, IP,
+ * identificador de hardware, histórico) é recusado com VALIDATION_ERROR, em
+ * vez de ser ignorado em silêncio. `z.number()` já rejeita NaN, Infinity e
+ * strings.
+ */
+
+export const chargingStateValues = ["CHARGING", "FULL", "NOT_CHARGING", "UNKNOWN"] as const;
+
+export const startDeviceStatusSchema = z.strictObject({
+  /**
+   * Troca explícita de aparelho: encerra o compartilhamento de outra origem
+   * (outro aparelho da mesma conta) e passa a aceitar só este.
+   */
+  replaceOtherSource: z.boolean().optional(),
+});
+
+export const deviceStatusSampleSchema = z.strictObject({
+  shareId: z.string().uuid("Compartilhamento inválido."),
+  /** Cresce a cada amostra do mesmo compartilhamento; ordem e anti-replay. */
+  sequence: z
+    .number()
+    .int("Sequência inválida.")
+    .min(1, "Sequência inválida.")
+    .max(2_000_000_000, "Sequência inválida."),
+  /** Nulo quando o sistema não informa o nível (leitura indisponível). */
+  batteryLevel: z
+    .number()
+    .int("Nível de bateria inválido.")
+    .min(0, "Nível de bateria inválido.")
+    .max(100, "Nível de bateria inválido.")
+    .nullable(),
+  chargingState: z.enum(chargingStateValues, { message: "Estado de carregamento inválido." }),
+  /** Instante da leitura, já corrigido pelo relógio do servidor no app. */
+  capturedAt: z.iso.datetime({ offset: true, message: "Data de captura inválida." }),
+});
+
+export const stopDeviceStatusSchema = z.strictObject({
+  /** Opcional: quando presente, só encerra se ainda for este compartilhamento. */
+  shareId: z.string().uuid("Compartilhamento inválido.").optional(),
+});
+
+export type ChargingStateValue = (typeof chargingStateValues)[number];
+export type StartDeviceStatusInput = z.infer<typeof startDeviceStatusSchema>;
+export type DeviceStatusSampleInput = z.infer<typeof deviceStatusSampleSchema>;
+export type StopDeviceStatusInput = z.infer<typeof stopDeviceStatusSchema>;
