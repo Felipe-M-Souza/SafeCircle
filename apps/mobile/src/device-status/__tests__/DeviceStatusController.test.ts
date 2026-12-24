@@ -565,4 +565,38 @@ describe("DeviceStatusController", () => {
     expect(api.sendDeviceStatus).toHaveBeenCalledTimes(2);
     expect(api.sendDeviceStatus.mock.calls[1]?.[2]).toMatchObject({ chargingState: "CHARGING" });
   });
+
+  it("(Codex P2) reativar com a revogação ainda em voo espera a resposta antes de ativar", async () => {
+    let resolveStop: (value: { changed: boolean }) => void = () => undefined;
+    const stopDeviceStatus = jest
+      .fn()
+      .mockImplementationOnce(() => new Promise((r) => (resolveStop = r)))
+      .mockResolvedValue({ changed: true });
+    const startDeviceStatus = jest
+      .fn()
+      .mockResolvedValueOnce(START)
+      .mockResolvedValueOnce({ ...START, shareId: "share-2" });
+    const api = makeApi({ stopDeviceStatus, startDeviceStatus });
+    const h = harness();
+    const controller = new DeviceStatusController("alert", "alert-1", api, h.deps);
+    await controller.start();
+    await flush();
+
+    const stopping = controller.stop({ notifyBackend: true });
+    expect(controller.canAutoResume()).toBe(false);
+    const restarting = controller.start();
+    await flush();
+    // Nada de ativar enquanto o servidor não respondeu à revogação.
+    expect(startDeviceStatus).toHaveBeenCalledTimes(1);
+
+    resolveStop({ changed: true });
+    await stopping;
+    expect(await restarting).toBe(true);
+    expect(startDeviceStatus).toHaveBeenCalledTimes(2);
+    expect(stopDeviceStatus.mock.invocationCallOrder[0]).toBeLessThan(
+      startDeviceStatus.mock.invocationCallOrder[1]!,
+    );
+    await flush();
+    expect(api.sendDeviceStatus.mock.calls.at(-1)?.[2]).toMatchObject({ shareId: "share-2" });
+  });
 });

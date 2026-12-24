@@ -103,6 +103,8 @@ export class DeviceStatusController {
   private lastSent: BatterySnapshot | null = null;
   /** Revogação que não chegou ao servidor (sem conexão): repetida no resync. */
   private pendingRevocation: string | null = null;
+  /** Revogação enviada e ainda sem resposta: ativar de novo espera por ela. */
+  private revocationInFlight: Promise<void> | null = null;
   /** A pessoa quer compartilhar (ativação falhou por rede): tentar de novo no resync. */
   private wanted = false;
   private interval: ReturnType<typeof setInterval> | null = null;
@@ -167,6 +169,11 @@ export class DeviceStatusController {
     }
     this.wanted = true;
     this.update({ state: "STARTING", degraded: false });
+    // Revogação em voo: espera a resposta antes de qualquer outra coisa.
+    if (this.revocationInFlight) {
+      await this.revocationInFlight;
+      if (!this.wanted) return false;
+    }
     // Revogação anterior ainda não confirmada pelo servidor: resolve ANTES de
     // ativar. Senão a ativação (idempotente na mesma sessão) devolveria o
     // compartilhamento antigo e a revogação atrasada o derrubaria depois.
@@ -423,12 +430,23 @@ export class DeviceStatusController {
       this.update({ state: options.state ?? "STOPPED", degraded: false });
     }
     if (options.notifyBackend && shareId) {
-      try {
-        await this.api.stopDeviceStatus(this.kind, this.activityId, shareId);
-        if (this.pendingRevocation === shareId) this.pendingRevocation = null;
-      } catch (error) {
-        if (isNetworkError(error)) this.pendingRevocation = shareId;
-      }
+      // Registrada ANTES de esperar a rede: uma reativação nesse intervalo vê a
+      // revogação e espera por ela (a ativação é idempotente na mesma sessão e
+      // devolveria o compartilhamento que está sendo revogado).
+      this.pendingRevocation = shareId;
+      const attempt = this.api.stopDeviceStatus(this.kind, this.activityId, shareId).then(
+        () => {
+          if (this.pendingRevocation === shareId) this.pendingRevocation = null;
+        },
+        (error: unknown) => {
+          if (!isNetworkError(error) && this.pendingRevocation === shareId) {
+            this.pendingRevocation = null;
+          }
+        },
+      );
+      this.revocationInFlight = attempt;
+      await attempt;
+      if (this.revocationInFlight === attempt) this.revocationInFlight = null;
     }
   }
 
