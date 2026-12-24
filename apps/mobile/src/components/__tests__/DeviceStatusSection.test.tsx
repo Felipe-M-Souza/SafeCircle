@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
+import * as SecureStore from "expo-secure-store";
 import { ApiError, type DeviceStatusView } from "../../lib/api";
 import { formatTime } from "../../lib/time";
 import { createMockApi, createMockRealtime, renderWithAuth } from "../../test-utils/renderWithAuth";
@@ -364,7 +365,27 @@ describe("DeviceStatusSection", () => {
     expect(api.getDeviceStatus).toHaveBeenCalledTimes(1);
   });
 
+  it("consentimento prévio desligado: o app nunca retoma sozinho um compartilhamento do servidor", async () => {
+    jest.mocked(SecureStore.getItemAsync).mockResolvedValue(null);
+    const api = createMockApi({
+      getDeviceStatus: jest.fn(async () =>
+        view({
+          viewer: { isOwner: true, shareId: "s-1", lastSequence: 1, otherSourceActive: false },
+        }),
+      ),
+    });
+    await renderSection(api, { isOwner: true });
+    await screen.findByTestId("device-status-start");
+    await act(async () => undefined);
+    expect(api.startDeviceStatus).not.toHaveBeenCalled();
+  });
+
   it("(Codex P1) parar com revogação pendente: remontar a tela não retoma sozinho", async () => {
+    jest
+      .mocked(SecureStore.getItemAsync)
+      .mockImplementation(async (key: string) =>
+        key === "safecircle.deviceStatus.user-1" ? "1" : null,
+      );
     const ownerView = view({
       viewer: { isOwner: true, shareId: "s-1", lastSequence: 1, otherSourceActive: false },
     });
@@ -403,5 +424,10 @@ describe("DeviceStatusSection", () => {
     await act(async () => undefined);
     expect(api.startDeviceStatus).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("device-status-start")).toBeOnTheScreen();
+  });
+
+  afterAll(() => {
+    jest.mocked(SecureStore.getItemAsync).mockReset();
+    jest.mocked(SecureStore.getItemAsync).mockResolvedValue(null);
   });
 });

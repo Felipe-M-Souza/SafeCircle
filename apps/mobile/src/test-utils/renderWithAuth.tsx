@@ -107,6 +107,7 @@ export function createMockApi(overrides: Partial<ApiClient> = {}): jest.Mocked<A
       throw new ApiError("NOT_FOUND", "Rota não encontrada.", 404);
     }),
     stopDeviceStatus: jest.fn(async () => ({ changed: false })),
+    stopDeviceStatusForThisDevice: jest.fn(async () => ({ stopped: 0 })),
     getDeviceStatus: jest.fn(async () => {
       throw new ApiError("NOT_FOUND", "Rota não encontrada.", 404);
     }),

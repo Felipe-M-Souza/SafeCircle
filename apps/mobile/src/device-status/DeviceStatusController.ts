@@ -94,6 +94,10 @@ export class DeviceStatusController {
   private shareId: string | null = null;
   private sequence = 0;
   private serverOffsetMs = 0;
+  /** RTT da melhor estimativa do relógio do servidor (menor = mais confiável). */
+  private bestRttMs = Number.POSITIVE_INFINITY;
+  /** Já tentou de novo depois de um TOO_OLD (evita laço). */
+  private retriedTooOld = false;
   private lastAttemptAt = 0;
   private inFlight = false;
   private lastSent: BatterySnapshot | null = null;
@@ -181,6 +185,7 @@ export class DeviceStatusController {
       if (!this.wanted) return false;
     }
     let response;
+    const startSentAt = this.now();
     try {
       response = await this.api.startDeviceStatus(
         this.kind,
@@ -216,10 +221,9 @@ export class DeviceStatusController {
     this.shareId = response.shareId;
     this.sequence = Math.max(this.sequence, response.lastSequence);
     this.params = resolveParams(response.params);
-    const serverAtResponse = Date.parse(response.serverNow);
-    this.serverOffsetMs = Number.isNaN(serverAtResponse)
-      ? this.serverNow() - this.now()
-      : serverAtResponse - this.now();
+    this.serverOffsetMs = this.serverNow() - this.now();
+    this.bestRttMs = Number.POSITIVE_INFINITY;
+    this.noteServerTime(response.serverNow, startSentAt, this.now());
     this.update({ state: "ACTIVE", degraded: false });
     this.attach();
     void this.sendNow("start");
@@ -292,6 +296,7 @@ export class DeviceStatusController {
 
     this.inFlight = true;
     const shareId = this.shareId;
+    let retryNow = false;
     try {
       const battery = await this.readBattery().catch((): BatterySnapshot => ({
         batteryLevel: null,
@@ -301,6 +306,7 @@ export class DeviceStatusController {
       if (!this.isActive() || this.shareId !== shareId) return;
       this.lastAttemptAt = this.now();
       this.sequence += 1;
+      const sentAt = this.now();
       const result = await this.api.sendDeviceStatus(this.kind, this.activityId, {
         shareId,
         sequence: this.sequence,
@@ -309,9 +315,20 @@ export class DeviceStatusController {
         capturedAt: new Date(this.now() + this.serverOffsetMs).toISOString(),
       });
       if (this.shareId !== shareId) return;
+      this.noteServerTime(result.serverNow, sentAt, this.now(), result.result === "TOO_OLD");
       if (result.result === "ACCEPTED") {
         this.lastSent = battery;
+        this.retriedTooOld = false;
         this.update({ lastSentAt: this.now(), degraded: false });
+      } else if (result.result === "TOO_OLD") {
+        // Relógio estimado atrasado (ex.: resposta da ativação demorou): a
+        // estimativa acabou de ser refeita; tenta UMA vez já, com leitura nova.
+        // Se ainda for recusada, avisa e espera o próximo ciclo.
+        this.update({ degraded: true });
+        if (!this.retriedTooOld) {
+          this.retriedTooOld = true;
+          retryNow = true;
+        }
       } else if (result.result === "DUPLICATE") {
         // Sequência atrás da do servidor (ex.: processo reiniciado): retoma.
         void this.resume();
@@ -323,6 +340,21 @@ export class DeviceStatusController {
     } finally {
       this.inFlight = false;
     }
+    if (retryNow) await this.sendNow("start");
+  }
+
+  /**
+   * Estima o relógio do servidor pelo ponto médio da requisição. Fica com a
+   * amostra de menor RTT: uma resposta que demorou (rede lenta, app suspenso)
+   * não desvia a estimativa. `force` refaz a estimativa (depois de TOO_OLD).
+   */
+  private noteServerTime(iso: string, sentAt: number, receivedAt: number, force = false): void {
+    const server = Date.parse(iso);
+    if (Number.isNaN(server)) return;
+    const rtt = Math.max(0, receivedAt - sentAt);
+    if (!force && rtt > this.bestRttMs) return;
+    this.bestRttMs = rtt;
+    this.serverOffsetMs = server - (sentAt + rtt / 2);
   }
 
   private isRelevantChange(battery: BatterySnapshot): boolean {
@@ -449,6 +481,42 @@ export function findDeviceStatusController(
   return controllers.get(`${kind}:${activityId}`) ?? null;
 }
 
+/**
+ * Revogação de TODO o aparelho pendente (desligou a preferência sem conexão):
+ * repetida no resync. Até confirmar, nada é retomado automaticamente.
+ */
+let pendingDeviceRevocation: Pick<ApiClient, "stopDeviceStatusForThisDevice"> | null = null;
+
+export function hasPendingDeviceRevocation(): boolean {
+  return pendingDeviceRevocation !== null;
+}
+
+/**
+ * A pessoa desligou "Bateria e conexão": para a coleta local na hora e revoga
+ * no servidor tudo que tem esta sessão como origem — inclusive compartilhamentos
+ * que o app ainda não restaurou (ex.: depois de reiniciar).
+ */
+export async function revokeAllDeviceStatusForThisDevice(
+  api: Pick<ApiClient, "stopDeviceStatusForThisDevice">,
+): Promise<void> {
+  pendingDeviceRevocation = api;
+  await stopAllDeviceStatus({ notifyBackend: true });
+  await reconcileDeviceRevocation();
+}
+
+async function reconcileDeviceRevocation(): Promise<void> {
+  const api = pendingDeviceRevocation;
+  if (!api) return;
+  try {
+    await api.stopDeviceStatusForThisDevice();
+    if (pendingDeviceRevocation === api) pendingDeviceRevocation = null;
+  } catch (error) {
+    // Sem rede: tenta de novo no próximo resync. API antiga/recurso desligado
+    // (404) ou qualquer resposta definitiva: não há o que revogar.
+    if (!isNetworkError(error) && pendingDeviceRevocation === api) pendingDeviceRevocation = null;
+  }
+}
+
 /** Logout / sessão inválida / preferência desligada: para tudo. */
 export async function stopAllDeviceStatus(
   options: { notifyBackend?: boolean } = {},
@@ -457,6 +525,7 @@ export async function stopAllDeviceStatus(
 }
 
 export async function resyncAllDeviceStatus(): Promise<void> {
+  await reconcileDeviceRevocation();
   await Promise.all([...controllers.values()].map((controller) => controller.resync()));
 }
 
@@ -465,4 +534,5 @@ export function resetDeviceStatusRegistry(): void {
   for (const controller of controllers.values()) void controller.stop();
   controllers.clear();
   unsupportedUntil = 0;
+  pendingDeviceRevocation = null;
 }

@@ -75,7 +75,15 @@ opaco e vinculado à atividade; sozinho, não autoriza nada.
   "USAR ESTE CELULAR". O compartilhamento anterior termina como `REPLACED`, com
   a amostra apagada; um `shareId` novo é emitido.
 - Reativar na mesma sessão é idempotente e devolve `lastSequence`: o app
-  retoma depois de reiniciar sem colidir com amostras já aceitas.
+  retoma depois de reiniciar sem colidir com amostras já aceitas. A retomada
+  **automática** só acontece com o consentimento prévio ainda ligado, num
+  controller que não foi parado neste processo e sem revogação pendente.
+  Reativar com revogação pendente revoga o compartilhamento antigo **antes**;
+  sem rede, não ativa.
+- Desligar "Bateria e conexão" chama `POST /me/device-status/stop`, que revoga
+  **todos** os compartilhamentos com esta sessão como origem, inclusive os que
+  o app ainda não restaurou na memória (ex.: depois de reiniciar). Sem rede, a
+  chamada é repetida no resync e nada é retomado até confirmar.
 - Revogação com `shareId` só encerra aquele compartilhamento: uma revogação
   atrasada do aparelho antigo não derruba o novo.
 
@@ -89,7 +97,10 @@ Nada de IMEI, MAC, número de série, SSID, BSSID, operadora ou IP.
   e fora de ordem são ignorados com `200 {result: "DUPLICATE"}`, sem erro e sem
   sobrescrever.
 - **Amostra atrasada:** `capturedAt` (já corrigido pelo relógio do servidor no
-  app) com mais de 60 s → `200 {result: "TOO_OLD"}`. Uma amostra presa na rede
+  app) com mais de 60 s → `200 {result: "TOO_OLD"}`. O app estima o relógio do
+  servidor pelo ponto médio de cada requisição e fica com a de menor RTT, então
+  uma resposta lenta não desvia a estimativa; ao receber `TOO_OLD`, refaz a
+  estimativa e tenta uma vez de novo, com leitura nova. Uma amostra presa na rede
   não renova a validade. Mais de 2 min no futuro → 400.
 - **Frequência:** no máximo uma amostra aceita a cada 10 s por compartilhamento
   (no banco, `429 DEVICE_STATUS_TOO_FREQUENT`) e 20 escritas por minuto por

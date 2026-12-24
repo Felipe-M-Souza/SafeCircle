@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useAuth } from "../auth/AuthContext";
+import { isDeviceStatusSharingEnabled } from "../device-status/device-status-settings";
 import {
   getDeviceStatusController,
+  hasPendingDeviceRevocation,
   isDeviceStatusSupportedHint,
   markDeviceStatusUnsupported,
   type DeviceStatusSnapshot,
@@ -52,7 +54,7 @@ export function DeviceStatusSection({
   isOwner,
   activityOpen,
 }: DeviceStatusSectionProps): React.JSX.Element | null {
-  const { api } = useAuth();
+  const { api, user } = useAuth();
   const t = strings.deviceStatus;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [hidden, setHidden] = useState(() => !isDeviceStatusSupportedHint());
@@ -147,11 +149,15 @@ export function DeviceStatusSection({
   // Mesma sessão já autorizou esta atividade (ex.: app reiniciado): retoma.
   useEffect(() => {
     if (!controller || !loaded || resumeTried.current || !activityOpen) return;
-    if (loaded.view.viewer.shareId && controller.canAutoResume()) {
-      resumeTried.current = true;
-      void controller.start();
-    }
-  }, [controller, loaded, activityOpen]);
+    if (!loaded.view.viewer.shareId || !controller.canAutoResume()) return;
+    if (hasPendingDeviceRevocation() || !user?.id) return;
+    resumeTried.current = true;
+    // Só com o consentimento prévio ainda ligado: quem desligou "Bateria e
+    // conexão" nunca vê a coleta voltar sozinha (o botão continua disponível).
+    void isDeviceStatusSharingEnabled(user.id).then((enabled) => {
+      if (enabled && mounted.current && controller.canAutoResume()) void controller.start();
+    });
+  }, [controller, loaded, activityOpen, user?.id]);
 
   if (hidden) return null;
 

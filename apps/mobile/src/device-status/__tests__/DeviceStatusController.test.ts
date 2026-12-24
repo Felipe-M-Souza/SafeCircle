@@ -2,6 +2,9 @@ import { ApiError, type DeviceChargingState, type DeviceStatusStart } from "../.
 import type { BatterySnapshot } from "../battery";
 import {
   DeviceStatusController,
+  hasPendingDeviceRevocation,
+  resyncAllDeviceStatus,
+  revokeAllDeviceStatusForThisDevice,
   getDeviceStatusController,
   isDeviceStatusSupportedHint,
   resetDeviceStatusRegistry,
@@ -482,5 +485,61 @@ describe("DeviceStatusController", () => {
     await fresh.start();
     await fresh.stop({ notifyBackend: true });
     expect(fresh.canAutoResume()).toBe(false);
+  });
+
+  it("(Codex P2) resposta da ativação atrasada não deixa as amostras velhas para sempre", async () => {
+    // Servidor com o MESMO relógio do aparelho; recusa capturedAt com mais de 60 s.
+    const sendDeviceStatus = jest.fn(
+      async (_kind: string, _id: string, input: { capturedAt: string }) => ({
+        result:
+          Date.now() - Date.parse(input.capturedAt) > 60_000
+            ? ("TOO_OLD" as const)
+            : ("ACCEPTED" as const),
+        receivedAt: null,
+        serverNow: new Date().toISOString(),
+      }),
+    );
+    // A ativação é respondida 150 s depois de o servidor gerar serverNow.
+    const startDeviceStatus = jest.fn(async () => {
+      const serverNow = new Date().toISOString();
+      jest.setSystemTime(Date.now() + 150_000);
+      return { ...START, serverNow };
+    });
+    const api = makeApi({ sendDeviceStatus, startDeviceStatus });
+    const h = harness();
+    const controller = new DeviceStatusController("alert", "alert-1", api, h.deps);
+    await controller.start();
+    await flush();
+    await flush();
+    const results = await Promise.all(
+      sendDeviceStatus.mock.results.map((r) => r.value as Promise<{ result: string }>),
+    );
+    expect(results.map((r) => r.result)).toEqual(["TOO_OLD", "ACCEPTED"]);
+    expect(controller.getSnapshot()).toMatchObject({ state: "ACTIVE", degraded: false });
+    // Próximos ciclos seguem aceitos (estimativa corrigida).
+    await advance(30_000);
+    const next = await (sendDeviceStatus.mock.results.at(-1)!.value as Promise<{ result: string }>);
+    expect(next.result).toBe("ACCEPTED");
+  });
+
+  it("(Codex P1) desligar no aparelho revoga no servidor tudo desta sessão; sem rede, repete no resync", async () => {
+    const stopDeviceStatusForThisDevice = jest
+      .fn()
+      .mockRejectedValueOnce(new ApiError("NETWORK", "offline", 0))
+      .mockResolvedValue({ stopped: 1 });
+    const api = { ...makeApi(), stopDeviceStatusForThisDevice };
+    const h = harness();
+    const local = getDeviceStatusController("journey", "j-1", api, h.deps);
+    await local.start();
+    await flush();
+
+    await revokeAllDeviceStatusForThisDevice(api);
+    expect(local.getSnapshot().state).toBe("STOPPED");
+    expect(stopDeviceStatusForThisDevice).toHaveBeenCalledTimes(1);
+    expect(hasPendingDeviceRevocation()).toBe(true);
+
+    await resyncAllDeviceStatus();
+    expect(stopDeviceStatusForThisDevice).toHaveBeenCalledTimes(2);
+    expect(hasPendingDeviceRevocation()).toBe(false);
   });
 });

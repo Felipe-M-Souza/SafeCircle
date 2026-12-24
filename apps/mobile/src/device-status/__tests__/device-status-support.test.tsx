@@ -211,6 +211,8 @@ describe("Configuração", () => {
     await fireEvent.press(await screen.findByTestId("device-status-toggle"));
     await waitFor(() => expect(controller.getSnapshot().state).toBe("STOPPED"));
     expect(api.stopDeviceStatus).toHaveBeenCalledWith("alert", "a-1", "s-1");
+    // E tudo que este aparelho compartilhava no servidor, mesmo não restaurado.
+    await waitFor(() => expect(api.stopDeviceStatusForThisDevice).toHaveBeenCalledTimes(1));
     expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith(PREF_KEY);
   });
 });

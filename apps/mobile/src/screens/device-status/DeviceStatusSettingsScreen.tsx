@@ -3,7 +3,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "../../auth/AuthContext";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { Screen } from "../../components/Screen";
-import { stopAllDeviceStatus } from "../../device-status/DeviceStatusController";
+import { revokeAllDeviceStatusForThisDevice } from "../../device-status/DeviceStatusController";
 import {
   isDeviceStatusSharingEnabled,
   setDeviceStatusSharingEnabled,
@@ -20,7 +20,7 @@ import type { Nav } from "../../navigation/types";
  * interrompe na hora os compartilhamentos deste aparelho.
  */
 export function DeviceStatusSettingsScreen({ nav }: { nav: Nav }): React.JSX.Element {
-  const { user } = useAuth();
+  const { user, api } = useAuth();
   const t = strings.deviceStatus;
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
@@ -47,9 +47,10 @@ export function DeviceStatusSettingsScreen({ nav }: { nav: Nav }): React.JSX.Ele
     try {
       await setDeviceStatusSharingEnabled(user.id, next);
       if (!next) {
-        // Coleta para já; a revogação no servidor segue em segundo plano e é
-        // repetida quando houver conexão.
-        void stopAllDeviceStatus({ notifyBackend: true });
+        // Coleta para já; a revogação no servidor (de tudo que tem este
+        // aparelho como origem) segue em segundo plano e é repetida quando
+        // houver conexão.
+        void revokeAllDeviceStatusForThisDevice(api);
       }
       setEnabled(next);
       setMessage(next ? t.enabledMessage : t.disabledMessage);

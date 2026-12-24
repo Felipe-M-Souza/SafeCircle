@@ -117,6 +117,9 @@ Iguais para `/alerts/:alertId` e `/journeys/:journeyId`.
 | `PUT .../device-status` (amostra) | 401  | ✅⁷     | 403   | 403    | 404      |
 | `POST .../device-status/stop`     | 401  | ✅      | 403   | 403    | 404      |
 | `GET .../device-status`           | 401  | ✅      | ✅    | ✅     | 404      |
+| `POST /me/device-status/stop`     | 401  | ✅⁸     | —     | —      | —        |
+
+⁸ Revoga só os compartilhamentos que têm a **própria sessão** como origem (desligar "Bateria e conexão" no aparelho).
 
 ⁷ Só da sessão de origem (outra sessão do mesmo dono → 409
 `DEVICE_STATUS_OTHER_SOURCE`/`DEVICE_STATUS_NOT_ACTIVE`; troca só com

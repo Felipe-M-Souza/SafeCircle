@@ -759,6 +759,10 @@ export function createApiClient(bridge?: AuthBridge) {
         shareId ? { shareId } : {},
       );
     },
+    /** Revoga todos os compartilhamentos cuja origem é esta sessão (este aparelho). */
+    stopDeviceStatusForThisDevice(): Promise<{ stopped: number }> {
+      return authed<{ stopped: number }>("POST", "/me/device-status/stop", {});
+    },
     getDeviceStatus(kind: DeviceStatusActivityKind, id: string): Promise<DeviceStatusView> {
       return authed<DeviceStatusView>("GET", deviceStatusPath(kind, id));
     },

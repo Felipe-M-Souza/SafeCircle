@@ -12,6 +12,7 @@ import {
   recordDeviceStatusSample,
   startDeviceStatus,
   stopDeviceStatus,
+  stopDeviceStatusForCurrentSession,
   type ActivityKind,
   type ActivityRef,
 } from "./device-status.service.js";
@@ -54,6 +55,16 @@ export async function deviceStatusRoutes(app: FastifyInstance): Promise<void> {
     { kind: "alert", base: "/alerts/:alertId/device-status", param: "alertId" },
     { kind: "journey", base: "/journeys/:journeyId/device-status", param: "journeyId" },
   ];
+
+  // Desligar "Bateria e conexão" no aparelho: revoga tudo que tem esta sessão
+  // como origem, inclusive o que o app ainda não restaurou. Sempre permitido.
+  app.post("/me/device-status/stop", async (request) => {
+    return stopDeviceStatusForCurrentSession(
+      app.db,
+      { userId: request.auth.userId, sessionId: request.auth.sessionId },
+      { ...actionOptions(request), now: app.deviceStatus.now() },
+    );
+  });
 
   for (const { kind, base, param } of resources) {
     /** IDs inválidos → 404 da atividade (anti-IDOR), nunca erro de SQL. */

@@ -653,6 +653,45 @@ describe("Aparelhos, sessões e conta", () => {
     expect((await read(member, "alerts", alertId)).json().battery.level).toBe(55);
   });
 
+  it("desligar no aparelho revoga tudo desta sessão, inclusive o que o app não restaurou", async () => {
+    const alertId = await createSos();
+    const journey = await createJourney(app, owner, groupId);
+    const alertShare = await share(owner, "alerts", alertId);
+    const journeyShare = await share(owner, "journeys", journey.id);
+    await send(owner, "alerts", alertId, sample({ shareId: alertShare }));
+    await send(owner, "journeys", journey.id, sample({ shareId: journeyShare }));
+    // Outra pessoa compartilhando no mesmo grupo não é afetada.
+    const other = await postAlert(app, member, { groupId }, newIdempotencyKey());
+    const otherShare = await share(member, "alerts", other.json().id);
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/me/device-status/stop",
+      headers: authHeaders(owner),
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ stopped: 2 });
+    for (const id of [alertId, journey.id]) {
+      expect(await rowsFor(id)).toMatchObject([
+        { status: "STOPPED", stop_reason: "STOPPED_BY_USER", battery_level: null },
+      ]);
+    }
+    expect((await read(owner, "alerts", alertId)).json().viewer.shareId).toBeNull();
+    expect((await rowsFor(other.json().id))[0]?.status).toBe("ACTIVE");
+    expect(otherShare).toBeTruthy();
+    // Idempotente e sem efeito para outra sessão do mesmo dono.
+    const phoneB = await loginAgain(owner);
+    const again = await app.inject({
+      method: "POST",
+      url: "/me/device-status/stop",
+      headers: authHeaders(phoneB),
+    });
+    expect(again.json()).toEqual({ stopped: 0 });
+    expect((await app.inject({ method: "POST", url: "/me/device-status/stop" })).statusCode).toBe(
+      401,
+    );
+  });
+
   it("mesma sessão retoma (start idempotente) a partir da última sequência", async () => {
     const alertId = await createSos();
     const shareId = await share(owner, "alerts", alertId);

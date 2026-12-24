@@ -559,6 +559,32 @@ export async function stopDeviceStatus(
   return { changed: changed > 0 };
 }
 
+/**
+ * Revoga TODOS os compartilhamentos ativos cuja origem é esta sessão (o
+ * aparelho que pede). Usado quando a pessoa desliga "Bateria e conexão": o app
+ * pode ter compartilhamentos que ainda não restaurou na memória (reinício), e
+ * eles também precisam parar. Idempotente.
+ */
+export async function stopDeviceStatusForCurrentSession(
+  db: Database,
+  auth: RequestAuth,
+  options: DomainActionOptions & { now?: Date } = {},
+): Promise<{ stopped: number }> {
+  const now = options.now ?? new Date();
+  const stopped = await db.transaction((tx) =>
+    stopSharesWhere(
+      tx,
+      and(
+        eq(activityDeviceStatus.userId, auth.userId),
+        eq(activityDeviceStatus.sourceSessionId, auth.sessionId),
+      ),
+      "STOPPED_BY_USER",
+      { actorUserId: auth.userId, requestId: options.requestId ?? null, now },
+    ),
+  );
+  return { stopped };
+}
+
 // ------------------------------------------------------------------
 // Leitura (membros atuais)
 // ------------------------------------------------------------------
