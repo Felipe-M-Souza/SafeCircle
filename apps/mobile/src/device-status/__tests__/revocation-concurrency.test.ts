@@ -5,6 +5,7 @@ import {
   getDeviceStatusController,
   reconcileRevocations,
   resetDeviceStatusRegistry,
+  revokeAllDeviceStatusForThisDevice,
   type DeviceStatusDeps,
 } from "../DeviceStatusController";
 import {
@@ -391,5 +392,32 @@ describe("Registro de revogações: gravações concorrentes", () => {
     expect(revocationLedger.isReady()).toBe(true);
     expect(revocationLedger.hasShareRevocation(shareIdOf(7))).toBe(true);
     store.hold = false;
+  });
+
+  it("(Codex P2) desligar com o armazenamento lento: a coleta para na hora e a intenção é gravada antes do servidor", async () => {
+    const api = makeApi(1);
+    const controller = getDeviceStatusController("journey", "j-1", api, deps());
+    await controller.start();
+    await flush();
+    expect(controller.getSnapshot().state).toBe("ACTIVE");
+    const sentBefore = api.sendDeviceStatus.mock.calls.length;
+
+    store.hold = true; // secure-store lento: nenhuma gravação conclui ainda
+    const revoking = revokeAllDeviceStatusForThisDevice(api);
+    await flush();
+    expect(controller.getSnapshot().state).toBe("STOPPED");
+    expect(revocationLedger.hasDeviceRevocation()).toBe(true);
+    // Nenhuma chamada de revogação ao servidor antes de a intenção ser gravada.
+    expect(api.stopDeviceStatus).not.toHaveBeenCalled();
+    expect(api.stopDeviceStatusForThisDevice).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(120_000);
+    expect(api.sendDeviceStatus.mock.calls.length).toBe(sentBefore);
+
+    await drainNewestFirst(store);
+    await revoking;
+    store.hold = false;
+    expect(api.stopDeviceStatusForThisDevice).toHaveBeenCalledTimes(1);
+    expect(api.sendDeviceStatus.mock.calls.length).toBe(sentBefore);
+    expect(revocationLedger.list()).toEqual([]);
   });
 });

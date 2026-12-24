@@ -694,6 +694,10 @@ export async function revokeAllDeviceStatusForThisDevice(
   api: RevocationApi,
   now: number = estimatedServerNow(),
 ): Promise<void> {
+  // A coleta para NA HORA: `stop` remove timers e ouvintes de forma síncrona,
+  // antes de qualquer espera do armazenamento (que pode estar lento). Cada
+  // controller grava a própria revogação antes de chamar o servidor.
+  const stopping = stopAllDeviceStatus({ notifyBackend: true });
   // Registro síncrono quando já carregado: uma ativação logo em seguida já vê
   // a revogação pendente.
   if (!revocationLedger.isReady()) await revocationLedger.whenReady();
@@ -705,7 +709,8 @@ export async function revokeAllDeviceStatusForThisDevice(
     startedBefore: new Date(now + DEVICE_REVOCATION_CLOCK_TOLERANCE_MS).toISOString(),
     createdAt: new Date(now).toISOString(),
   });
-  await stopAllDeviceStatus({ notifyBackend: true });
+  await stopping;
+  // Só depois de gravada a intenção do aparelho inteiro.
   await reconcileRevocations(api);
 }
 

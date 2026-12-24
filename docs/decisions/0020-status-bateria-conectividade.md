@@ -202,7 +202,9 @@ fechado ou instabilidade do SafeCircle.
     termina depois de uma nova). Revogação registrada antes de a leitura
     inicial terminar só grava depois dela, sem apagar o que estava salvo; ao
     trocar de conta com gravação pendente, a conta que saiu grava o próprio
-    retrato final;
+    retrato final. A fila nunca atrasa a interrupção: parar ou desligar
+    remove timers e ouvintes na hora e só depois espera a gravação, que
+    continua acontecendo antes de qualquer chamada de revogação ao servidor;
   - **falha de armazenamento:** leitura que falha deixa o app no lado seguro
     (nada é retomado sozinho no processo) e **nunca é sobrescrita às cegas**:
     antes da próxima gravação o registro tenta ler de novo e soma o que estava
