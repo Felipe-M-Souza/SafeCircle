@@ -599,4 +599,45 @@ describe("DeviceStatusController", () => {
     await flush();
     expect(api.sendDeviceStatus.mock.calls.at(-1)?.[2]).toMatchObject({ shareId: "share-2" });
   });
+
+  it("(Codex P2) resposta atrasada de uma ativação superada não muda a ativação atual", async () => {
+    let rejectFirst: (error: unknown) => void = () => undefined;
+    const startDeviceStatus = jest
+      .fn()
+      .mockImplementationOnce(() => new Promise((_, reject) => (rejectFirst = reject)))
+      .mockResolvedValueOnce({ ...START, shareId: "share-2" });
+    const api = makeApi({ startDeviceStatus });
+    const h = harness();
+    const controller = new DeviceStatusController("alert", "alert-1", api, h.deps);
+    const first = controller.start(); // fica em voo
+    await flush();
+    await controller.stop({ notifyBackend: true }); // ex.: desligou a preferência
+    expect(await controller.start({ replaceOtherSource: true })).toBe(true);
+    await flush();
+    expect(controller.getSnapshot().state).toBe("ACTIVE");
+
+    rejectFirst(new ApiError("DEVICE_STATUS_OTHER_SOURCE", "x", 409));
+    expect(await first).toBe(false);
+    await flush();
+    expect(controller.getSnapshot().state).toBe("ACTIVE");
+    await advance(30_000);
+    expect(api.sendDeviceStatus.mock.calls.at(-1)?.[2]).toMatchObject({ shareId: "share-2" });
+  });
+
+  it("ativação superada que chega com sucesso depois de parar é revogada no servidor", async () => {
+    let resolveFirst: (value: DeviceStatusStart) => void = () => undefined;
+    const api = makeApi({
+      startDeviceStatus: jest.fn(() => new Promise<DeviceStatusStart>((r) => (resolveFirst = r))),
+    });
+    const h = harness();
+    const controller = new DeviceStatusController("alert", "alert-1", api, h.deps);
+    const first = controller.start();
+    await controller.stop({ notifyBackend: true });
+    resolveFirst({ ...START, shareId: "share-late" });
+    expect(await first).toBe(false);
+    await flush();
+    expect(api.stopDeviceStatus).toHaveBeenCalledWith("alert", "alert-1", "share-late");
+    expect(controller.getSnapshot().state).toBe("STOPPED");
+    expect(api.sendDeviceStatus).not.toHaveBeenCalled();
+  });
 });

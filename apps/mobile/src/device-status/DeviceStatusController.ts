@@ -105,6 +105,12 @@ export class DeviceStatusController {
   private pendingRevocation: string | null = null;
   /** Revogação enviada e ainda sem resposta: ativar de novo espera por ela. */
   private revocationInFlight: Promise<void> | null = null;
+  /**
+   * Geração da ativação. Parar ou ativar de novo a incrementa: uma resposta de
+   * ativação que chega depois (sucesso ou erro) de uma tentativa superada é
+   * ignorada e nunca muda o estado da tentativa atual.
+   */
+  private startGeneration = 0;
   /** A pessoa quer compartilhar (ativação falhou por rede): tentar de novo no resync. */
   private wanted = false;
   private interval: ReturnType<typeof setInterval> | null = null;
@@ -168,11 +174,13 @@ export class DeviceStatusController {
       return false;
     }
     this.wanted = true;
+    const generation = ++this.startGeneration;
+    const superseded = () => generation !== this.startGeneration;
     this.update({ state: "STARTING", degraded: false });
     // Revogação em voo: espera a resposta antes de qualquer outra coisa.
     if (this.revocationInFlight) {
       await this.revocationInFlight;
-      if (!this.wanted) return false;
+      if (superseded() || !this.wanted) return false;
     }
     // Revogação anterior ainda não confirmada pelo servidor: resolve ANTES de
     // ativar. Senão a ativação (idempotente na mesma sessão) devolveria o
@@ -181,15 +189,16 @@ export class DeviceStatusController {
       const pending = this.pendingRevocation;
       try {
         await this.api.stopDeviceStatus(this.kind, this.activityId, pending);
-        this.pendingRevocation = null;
+        if (this.pendingRevocation === pending) this.pendingRevocation = null;
       } catch (error) {
+        if (superseded()) return false;
         if (isNetworkError(error)) {
           this.update({ state: "IDLE", degraded: true });
           return false;
         }
-        this.pendingRevocation = null;
+        if (this.pendingRevocation === pending) this.pendingRevocation = null;
       }
-      if (!this.wanted) return false;
+      if (superseded() || !this.wanted) return false;
     }
     let response;
     const startSentAt = this.now();
@@ -200,6 +209,8 @@ export class DeviceStatusController {
         options.replaceOtherSource === true,
       );
     } catch (error) {
+      // Tentativa superada (parou ou ativou de novo): o erro dela não vale mais.
+      if (superseded()) return false;
       if (isUnsupportedError(error)) {
         markDeviceStatusUnsupported(this.now());
         this.wanted = false;
@@ -217,8 +228,11 @@ export class DeviceStatusController {
       }
       return false;
     }
-    // A pessoa pode ter revogado enquanto a ativação estava em voo.
-    if (!this.wanted) {
+    // Tentativa superada por outra ativação em andamento ou já ativa: essa
+    // cuida do compartilhamento (a mesma sessão só tem um ativo por atividade).
+    if (superseded() && this.wanted) return false;
+    // A pessoa revogou enquanto a ativação estava em voo.
+    if (superseded() || !this.wanted) {
       void this.api.stopDeviceStatus(this.kind, this.activityId, response.shareId).catch(() => {
         this.pendingRevocation = response.shareId;
       });
@@ -423,6 +437,7 @@ export class DeviceStatusController {
     const shareId = this.shareId;
     const wasRunning = this.isActive() || this.snapshot.state === "STARTING";
     this.wanted = false;
+    this.startGeneration += 1;
     this.detach();
     this.shareId = null;
     this.lastSent = null;
