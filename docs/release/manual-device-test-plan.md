@@ -510,6 +510,102 @@ Automação: `apps/api/tests/sos-escalation.test.ts` (relógio simulado),
 `apps/api/e2e/sos-escalation.e2e.ts` (processo real, prazos de 2/4/6 s, reinício
 da API), `AlertDetailsScreen.escalation.test.tsx`.
 
+## 22. Status de bateria e conectividade v1 (ADR 0020)
+
+Pré-requisitos (cada um exige autorização própria): API com a migration
+`0014_activity_device_status` e `ACTIVITY_DEVICE_STATUS_ENABLED=true` num
+ambiente **de teste**, e um build gerado a partir deste PR. Dois aparelhos:
+**A** (quem compartilha) e **B** (membro do grupo). Só contas e grupos de
+teste. Em **A**, ligar "Bateria e conexão" na Home antes de começar. Anotar o
+nível real da bateria de A no início de cada roteiro.
+
+### DEVICE-STATUS-ANDROID-01 — SOS convencional, dois aparelhos
+
+| Passo | Ação                             | Esperado                                                                                | AF           |
+| ----- | -------------------------------- | --------------------------------------------------------------------------------------- | ------------ |
+| 1     | A: acionar SOS (segurar o botão) | Tela do alerta abre sem atraso perceptível em relação ao SOS sem o recurso              | NOT EXECUTED |
+| 2     | B: abrir o alerta                | "Bateria e conexão": percentual igual ao de A (±1%), barra, "Última comunicação há N s" | NOT EXECUTED |
+| 3     | A: ligar o carregador            | Em até ~30 s B vê "⚡ Carregando"                                                       | NOT EXECUTED |
+| 4     | A: deixar o app aberto 2 min     | Em B, "há N segundos" volta a zerar a cada ~30 s                                        | NOT EXECUTED |
+| 5     | A: ESTOU EM SEGURANÇA            | B vê "Compartilhamento de bateria encerrado."                                           | NOT EXECUTED |
+
+### DEVICE-STATUS-ANDROID-02 — SOS discreto
+
+| Passo | Ação                                          | Esperado                                                                | AF           |
+| ----- | --------------------------------------------- | ----------------------------------------------------------------------- | ------------ |
+| 1     | A: SOS discreto e "Bateria e conexão" ligados | —                                                                       | NOT EXECUTED |
+| 2     | A: acionar pelo "Acesso rápido"               | Mesmo gesto e mesma contagem; nenhuma tela, diálogo ou pergunta nova    | NOT EXECUTED |
+| 3     | A: conferir a Home                            | Cartão neutro igual ao de antes; nada sobre bateria ou compartilhamento | NOT EXECUTED |
+| 4     | B: abrir o alerta                             | Bateria e última comunicação visíveis; nada indica o modo discreto      | NOT EXECUTED |
+| 5     | A: testar o gesto em "SOS discreto" (treino)  | "Nada foi enviado."; nenhum alerta novo e nenhuma bateria aparece em B  | NOT EXECUTED |
+
+### DEVICE-STATUS-ANDROID-03 — Trajeto Seguro
+
+| Passo | Ação                                         | Esperado                                                                    | AF           |
+| ----- | -------------------------------------------- | --------------------------------------------------------------------------- | ------------ |
+| 1     | A: iniciar trajeto (com localização ao vivo) | B vê bateria, "Última comunicação há N s" e "Última localização registrada" | NOT EXECUTED |
+| 2     | A: deixar vencer (OVERDUE)                   | Bateria continua atualizando                                                | NOT EXECUTED |
+| 3     | A: CHEGUEI EM SEGURANÇA                      | B vê "Compartilhamento de bateria encerrado."                               | NOT EXECUTED |
+
+### DEVICE-STATUS-ANDROID-04 — sem Wi-Fi e sem dados móveis
+
+| Passo | Ação                                     | Esperado                                                                                    | AF           |
+| ----- | ---------------------------------------- | ------------------------------------------------------------------------------------------- | ------------ |
+| 1     | A: SOS ativo e compartilhando; B na tela | Estado recente                                                                              | NOT EXECUTED |
+| 2     | A: desligar Wi-Fi e dados móveis         | Em B, após ~2 min, "Sem atualização recente." e "Última bateria informada: N%"              | NOT EXECUTED |
+| 3     | B: conferir os textos                    | Nunca "OFFLINE", "desligado" ou "bateria acabou"; aparece a explicação das causas possíveis | NOT EXECUTED |
+
+### DEVICE-STATUS-ANDROID-05 — restabelecer a conexão
+
+| Passo | Ação                                | Esperado                                                                         | AF           |
+| ----- | ----------------------------------- | -------------------------------------------------------------------------------- | ------------ |
+| 1     | A: religar a rede depois de ≥ 3 min | B volta ao estado recente com o nível **atual** de A                             | NOT EXECUTED |
+| 2     | Operador: conferir as métricas      | Uma amostra na reconexão, sem rajada (`device_status_updates_total` sobe 1 ou 2) | NOT EXECUTED |
+
+### DEVICE-STATUS-ANDROID-06 — tela bloqueada, app minimizado e fechado
+
+Registrar o comportamento **real** de cada linha, com fabricante, versão do
+Android e se a economia de bateria estava ligada.
+
+| Passo | Situação de A                                       | Esperado (ADR 0020 §8)                                   | Observado | AF           |
+| ----- | --------------------------------------------------- | -------------------------------------------------------- | --------- | ------------ |
+| 1     | Tela bloqueada **com** localização ao vivo, andando | Continua atualizando (ritmo do GPS, ≥ 30 s)              |           | NOT EXECUTED |
+| 2     | Tela bloqueada **com** localização ao vivo, parado  | Pode espaçar; anotar quando B vê "Sem atualização"       |           | NOT EXECUTED |
+| 3     | Tela bloqueada **sem** localização ao vivo          | Para; B vê "Sem atualização recente" em ~2 min           |           | NOT EXECUTED |
+| 4     | App minimizado (outro app em uso)                   | Igual às linhas 1 a 3, conforme a localização ao vivo    |           | NOT EXECUTED |
+| 5     | App fechado (removido dos recentes)                 | Para; o serviço de localização também encerra (ADR 0015) |           | NOT EXECUTED |
+| 6     | Voltar ao app em cada caso                          | Amostra nova imediata; B volta ao estado recente         |           | NOT EXECUTED |
+
+### DEVICE-STATUS-ANDROID-07 — revogar ou encerrar
+
+| Passo | Ação                                                  | Esperado                                                                  | AF           |
+| ----- | ----------------------------------------------------- | ------------------------------------------------------------------------- | ------------ |
+| 1     | A: PARAR DE COMPARTILHAR BATERIA                      | B vê "Compartilhamento de bateria encerrado." em segundos; a amostra some | NOT EXECUTED |
+| 2     | A: COMPARTILHAR de novo e, depois, encerrar o alerta  | Mesmo resultado                                                           | NOT EXECUTED |
+| 3     | A: em modo avião, PARAR; depois religar a rede        | Coleta para na hora; ao reconectar, B vê "encerrado"                      | NOT EXECUTED |
+| 4     | A: desligar "Bateria e conexão" na Home com SOS ativo | O compartilhamento para                                                   | NOT EXECUTED |
+| 5     | A: sair da conta com SOS ativo                        | B vê "encerrado"                                                          | NOT EXECUTED |
+
+### DEVICE-STATUS-ANDROID-08 — consumo de bateria
+
+Duas sessões de 30 min no mesmo aparelho A, nas mesmas condições (brilho, rede,
+carga inicial ≥ 80%, sem carregador, mesmo trajeto ou parado): (a) SOS com
+localização ao vivo **sem** "Bateria e conexão"; (b) igual, **com**.
+
+| Medida                                 | (a) sem | (b) com | Diferença | AF           |
+| -------------------------------------- | ------- | ------- | --------- | ------------ |
+| % de bateria gasto em 30 min           |         |         |           | NOT EXECUTED |
+| Uso de bateria do SafeCircle (Config.) |         |         |           | NOT EXECUTED |
+| Dados móveis do SafeCircle             |         |         |           | NOT EXECUTED |
+
+Critério: diferença dentro do ruído de medição (esperado ≤ 1 ponto percentual
+em 30 min; cerca de 60 requisições pequenas a mais).
+
+Automação: `apps/api/tests/device-status.test.ts` (relógio simulado),
+`apps/api/e2e/device-status.e2e.ts` (processo real), testes do app em
+`src/device-status/__tests__`, `DeviceStatusSection.test.tsx` e
+`DeviceStatus.integration.test.tsx`.
+
 ## Registro de execução
 
 | Data | Aparelho / SO | Build (profile, versionCode) | Executor | Itens PASS | Itens FAIL | Observações |

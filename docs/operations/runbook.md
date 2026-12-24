@@ -726,3 +726,65 @@ SELECT step, status, due_at, processed_at
   reforços: desative o recurso (§16.2) ou deixe a confirmação ou o encerramento
   agirem.
 - Encerrar a emergência de alguém para parar notificações.
+
+## 17. Status de bateria e conectividade (ADR 0020)
+
+Durante um SOS (normal ou discreto) ou um Trajeto Seguro, o dono pode
+compartilhar com o grupo o nível de bateria, se está carregando e o horário da
+última comunicação recebida pelo servidor. Só com consentimento; o recurso vem
+**desligado**.
+
+### 17.1 Variável e parâmetros
+
+| Variável                         | Padrão  | O que faz                                          |
+| -------------------------------- | ------- | -------------------------------------------------- |
+| `ACTIVITY_DEVICE_STATUS_ENABLED` | `false` | Liga ativar, enviar e ler. Revogar funciona sempre |
+
+Os limites (20%/10%, 30 s, 10 s, 120 s, 60 s, 24 h, 20 escritas/min por
+autor) são constantes em `modules/device-status/device-status.config.ts`,
+validadas no boot. No boot, o log `device_status_config` mostra `enabled`.
+
+### 17.2 Ativar, desativar, reativar
+
+- **Ativar:** `ACTIVITY_DEVICE_STATUS_ENABLED=true` e reiniciar. A migration
+  `0014_activity_device_status` precisa estar aplicada (o container aplica no
+  boot). Nada é coletado até alguém dar consentimento no app.
+- **Desativar:** `false` e reiniciar. A varredura da subida encerra todos os
+  compartilhamentos ativos (`stop_reason = 'DISABLED'`) e apaga as amostras.
+  Ativar, enviar e ler passam a responder `404 DEVICE_STATUS_UNAVAILABLE`; o
+  app esconde a seção e para de enviar. SOS e trajeto não mudam.
+- **Reativar:** `true` e reiniciar. Nada volta: as pessoas precisam ativar de
+  novo (o consentimento prévio no aparelho continua valendo para atividades
+  **novas**).
+
+Nunca mude a variável em produção sem decisão de release registrada.
+
+### 17.3 Diagnóstico
+
+1. Amostras chegam? `safecircle_device_status_updates_total{result="accepted"}`
+   cresce. `rate_limited` alto indica cliente enviando rápido demais;
+   `duplicate`/`too_old` altos indicam relógio ou rede ruins no aparelho;
+   `rejected` indica compartilhamento já encerrado ou outra origem.
+2. Encerramentos: `safecircle_device_status_shares_total{event=...}`
+   (`activity_ended`, `stopped_by_user`, `replaced`, `signed_out`,
+   `access_lost`, `disabled`).
+3. Varredura: `safecircle_scheduler_runs_total{scheduler="device_status"}` e o
+   log `device_status_sweep` (só contagens).
+4. Estado de um compartilhamento (sem expor o nível em tickets):
+
+   ```sql
+   SELECT id, status, stop_reason, last_received_at, last_sequence
+   FROM activity_device_status WHERE alert_id = $1 OR journey_id = $1
+   ORDER BY created_at;
+   ```
+
+   "Sem atualização recente" é esperado com o app em segundo plano **sem**
+   localização ao vivo: o envio para até a pessoa voltar ao app (ADR 0020 §8).
+
+### 17.4 Retenção
+
+- Encerrar, revogar, sair do grupo, logout e troca de aparelho apagam a
+  amostra na hora.
+- Amostra sem renovação por 24 h é apagada pela varredura (a cada minuto) e
+  por `pnpm privacy:cleanup` (etapa `status_aparelho`), que também remove
+  registros encerrados há mais de 30 dias.

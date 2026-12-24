@@ -125,6 +125,28 @@ sem build e sem mudança no teste interno 0.1.0 (6).
   retirado; o reforço sai até ~5 s depois do prazo, mais o tempo de entrega.
 - **Migration:** `0013_sos_escalation`, só adições.
 
+## Em revisão — Status de bateria e conectividade v1 (ADR 0020)
+
+Ainda **não** publicado: PR "feat: status de bateria e conectividade v1", sem
+deploy, sem build e sem mudança no teste interno 0.1.0 (6).
+
+- **O que faz** (com `ACTIVITY_DEVICE_STATUS_ENABLED=true`, desligado por
+  padrão, e com consentimento de quem compartilha): o grupo vê a bateria, o
+  carregamento e a última comunicação do celular durante SOS e Trajeto Seguro.
+- **Consentimento:** prévio, opcional, desligado por padrão, revogável na tela
+  da atividade. No SOS discreto nada aparece durante o gesto. O treino do gesto
+  nunca envia.
+- **Honestidade:** sem comunicação há 2 min → "Sem atualização recente" e
+  "Última bateria informada"; nunca "OFFLINE" ou "desligado".
+- **Privacidade:** só a última amostra; apagada ao encerrar, revogar ou após
+  24 h. Nada de rede, operadora, IP ou identificador de hardware. Nenhum push.
+- **Compatibilidade:** o app 0.1.0 (6) continua igual; o app novo esconde a
+  seção contra uma API sem o recurso.
+- **Limitação:** com a tela bloqueada, só envia se a localização ao vivo estiver
+  ligada; app fechado não envia.
+- **Migration:** `0014_activity_device_status`, só adições. **Dependência:**
+  `expo-battery ~57.0.3`, sem permissão nova.
+
 ## Pendências para declarar `RC READY`
 
 - Executar `manual-device-test-plan.md` em Android e iOS físicos (push,

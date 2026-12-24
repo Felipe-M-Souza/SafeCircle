@@ -107,6 +107,23 @@ de outra pessoa: um ADMIN não cancela o pedido de ajuda de um membro.
 **Creator-only write, member-only read.** Coordenadas nunca saem por push,
 realtime, outbox, auditoria, log ou métrica — só por estes GETs, para membros.
 
+## Status de bateria e conectividade (ADR 0020)
+
+Iguais para `/alerts/:alertId` e `/journeys/:journeyId`.
+
+| Ação                              | anon | creator | admin | member | external |
+| --------------------------------- | ---- | ------- | ----- | ------ | -------- |
+| `POST .../device-status/start`    | 401  | ✅⁷     | 403   | 403    | 404      |
+| `PUT .../device-status` (amostra) | 401  | ✅⁷     | 403   | 403    | 404      |
+| `POST .../device-status/stop`     | 401  | ✅      | 403   | 403    | 404      |
+| `GET .../device-status`           | 401  | ✅      | ✅    | ✅     | 404      |
+
+⁷ Só da sessão de origem (outra sessão do mesmo dono → 409
+`DEVICE_STATUS_OTHER_SOURCE`/`DEVICE_STATUS_NOT_ACTIVE`; troca só com
+`replaceOtherSource`) e com a atividade aberta. Recurso desligado → 404
+`DEVICE_STATUS_UNAVAILABLE` em ativar, enviar e ler (revogar segue). Bateria
+nunca sai por push, realtime, outbox, auditoria, log ou métrica.
+
 ## Check-ins
 
 | Ação                               | anon | creator | admin | member | external        |
@@ -178,6 +195,8 @@ ação de plantão com acesso ao servidor.
 | Marcar check-in/trajeto `OVERDUE`                           | Scheduler (15 s)                      |
 | Enviar push, publicar realtime, gravar audit                | Worker da outbox                      |
 | Encerrar sessão de localização ao encerrar o alerta/trajeto | Transição do domínio                  |
+| Encerrar status do aparelho (fim, saída do grupo, logout)   | Transição do domínio / revogação      |
+| Encerrar status do aparelho desligado/órfão; apagar > 24 h  | Varredura (subida e a cada 1 min)     |
 | Revogar sessão excedente (limite de 10)                     | Login/registro do próprio usuário     |
 | Revogar sessão por reuso de refresh                         | `POST /auth/refresh` com token antigo |
 

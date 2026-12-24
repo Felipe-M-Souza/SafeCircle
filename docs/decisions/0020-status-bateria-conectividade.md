@@ -1,0 +1,265 @@
+# ADR 0020 — Status de bateria e conectividade durante SOS e Trajeto Seguro
+
+Status: proposto — 2026-12-24 (PR "feat: status de bateria e conectividade v1")
+Estende: ADR 0004 (alerta), ADR 0006 (realtime), ADR 0007 e 0015 (localização
+ao vivo), ADR 0009 (trajeto), ADR 0011 (outbox), ADR 0012 (segurança e
+privacidade) e ADR 0018 (SOS discreto)
+
+## Problema
+
+Durante um SOS ou um Trajeto Seguro, quem acompanha pergunta: "o celular dela
+ainda tem bateria?" e "quando foi a última notícia?". Hoje a tela não responde.
+O grupo vê uma posição parada e não sabe se é porque a pessoa parou, porque o
+celular ficou sem bateria ou porque perdeu sinal.
+
+A resposta precisa ser útil sem virar vigilância. Precisa também ser honesta:
+falta de comunicação não prova que o aparelho desligou, nem que algo aconteceu.
+
+## Decisão
+
+### 1. O que é compartilhado e quando
+
+- Nível de bateria (0–100, ou "não informado"), faixa (normal, baixa ≤ 20%,
+  crítica ≤ 10%) e estado de carregamento (`CHARGING`, `FULL`, `NOT_CHARGING`,
+  `UNKNOWN`).
+- Horário da **última comunicação recebida pelo servidor** da origem
+  autorizada (relógio do servidor).
+- Horário da última localização **já registrada** na atividade (reaproveita
+  localização ao vivo e o snapshot da ativação; nada novo é coletado).
+
+Só durante uma atividade aberta: SOS `ACTIVE` (normal ou discreto) ou trajeto
+`ACTIVE`/`OVERDUE`. Não existe monitoramento de membros fora disso, nem painel
+na Home ou na lista de membros. Bateria crítica **não** dispara SOS nem push.
+
+### 2. Consentimento
+
+- **Prévio e opcional, desligado por padrão:** tela "Bateria e conexão" na
+  Home explica o que é enviado, o que não é, quem vê e quando. Preferência
+  local ao aparelho, por usuário (expo-secure-store, mesmo padrão do ADR 0018).
+- Ligada, o app ativa sozinho depois que o servidor confirma o SOS ou o
+  trajeto. No SOS discreto não há tela, diálogo nem confirmação no gesto.
+- Desligada, a pessoa ainda pode ativar numa atividade específica, na tela de
+  detalhes (botão explícito com explicação).
+- **Revogar:** "PARAR DE COMPARTILHAR BATERIA" na atividade, ou desligar a
+  preferência (interrompe todos os compartilhamentos do aparelho).
+- O treino do gesto do SOS discreto não cria alerta e, portanto, nunca ativa
+  nem envia nada.
+
+### 3. Modelo de dados (migration `0014_activity_device_status`, só adições)
+
+Tabela `activity_device_status`, uma linha por **compartilhamento**:
+
+- `alert_id` **ou** `journey_id` (CHECK `num_nonnulls = 1`, FK `ON DELETE
+CASCADE`); `user_id` (dono, cascade); `source_session_id` (sessão de login que
+  ativou, FK `SET NULL`);
+- `status` (`ACTIVE`/`STOPPED`) e `stop_reason` (`STOPPED_BY_USER`,
+  `ACTIVITY_ENDED`, `REPLACED`, `SIGNED_OUT`, `ACCESS_LOST`, `DISABLED`);
+- última amostra: `battery_level` (CHECK 0–100), `charging_state`,
+  `sample_captured_at`, `last_received_at` (servidor), `last_sequence`;
+- índices únicos parciais "um ACTIVE por alerta/trajeto", índices por
+  atividade, dono e sessão, e índice parcial para a varredura de retenção.
+
+Não há tabela de histórico: cada amostra aceita **sobrescreve** a anterior.
+
+### 4. Identidade da origem e dois aparelhos
+
+A origem é a **sessão de login** (`sid` do access token, validado a cada
+requisição desde a Phase 11). É um identificador técnico que já existe, não
+identifica hardware e muda a cada login. O `shareId` devolvido na ativação é
+opaco e vinculado à atividade; sozinho, não autoriza nada.
+
+- Outro aparelho da mesma conta recebe `409 DEVICE_STATUS_OTHER_SOURCE` ao
+  ativar, e `409 DEVICE_STATUS_NOT_ACTIVE` se tentar enviar com o `shareId` do
+  primeiro. As amostras dos dois nunca se misturam.
+- Troca de aparelho só com `replaceOtherSource: true`, por toque explícito em
+  "USAR ESTE CELULAR". O compartilhamento anterior termina como `REPLACED`, com
+  a amostra apagada; um `shareId` novo é emitido.
+- Reativar na mesma sessão é idempotente e devolve `lastSequence`: o app
+  retoma depois de reiniciar sem colidir com amostras já aceitas.
+- Revogação com `shareId` só encerra aquele compartilhamento: uma revogação
+  atrasada do aparelho antigo não derruba o novo.
+
+Nada de IMEI, MAC, número de série, SSID, BSSID, operadora ou IP.
+
+### 5. Validação, ordem e frequência
+
+- Corpo **estrito** (zod `strictObject`): campo extra (ex.: `ssid`, `imei`)
+  → `400 VALIDATION_ERROR`. Nível inteiro 0–100 ou `null`; enum fechado.
+- **Ordem e replay:** `sequence` precisa ser maior que `last_sequence`. Replay
+  e fora de ordem são ignorados com `200 {result: "DUPLICATE"}`, sem erro e sem
+  sobrescrever.
+- **Amostra atrasada:** `capturedAt` (já corrigido pelo relógio do servidor no
+  app) com mais de 60 s → `200 {result: "TOO_OLD"}`. Uma amostra presa na rede
+  não renova a validade. Mais de 2 min no futuro → 400.
+- **Frequência:** no máximo uma amostra aceita a cada 10 s por compartilhamento
+  (no banco, `429 DEVICE_STATUS_TOO_FREQUENT`) e 20 escritas por minuto por
+  autor, somando atividades (em memória, por instância, como o ADR 0012). SOS,
+  confirmação e encerramento não passam por esses limites.
+- Uma única instrução `UPDATE ... WHERE status='ACTIVE' AND source_session_id =
+sid AND last_sequence < seq AND (intervalo ok)` decide a gravação.
+
+### 6. Encerramento, revogação e concorrência
+
+Encerrar o alerta (resolve/cancel), concluir ou cancelar o trajeto, revogar,
+sair ou ser removido do grupo e trocar de aparelho marcam `STOPPED` **e apagam a
+amostra na mesma instrução**, dentro da transação da transição. Um envio
+concorrente espera o lock da linha, reavalia `status = 'ACTIVE'` e não grava
+nada. A ativação trava a linha da atividade (`FOR SHARE`), então não nasce
+compartilhamento de atividade que acabou de ser encerrada. Testes com envios e
+encerramentos simultâneos provam que nenhuma amostra sobrevive ao fim.
+
+O logout e a revogação de sessões encerram os compartilhamentos daquela origem
+(`SIGNED_OUT`). Como a sessão é validada a cada requisição, a sessão revogada já
+não escreve antes disso.
+
+### 7. Estados e semântica da conectividade
+
+Calculados com o relógio do servidor:
+
+| Estado        | Significa                                                            |
+| ------------- | -------------------------------------------------------------------- |
+| `UNAVAILABLE` | sem compartilhamento, sem amostra ou amostra além da retenção (24 h) |
+| `RECENT`      | última comunicação há até 120 s                                      |
+| `STALE`       | sem comunicação há mais de 120 s; a bateria vira "última informada"  |
+| `STOPPED`     | o compartilhamento terminou (motivo não é exibido a outros membros)  |
+
+A presença do **visualizador** no WebSocket nunca é usada. O app não diz
+"OFFLINE", "desligado", "bateria acabou" nem "em perigo". O texto de STALE
+explica que a causa pode ser falta de conexão, economia de energia, app
+fechado ou instabilidade do SafeCircle.
+
+### 8. Ciclo no app
+
+- Primeira amostra logo depois da ativação. O SOS nunca espera: a ativação
+  começa **depois** da resposta de `POST /alerts`, sem `await`, e qualquer
+  falha fica isolada.
+- A cada 30 s **com o app em primeiro plano** (timer desligado em segundo
+  plano), ao voltar ao app, ao reconectar e quando muda o carregador ou a faixa
+  de bateria (no máximo a cada 15 s).
+- **Tela bloqueada:** só se a localização ao vivo estiver ligada. O envio usa
+  um ouvinte **passivo** do stream que já existe (ADR 0015): não liga o GPS,
+  não muda frequência nem precisão e não conta como assinante. Sem localização
+  ao vivo, o envio para até o app voltar. Não há serviço em primeiro plano
+  próprio, tarefa em segundo plano, wake lock nem
+  `ACCESS_BACKGROUND_LOCATION`.
+- **Sem fila:** falha de rede descarta a amostra. Na reconexão o app lê a
+  bateria de novo e envia só o estado vigente.
+- **Revogação offline:** a coleta para na hora (timers e ouvintes removidos
+  antes de qualquer rede). A revogação é repetida quando a comunicação volta.
+  Até lá o servidor não sabe dela; a amostra que já existia continua visível
+  até ficar STALE, a atividade terminar ou a retenção de 24 h passar. Se o
+  processo do app for encerrado antes de reconectar, a revogação pendente se
+  perde (fica só em memória). A atividade ou a retenção encerram o resto.
+- Para tudo: fim da atividade, revogação, logout, perda de acesso, outra origem,
+  recurso desligado ou API sem suporte.
+
+### 9. Dependência
+
+`expo-battery ~57.0.3`, a versão do SDK 57 em `bundledNativeModules.json`.
+Manifest Android **vazio**, sem config plugin: nenhuma permissão nova. No
+Android lê o broadcast fixo `ACTION_BATTERY_CHANGED`; os receivers só existem
+enquanto há ouvinte. Conectividade **não** precisou de biblioteca: a "última
+comunicação" é medida no servidor e a reconexão vem dos sinais que o app já
+tem (AppState, realtime, respostas da API). O lockfile ganhou só o pacote.
+
+### 10. Realtime, auditoria e métricas
+
+- Evento `ACTIVITY_DEVICE_STATUS_UPDATED` com `alertId` **ou** `journeyId` e
+  `groupId`; o app busca o estado no REST. Publicado na ativação, a cada
+  amostra aceita, no encerramento e quando a retenção apaga a amostra. Clientes
+  antigos ignoram o tipo. Não é evento "de alerta" e não recarrega a Home.
+- A tela envelhece sozinha: usa `serverNow` da resposta e o tempo decorrido
+  para mostrar "há N segundos" e virar STALE sem nova consulta.
+- Auditoria só em ativação e encerramento (`DEVICE_STATUS_SHARING_STARTED` e
+  `_STOPPED`, metadata `resource` e `reason`), nunca por amostra.
+- Métricas de rótulos fechados:
+  - `safecircle_device_status_updates_total{resource,result}` (`accepted`,
+    `duplicate`, `too_old`, `rate_limited`, `rejected`, `failed`);
+  - `safecircle_device_status_shares_total{resource,event}` (`started` e os
+    motivos de encerramento);
+  - `safecircle_device_status_samples_expired_total`.
+    Nunca usuário, atividade, percentual ou horário.
+- Nenhum push, e-mail ou log com o nível de bateria. Amostra não é
+  confirmação humana e não toca no escalonamento (ADR 0019).
+
+### 11. Retenção e direitos do titular
+
+- Encerrar ou revogar apaga a amostra na hora.
+- Sem renovação por 24 h, a amostra some da leitura e é apagada pela
+  varredura, mesmo com a atividade aberta.
+- Registros encerrados (sem amostra; só início, fim e motivo) são apagados 30
+  dias depois por `pnpm privacy:cleanup` e somem junto com a atividade.
+- Exclusão de conta: cascade pelo dono; atividades ativas já bloqueiam a
+  exclusão (Phase 12).
+- Exportação: `deviceStatusShares` com os compartilhamentos do titular e a
+  última amostra, quando existe.
+
+### 12. Ativação controlada
+
+`ACTIVITY_DEVICE_STATUS_ENABLED=false` por padrão. Desligado:
+
+- ativar, enviar e ler respondem `404 DEVICE_STATUS_UNAVAILABLE`; revogar
+  continua funcionando;
+- a varredura (na subida e a cada minuto) encerra os compartilhamentos ativos
+  como `DISABLED`;
+- religar **não** restaura consentimento, compartilhamento nem amostra.
+
+O app trata 404 (recurso desligado ou rota inexistente da API antiga) como "sem
+suporte": esconde a seção e não tenta de novo por 10 min. O app 0.1.0 (6)
+não conhece o recurso e continua igual: nenhum campo novo nas respostas
+antigas, tipo de evento novo ignorado.
+
+## Parâmetros
+
+Centralizados em `apps/api/src/modules/device-status/device-status.config.ts`
+e validados quando o módulo carrega (crítico < baixo, intervalo mínimo <
+intervalo, desatualizado ≥ 3× intervalo, retenção > desatualizado). O app
+recebe os intervalos na ativação e os limita a faixas seguras.
+
+| Parâmetro                         | Valor         |
+| --------------------------------- | ------------- |
+| Bateria baixa / crítica           | ≤ 20% / ≤ 10% |
+| Intervalo normal de envio         | 30 s          |
+| Intervalo mínimo aceito           | 10 s          |
+| Antecipação por mudança relevante | ≥ 15 s        |
+| Desatualizado após                | 120 s         |
+| Idade máxima da amostra           | 60 s          |
+| Retenção da última amostra        | 24 h          |
+| Escritas por autor                | 20/min        |
+| Retenção de registro encerrado    | 30 dias       |
+
+## Alternativas consideradas
+
+- **Bateria dentro do ponto de localização ao vivo:** rejeitada. Obrigaria a
+  ligar o GPS para saber a bateria e misturaria consentimentos diferentes.
+- **Colunas na tabela do alerta e do trajeto:** rejeitada. Duplicaria lógica e
+  não comporta troca de origem nem o registro de revogação.
+- **Histórico de amostras:** rejeitado. Viraria monitoramento contínuo e não
+  ajuda quem está acompanhando.
+- **Presença no WebSocket como conectividade:** rejeitada. Mostra a conexão de
+  quem olha, não a de quem compartilha.
+- **`@react-native-community/netinfo`/`expo-network`:** desnecessários. A
+  conectividade que importa é a comunicação recebida pelo servidor; tipo de
+  rede e SSID seriam coleta sem finalidade.
+- **Tarefa em segundo plano ou serviço próprio:** rejeitados. Mais permissão,
+  mais consumo e revisão da Play, em troca de pouco quando a localização ao
+  vivo já cobre a tela bloqueada.
+- **Identificador de instalação novo:** rejeitado. A sessão de login já é um
+  identificador técnico autorizado e validado a cada requisição.
+- **Pedir confirmação no SOS discreto:** rejeitado pelo ADR 0018; o
+  consentimento é prévio.
+
+## Consequências e limitações
+
+- Com o app fechado ou em segundo plano **sem** localização ao vivo, o grupo
+  verá "Sem atualização recente" depois de 2 min. É a restrição honesta do
+  Android sem serviço próprio, documentada na tela de configuração.
+- Bloqueado com localização ao vivo, o envio segue o ritmo do GPS (no mínimo
+  30 s entre amostras). Parado no mesmo lugar, o Android pode espaçar as
+  amostras e o status pode ficar STALE.
+- O limite por autor é por instância (ADR 0012).
+- Consumo: no máximo 2 requisições por minuto por atividade (~0,4 KB cada) e
+  uma leitura de bateria sem GPS. Validação real em aparelho pendente
+  (DEVICE-STATUS-ANDROID-08).
+- Roteiros físicos `DEVICE-STATUS-ANDROID-01..08` pendentes, no
+  `manual-device-test-plan.md`.

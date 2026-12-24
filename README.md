@@ -420,6 +420,25 @@ substitui** Polícia, SAMU ou Bombeiros. Decisão em
 `docs/decisions/0019-escalonamento-automatico-sos.md`; operação no runbook
 §16; migration `0013_sos_escalation` (só adições).
 
+### Status de bateria e conectividade
+
+Quando ligado no servidor (`ACTIVITY_DEVICE_STATUS_ENABLED=true`; **desligado
+por padrão**) e com o consentimento de quem compartilha, o grupo vê, durante um
+SOS (normal ou discreto) ou um Trajeto Seguro, o nível de bateria do celular,
+se está carregando e o horário da última comunicação recebida pelo servidor.
+O consentimento é prévio e opcional ("Bateria e conexão", na Home): ligado, o
+compartilhamento começa sozinho depois que o servidor confirma a atividade, sem
+nenhuma tela no gesto do SOS discreto. Dá para parar a qualquer momento na tela
+da atividade. Sem atualização há mais de 2 min, a tela diz "Sem atualização
+recente" e mostra o **último valor informado**, sem afirmar que o aparelho
+desligou. Só a última amostra é guardada; ela é apagada ao encerrar, revogar ou
+após 24 h sem renovação. Com a tela bloqueada, o envio só continua se a
+localização ao vivo estiver ligada (sem serviço, tarefa ou permissão novos).
+Bateria baixa nunca dispara SOS. Decisão em
+`docs/decisions/0020-status-bateria-conectividade.md`; operação no runbook
+§17; migration `0014_activity_device_status` (só adições); dependência
+`expo-battery` (sem permissão Android).
+
 ### Site institucional e páginas legais
 
 `apps/web` é o site em `safecircle.softechconsulting.com.br`: página inicial,
@@ -1587,10 +1606,18 @@ Implementado atrás de flag, **desligado por padrão** (ver ADR 0019):
 - Interrupção por confirmação, encerramento ou falta de destinatários
 - Persistente, sem rajada após indisponibilidade, compatível com o app atual
 
+## Status de bateria e conectividade v1
+
+Implementado atrás de flag, **desligado por padrão** (ver ADR 0020):
+
+- Bateria (nível, faixa baixa/crítica, carregamento) e última comunicação
+  durante SOS e Trajeto Seguro, com consentimento prévio e revogável
+- Só a última amostra; apagada ao encerrar, revogar ou após 24 h
+- Sem permissão nova, sem serviço ou tarefa em segundo plano próprios
+
 Planejado (fases futuras, cada uma com ADR própria):
 
 - Canais fora do app (SMS, WhatsApp, ligação)
-- Alertas de bateria e conectividade
 
 ---
 

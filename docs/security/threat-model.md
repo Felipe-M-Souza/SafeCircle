@@ -333,6 +333,32 @@ push existentes.
 | Métricas/logs com PII                                              | Rótulos fechados (`step`, `outcome`); logs só com IDs; auditoria allow-listed                                                      | **B**    |
 | Falsa sensação de segurança ("o grupo foi avisado")                | App diz "reforço solicitado" e avisa que não garante entrega, leitura ou atendimento; o SafeCircle não substitui serviços oficiais | **M**    |
 
+### 4.27 Status de bateria e conectividade (ADR 0020)
+
+Endpoints novos, iguais para alerta e trajeto: `POST .../device-status/start`,
+`PUT .../device-status`, `POST .../device-status/stop` e
+`GET .../device-status`. Recurso desligado por padrão
+(`ACTIVITY_DEVICE_STATUS_ENABLED=false`).
+
+| Ameaça                                                          | Mitigação                                                                                                                                                               | Residual |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| IDOR / externo lendo bateria de outra pessoa                    | Mesma checagem de membership da atividade; externo, ex-membro e id inválido recebem o 404 da atividade                                                                  | **B**    |
+| Membro (não dono) ativando, enviando ou revogando               | Só o dono escreve; demais membros → 403                                                                                                                                 | **B**    |
+| Outro aparelho da mesma conta misturando amostras               | Origem = sessão de login (`sid` validado a cada requisição); outra sessão → 409; troca só explícita (`REPLACED`)                                                        | **B**    |
+| `shareId` vazado ou reutilizado                                 | `shareId` só vale com a sessão de origem e o dono; compartilhamento encerrado nunca volta a aceitar                                                                     | **B**    |
+| Replay ou amostra fora de ordem sobrescrevendo estado mais novo | `sequence` estritamente crescente na mesma instrução do UPDATE; replay → `DUPLICATE` sem efeito                                                                         | **B**    |
+| Amostra atrasada renovando "última comunicação"                 | `capturedAt` com mais de 60 s → `TOO_OLD`; `last_received_at` é sempre o relógio do servidor                                                                            | **B**    |
+| Envio concorrente recriando dado depois de encerrar ou revogar  | Encerramento marca STOPPED e apaga a amostra na mesma instrução; o UPDATE do envio espera o lock e reavalia `status='ACTIVE'`; ativação trava a atividade (`FOR SHARE`) | **B**    |
+| Abuso de frequência / DoS                                       | 1 amostra aceita a cada 10 s por compartilhamento (banco) e 20 escritas/min por autor (memória, por instância); SOS e encerramento fora desses limites                  | **M**    |
+| Coleta excessiva (SSID, IMEI, IP, operadora, histórico)         | Corpo estrito (campo extra → 400); só nível, carregamento e horários; última amostra só, sem histórico                                                                  | **B**    |
+| Vigilância permanente de membros                                | Só durante SOS ACTIVE ou trajeto ACTIVE/OVERDUE, com consentimento do dono; sem painel na Home; encerrar apaga                                                          | **B**    |
+| Leitura enganosa ("desligou", "OFFLINE")                        | Estados com relógio do servidor; STALE mostra "Última bateria informada" e explica causas possíveis; nunca usa a presença do visualizador                               | **M**    |
+| Bateria em push, log, métrica ou auditoria                      | Nenhum push; realtime só com IDs; métricas com rótulos fechados; auditoria só ativação/encerramento                                                                     | **B**    |
+| Revelar o SOS discreto                                          | Mesmo serviço para os dois modos; nada do modo na resposta, no evento ou na tela da Home                                                                                | **B**    |
+| Revogação feita offline não chega ao servidor                   | Coleta para na hora; revogação repetida na reconexão; amostra existente vira STALE em 2 min e some em 24 h                                                              | **M**    |
+| Recurso desligado com compartilhamentos ativos                  | Varredura na subida e a cada minuto encerra como `DISABLED`; ler/enviar → 404; religar não restaura                                                                     | **B**    |
+| Telemetria atrasando ou impedindo o SOS                         | Ativação só depois da resposta de `POST /alerts`, sem `await`; falhas isoladas; limites próprios                                                                        | **B**    |
+
 ## 5. O que este modelo NÃO cobre
 
 - Segurança física do aparelho (aparelho desbloqueado nas mãos de terceiro).
