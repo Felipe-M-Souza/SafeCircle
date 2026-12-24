@@ -9,6 +9,7 @@ import {
 } from "../DeviceStatusController";
 import {
   LEDGER_SLOT_COUNT,
+  ledgerLostKeyFor,
   ledgerSlotKeyFor,
   revocationLedger,
   type LedgerStorage,
@@ -54,6 +55,11 @@ type DeferredStore = LedgerStorage & {
   pending: PendingWrite[];
   /** Maior número de gravações em voo ao mesmo tempo. */
   maxInFlight: number;
+  /** Leitura que falha (ex.: um bloco ilegível). */
+  failReadFor: (key: string) => boolean;
+  /** Leituras seguradas até `releaseReads`. */
+  holdReadFor: (key: string) => boolean;
+  heldReads: Array<() => void>;
 };
 
 function deferredStorage(): DeferredStore {
@@ -63,7 +69,16 @@ function deferredStorage(): DeferredStore {
     hold: false,
     pending: [],
     maxInFlight: 0,
-    getItem: async (key) => data.get(key) ?? null,
+    failReadFor: () => false,
+    holdReadFor: () => false,
+    heldReads: [],
+    getItem: async (key) => {
+      if (store.holdReadFor(key)) {
+        await new Promise<void>((resolve) => store.heldReads.push(resolve));
+      }
+      if (store.failReadFor(key)) throw new Error("leitura falhou");
+      return data.get(key) ?? null;
+    },
     setItem: (key, value) => write(() => data.set(key, value)),
     deleteItem: (key) => write(() => data.delete(key)),
   };
@@ -155,6 +170,16 @@ function deps(): DeviceStatusDeps {
     addAppStateListener: () => ({ remove: () => undefined }),
     isForeground: () => true,
   };
+}
+
+async function releaseReads(store: DeferredStore) {
+  store.holdReadFor = () => false;
+  for (;;) {
+    await flush();
+    const held = store.heldReads.splice(0);
+    if (held.length === 0) return;
+    for (const resolve of held) resolve();
+  }
 }
 
 async function restartApp(store: LedgerStorage, userId = USER_A, sessionId = SESSION_1) {
@@ -300,5 +325,71 @@ describe("Registro de revogações: gravações concorrentes", () => {
     store.hold = false;
 
     expect([...store.data.keys()]).toEqual([]);
+  });
+
+  it("(Codex P2) bloco ilegível na abertura: nova revogação não sobrescreve o que não foi lido", async () => {
+    await revocationLedger.add(shareEntry(1));
+    const slot0 = ledgerSlotKeyFor(USER_A, 0);
+    store.failReadFor = (key) => key === slot0;
+    await restartApp(store);
+    expect(revocationLedger.readFailed).toBe(true);
+    expect(revocationLedger.list()).toEqual([]);
+
+    // Leitura volta a funcionar antes da próxima gravação: recupera e soma.
+    store.failReadFor = () => false;
+    await revocationLedger.add(shareEntry(2));
+    expect(sharesSaved(store)).toEqual([shareIdOf(1), shareIdOf(2)]);
+    expect(revocationLedger.readFailed).toBe(false);
+    expect(revocationLedger.hasShareRevocation(shareIdOf(1))).toBe(true);
+    await restartApp(store);
+    expect(revocationLedger.list()).toHaveLength(2);
+  });
+
+  it("(Codex P2) bloco continua ilegível: não grava por cima e deixa trava durável para o reinício", async () => {
+    await revocationLedger.add(shareEntry(1));
+    const slot0 = ledgerSlotKeyFor(USER_A, 0);
+    store.failReadFor = (key) => key === slot0;
+    await restartApp(store);
+    await revocationLedger.add(shareEntry(2));
+    expect(revocationLedger.hasShareRevocation(shareIdOf(2))).toBe(true);
+    expect(revocationLedger.writeFailed).toBe(true);
+    expect(revocationLedger.durabilityLost).toBe(true);
+    expect(sharesSaved(store)).toEqual([shareIdOf(1)]); // intacto
+
+    // Reinício com a leitura de volta: a revogação original continua lá e a
+    // trava impede retomar qualquer coisa da sessão.
+    store.failReadFor = () => false;
+    await restartApp(store);
+    expect(revocationLedger.hasShareRevocation(shareIdOf(1))).toBe(true);
+    expect(revocationLedger.durabilityLost).toBe(true);
+    const controller = new DeviceStatusController("journey", "j-2", makeApi(2), deps());
+    expect(controller.canAutoResume()).toBe(false);
+  });
+
+  it("(Codex P2) troca de conta enquanto a abertura apaga o marcador antigo: a conta nova só fica pronta depois da própria leitura", async () => {
+    // Conta B tem uma revogação gravada; conta A tem marcador de outra sessão.
+    await revocationLedger.bind(USER_B, SESSION_1);
+    await revocationLedger.add(shareEntry(7));
+    store.data.set(ledgerLostKeyFor(USER_A), "cccccccc-cccc-4ccc-8ccc-cccccccccccc");
+    resetDeviceStatusRegistry();
+    revocationLedger.reset(store);
+
+    store.hold = true; // segura a exclusão do marcador de A
+    const loadingA = revocationLedger.bind(USER_A, SESSION_1);
+    await flush();
+    expect(store.pending).toHaveLength(1);
+    store.holdReadFor = (key) => key.includes(USER_B);
+    const loadingB = revocationLedger.bind(USER_B, SESSION_1);
+    await drainNewestFirst(store);
+    await loadingA;
+    await flush();
+    expect(revocationLedger.currentUserId()).toBe(USER_B);
+    expect(revocationLedger.isReady()).toBe(false);
+
+    await releaseReads(store);
+    await loadingB;
+    expect(revocationLedger.isReady()).toBe(true);
+    expect(revocationLedger.hasShareRevocation(shareIdOf(7))).toBe(true);
+    store.hold = false;
   });
 });

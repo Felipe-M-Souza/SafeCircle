@@ -144,8 +144,8 @@ interface DetachedSnapshot {
   userId: string;
   sessionId: string | null;
   entries: Revocation[];
-  /** A leitura inicial tinha terminado (o retrato é completo). */
-  loaded: boolean;
+  /** A leitura inicial terminou sem falha (o retrato é completo). */
+  complete: boolean;
 }
 
 /** Divide as intenções em blocos; o que não couber fica só em memória. */
@@ -214,7 +214,7 @@ class RevocationLedger {
         userId: this.userId,
         sessionId: this.sessionId,
         entries: [...this.entries],
-        loaded: this.loaded,
+        complete: this.loaded && !this.readFailed,
       };
       void this.enqueue(() => this.writeDetached(snapshot));
     }
@@ -239,22 +239,9 @@ class RevocationLedger {
     // Na fila: gravações pedidas antes terminam antes da leitura, e as pedidas
     // durante a leitura só gravam depois dela (com o que foi lido incluído).
     this.loading = this.enqueue(async () => {
-      const loaded: Revocation[] = [];
-      let readFailed = false;
+      const { entries: loaded, failed } = await this.readStored(userId);
+      let readFailed = failed;
       let lostSession: string | null = null;
-      const keys = [ledgerKeyFor(userId)];
-      for (let slot = 0; slot < LEDGER_SLOT_COUNT; slot += 1) {
-        keys.push(ledgerSlotKeyFor(userId, slot));
-      }
-      for (const key of keys) {
-        try {
-          for (const entry of parseEntries(await this.storage.getItem(key))) {
-            if (!loaded.some((existing) => sameIntent(existing, entry))) loaded.push(entry);
-          }
-        } catch {
-          readFailed = true;
-        }
-      }
       try {
         lostSession = await this.storage.getItem(ledgerLostKeyFor(userId));
       } catch {
@@ -274,6 +261,8 @@ class RevocationLedger {
           // Outra sessão: compartilhamentos da sessão antiga nunca são
           // retomados por esta (a retomada exige a mesma sessão de origem).
           await this.safeDelete(ledgerLostKeyFor(userId));
+          // A conta pode ter mudado durante a exclusão.
+          if (generation !== this.bindGeneration) return;
         }
       }
       this.loaded = true;
@@ -380,6 +369,26 @@ class RevocationLedger {
     this.notify();
   }
 
+  /** Lê todos os blocos (e o legado) da conta; `failed` se algum falhou. */
+  private async readStored(userId: string): Promise<{ entries: Revocation[]; failed: boolean }> {
+    const entries: Revocation[] = [];
+    let failed = false;
+    const keys = [ledgerKeyFor(userId)];
+    for (let slot = 0; slot < LEDGER_SLOT_COUNT; slot += 1) {
+      keys.push(ledgerSlotKeyFor(userId, slot));
+    }
+    for (const key of keys) {
+      try {
+        for (const entry of parseEntries(await this.storage.getItem(key))) {
+          if (!entries.some((existing) => sameIntent(existing, entry))) entries.push(entry);
+        }
+      } catch {
+        failed = true;
+      }
+    }
+    return { entries, failed };
+  }
+
   private enqueue(task: () => Promise<void>): Promise<void> {
     const run = this.queue.then(task);
     this.queue = run.catch(() => undefined);
@@ -402,23 +411,53 @@ class RevocationLedger {
     // Outra conta (ou leitura de novo em curso): quem saiu já deixou o próprio
     // retrato na fila (`writeDetached`).
     if (userId !== this.userId || !this.loaded) return;
+    // A abertura não conseguiu ler tudo: gravar agora apagaria o que não foi
+    // lido. Tenta ler de novo; se ainda falhar, não substitui nada.
+    let unreadable = false;
+    if (this.readFailed) {
+      const stored = await this.readStored(userId);
+      let lostSession: string | null = null;
+      try {
+        lostSession = await this.storage.getItem(ledgerLostKeyFor(userId));
+      } catch {
+        stored.failed = true;
+      }
+      if (userId !== this.userId) return;
+      if (stored.failed) {
+        unreadable = true;
+      } else {
+        for (const entry of stored.entries) {
+          if (!this.entries.some((existing) => sameIntent(existing, entry))) {
+            this.entries.push(entry);
+          }
+        }
+        if (lostSession !== null && lostSession === (this.sessionId ?? NO_SESSION)) {
+          this.durabilityLost = true;
+          this.lostFromPreviousProcess = true;
+        }
+        this.readFailed = false;
+        this.notify();
+      }
+    }
     const { slots, overflow } = pack(this.entries);
-    let failed = overflow;
-    try {
-      for (let slot = 0; slot < LEDGER_SLOT_COUNT; slot += 1) {
-        const value = slots[slot] ?? "";
-        if (this.written[slot] === value) continue;
-        if (value) await this.storage.setItem(ledgerSlotKeyFor(userId, slot), value);
-        else await this.storage.deleteItem(ledgerSlotKeyFor(userId, slot));
-        this.written[slot] = value;
+    let failed = overflow || unreadable;
+    if (!unreadable) {
+      try {
+        for (let slot = 0; slot < LEDGER_SLOT_COUNT; slot += 1) {
+          const value = slots[slot] ?? "";
+          if (this.written[slot] === value) continue;
+          if (value) await this.storage.setItem(ledgerSlotKeyFor(userId, slot), value);
+          else await this.storage.deleteItem(ledgerSlotKeyFor(userId, slot));
+          this.written[slot] = value;
+        }
+        // Migração da versão de bloco único.
+        if (!this.legacyCleared) {
+          await this.storage.deleteItem(ledgerKeyFor(userId));
+          this.legacyCleared = true;
+        }
+      } catch {
+        failed = true;
       }
-      // Migração da versão de bloco único.
-      if (!this.legacyCleared) {
-        await this.storage.deleteItem(ledgerKeyFor(userId));
-        this.legacyCleared = true;
-      }
-    } catch {
-      failed = true;
     }
     this.writeFailed = failed;
     if (failed) {
@@ -444,23 +483,19 @@ class RevocationLedger {
 
   /**
    * Grava o retrato final de uma conta que já saiu da memória. Se a leitura
-   * dela não tinha terminado, soma o que já estava gravado (nunca apaga
-   * intenção que não chegou a ser lida).
+   * dela não tinha terminado (ou falhou), soma o que já estava gravado; se
+   * ainda não der para ler, não substitui nada e deixa o marcador.
    */
   private async writeDetached(snapshot: DetachedSnapshot): Promise<void> {
     const { userId } = snapshot;
     let failed = false;
     try {
       const entries = [...snapshot.entries];
-      if (!snapshot.loaded) {
-        const keys = [ledgerKeyFor(userId)];
-        for (let slot = 0; slot < LEDGER_SLOT_COUNT; slot += 1) {
-          keys.push(ledgerSlotKeyFor(userId, slot));
-        }
-        for (const key of keys) {
-          for (const entry of parseEntries(await this.storage.getItem(key))) {
-            if (!entries.some((existing) => sameIntent(existing, entry))) entries.push(entry);
-          }
+      if (!snapshot.complete) {
+        const stored = await this.readStored(userId);
+        if (stored.failed) throw new Error("blocos ilegíveis");
+        for (const entry of stored.entries) {
+          if (!entries.some((existing) => sameIntent(existing, entry))) entries.push(entry);
         }
       }
       const { slots, overflow } = pack(entries);

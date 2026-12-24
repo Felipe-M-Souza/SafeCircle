@@ -204,7 +204,11 @@ fechado ou instabilidade do SafeCircle.
     trocar de conta com gravação pendente, a conta que saiu grava o próprio
     retrato final;
   - **falha de armazenamento:** leitura que falha deixa o app no lado seguro
-    (nada é retomado sozinho no processo). Escrita que falha (ou falta de
+    (nada é retomado sozinho no processo) e **nunca é sobrescrita às cegas**:
+    antes da próxima gravação o registro tenta ler de novo e soma o que estava
+    salvo; se ainda não conseguir ler, não substitui nenhum bloco e grava o
+    marcador (abaixo), que sobrevive ao reinício. A conta só fica pronta depois
+    da própria leitura, mesmo se trocar no meio da abertura anterior. Escrita que falha (ou falta de
     espaço) mantém a revogação em memória e tentada na hora, e grava um
     **marcador mínimo** (só a sessão de login) que, depois de reiniciar,
     impede qualquer retomada automática daquela sessão. O marcador some em
