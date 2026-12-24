@@ -2,7 +2,14 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import * as SecureStore from "expo-secure-store";
 import { ApiError, type DeviceStatusView } from "../../lib/api";
 import { formatTime } from "../../lib/time";
-import { createMockApi, createMockRealtime, renderWithAuth } from "../../test-utils/renderWithAuth";
+import { AuthContext } from "../../auth/AuthContext";
+import { RealtimeContext } from "../../realtime/RealtimeProvider";
+import {
+  createAuthValue,
+  createMockApi,
+  createMockRealtime,
+  renderWithAuth,
+} from "../../test-utils/renderWithAuth";
 import { resetDeviceStatusRegistry } from "../../device-status/DeviceStatusController";
 import { DeviceStatusSection } from "../DeviceStatusSection";
 
@@ -424,6 +431,31 @@ describe("DeviceStatusSection", () => {
     await act(async () => undefined);
     expect(api.startDeviceStatus).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("device-status-start")).toBeOnTheScreen();
+  });
+
+  it("(Codex P2) trocar de atividade na mesma tela não mostra a bateria da anterior", async () => {
+    const getDeviceStatus = jest.fn(async (_kind: string, id: string) => {
+      if (id === "alert-1")
+        return view({ battery: { level: 91, band: "NORMAL", chargingState: "FULL" } });
+      throw new ApiError("NETWORK", "offline", 0);
+    });
+    const api = createMockApi({ getDeviceStatus });
+    const realtime = createMockRealtime();
+    const rendered = await renderSection(api, {}, realtime);
+    expect(await screen.findByTestId("device-status-battery")).toHaveTextContent("Bateria: 91%");
+
+    await rendered.rerender(
+      <AuthContext.Provider value={createAuthValue(api)}>
+        <RealtimeContext.Provider value={realtime}>
+          <DeviceStatusSection kind="alert" activityId="alert-2" isOwner={false} activityOpen />
+        </RealtimeContext.Provider>
+      </AuthContext.Provider>,
+    );
+    await waitFor(() => expect(getDeviceStatus).toHaveBeenCalledWith("alert", "alert-2"));
+    await act(async () => undefined);
+    expect(screen.queryByTestId("device-status-battery")).not.toBeOnTheScreen();
+    expect(screen.queryByText(/91%/)).not.toBeOnTheScreen();
+    expect(screen.getByTestId("device-status-viewer-offline")).toBeOnTheScreen();
   });
 
   afterAll(() => {

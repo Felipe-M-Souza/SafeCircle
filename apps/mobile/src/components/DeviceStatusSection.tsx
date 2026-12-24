@@ -48,7 +48,17 @@ interface Loaded {
 
 const TICK_MS = 1000;
 
-export function DeviceStatusSection({
+/**
+ * Uma instância por atividade: a tela de detalhes pode ser reaproveitada para
+ * outro alerta (ex.: notificação aberta com a tela já visível). A `key` remonta
+ * a seção, descartando o estado da atividade anterior e ignorando respostas
+ * que chegarem dela — nunca a bateria de uma pessoa sob o alerta de outra.
+ */
+export function DeviceStatusSection(props: DeviceStatusSectionProps): React.JSX.Element {
+  return <ActivityDeviceStatus key={`${props.kind}:${props.activityId}`} {...props} />;
+}
+
+function ActivityDeviceStatus({
   kind,
   activityId,
   isOwner,
