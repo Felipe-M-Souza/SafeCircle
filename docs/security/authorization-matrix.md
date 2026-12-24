@@ -119,7 +119,7 @@ Iguais para `/alerts/:alertId` e `/journeys/:journeyId`.
 | `GET .../device-status`           | 401  | ✅      | ✅    | ✅     | 404      |
 | `POST /me/device-status/stop`     | 401  | ✅⁸     | —     | —      | —        |
 
-⁸ Revoga só compartilhamentos do **próprio usuário**: por padrão os da sessão atual; com `sourceSessionId` (revogação persistida e reenviada depois de um novo login), os daquela sessão, também do próprio usuário. `startedBefore` limita aos iniciados até o instante da revogação. Corpo estrito.
+⁸ Revoga só compartilhamentos do **próprio usuário**: por padrão os da sessão atual; com `sourceSessionId` (revogação persistida e reenviada depois de um novo login), os daquela sessão, também do próprio usuário. `startedBefore` limita aos iniciados até o instante da revogação. Com `shareIds` (até 50), revoga exatamente esses compartilhamentos do próprio usuário, sem depender de acesso ao grupo nem do recurso ligado, e responde por item `STOPPED`/`ALREADY_INACTIVE`/`NOT_FOUND` (compartilhamento de outra pessoa é indistinguível de inexistente). `ownerUserId` diferente do autenticado → 409 `DEVICE_STATUS_ACCOUNT_MISMATCH`. Corpo estrito.
 
 ⁷ Só da sessão de origem (outra sessão do mesmo dono → 409
 `DEVICE_STATUS_OTHER_SOURCE`/`DEVICE_STATUS_NOT_ACTIVE`; troca só com

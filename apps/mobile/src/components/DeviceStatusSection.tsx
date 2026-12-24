@@ -244,7 +244,7 @@ function ActivityDeviceStatus({
       ) : null}
       {revocationPending && activityOpen ? (
         <Text style={styles.note} testID="device-status-revocation-pending">
-          {t.ownerRevocationPending}
+          {revocationLedger.writeFailed ? t.ownerRevocationNotDurable : t.ownerRevocationPending}
         </Text>
       ) : null}
       {renderOwnerControls()}

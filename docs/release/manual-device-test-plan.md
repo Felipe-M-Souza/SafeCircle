@@ -588,6 +588,7 @@ Android e se a economia de bateria estava ligada.
 | 6     | A: modo avião; PARAR; **fechar o app** (remover dos recentes) e **reiniciar o celular**; abrir o app ainda offline | A mostra "Este celular parou de enviar…"; nenhuma retomada sozinha                          | NOT EXECUTED |
 | 7     | A: religar a rede e abrir o app                                                                                    | B vê "encerrado" sem nenhuma ação extra de A                                                | NOT EXECUTED |
 | 8     | A: offline, desligar "Bateria e conexão"; fechar o app; entrar com **outra conta** e reconectar                    | Nada da conta anterior é enviado; voltar à conta original e reconectar confirma a revogação | NOT EXECUTED |
+| 9     | A: offline, parar em **3 atividades** diferentes (SOS e trajetos de teste); fechar o app; reiniciar; reconectar    | B vê "encerrado" nas três; nenhuma retomada sozinha                                         | NOT EXECUTED |
 
 ### DEVICE-STATUS-ANDROID-08 — consumo de bateria
 

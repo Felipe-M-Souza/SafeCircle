@@ -13,16 +13,22 @@ import type { DeviceStatusActivityKind } from "../lib/api";
  * - **O que guarda:** só identificadores — o compartilhamento (`shareId`), a
  *   atividade, a sessão de origem e o instante. Nunca bateria, localização,
  *   telemetria ou token.
- * - **Onde:** expo-secure-store (o mesmo armazenamento da preferência), uma
- *   chave por conta. Outra conta no mesmo aparelho nunca lê nem reenvia as
- *   revogações desta.
- * - **Quando sai:** só depois de o servidor confirmar, ou de uma resposta
- *   definitiva provar que não há mais o que revogar (compartilhamento já
- *   encerrado ou trocado, atividade ou acesso inexistente, API sem o recurso).
+ * - **Onde:** expo-secure-store (o mesmo armazenamento da preferência), por
+ *   conta, dividido em blocos pequenos (o secure-store recomenda valores de até
+ *   ~2 KB). Outra conta no mesmo aparelho nunca lê nem reenvia as revogações
+ *   desta. **Nenhuma intenção é descartada por falta de espaço.**
+ * - **Quando sai:** só com o desfecho autoritativo do servidor para aquele
+ *   compartilhamento (revogado agora, já inativo ou inexistente para a conta).
+ *   Erros genéricos (rede, 5xx, 401, 403, 404 de rota/proxy) nunca apagam.
+ * - **Durabilidade perdida:** se não couber nos blocos ou a gravação falhar, a
+ *   intenção continua valendo em memória e é tentada na hora; além disso, um
+ *   marcador mínimo (só a sessão) é gravado para que, depois de reiniciar,
+ *   nada desta sessão seja retomado automaticamente. Se nem o marcador puder
+ *   ser gravado (armazenamento indisponível), a durabilidade é tecnicamente
+ *   impossível — ver ADR 0020 §8. Nunca há fallback para armazenamento
+ *   inseguro.
  * - **Falha de leitura:** o app não sabe se havia revogação pendente, então
  *   fica no lado seguro: nada é retomado automaticamente neste processo.
- *   **Falha de escrita:** a revogação continua valendo em memória e é tentada
- *   na hora; só a durabilidade se perde (registrado em `writeFailed`).
  */
 
 export interface ShareRevocation {
@@ -47,8 +53,9 @@ export interface DeviceRevocation {
 
 export type Revocation = ShareRevocation | DeviceRevocation;
 
-/** Teto de itens: o secure-store recomenda valores pequenos (~2 KB). */
-export const MAX_PENDING_REVOCATIONS = 10;
+/** Blocos de armazenamento por conta e tamanho máximo de cada um. */
+export const LEDGER_SLOT_COUNT = 8;
+export const LEDGER_SLOT_MAX_CHARS = 1800;
 
 export interface LedgerStorage {
   getItem(key: string): Promise<string | null>;
@@ -75,10 +82,25 @@ const defaultStorage: LedgerStorage =
         deleteItem: (key) => SecureStore.deleteItemAsync(key),
       };
 
-export function ledgerKeyFor(userId: string): string {
-  return `safecircle.deviceStatusRevocations.${userId.replace(/[^A-Za-z0-9._-]/g, "_")}`;
+function safeUser(userId: string): string {
+  return userId.replace(/[^A-Za-z0-9._-]/g, "_");
 }
 
+/** Chave legada (bloco único, versão anterior do registro). */
+export function ledgerKeyFor(userId: string): string {
+  return `safecircle.deviceStatusRevocations.${safeUser(userId)}`;
+}
+
+export function ledgerSlotKeyFor(userId: string, slot: number): string {
+  return `${ledgerKeyFor(userId)}.${slot}`;
+}
+
+/** Marcador "alguma revogação desta sessão não ficou gravada". */
+export function ledgerLostKeyFor(userId: string): string {
+  return `safecircle.deviceStatusRevocationsLost.${safeUser(userId)}`;
+}
+
+const NO_SESSION = "-";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function isRevocation(value: unknown): value is Revocation {
@@ -109,6 +131,12 @@ function sameIntent(a: Revocation, b: Revocation): boolean {
   return false;
 }
 
+function parseEntries(raw: string | null): Revocation[] {
+  if (!raw) return [];
+  const parsed: unknown = JSON.parse(raw);
+  return Array.isArray(parsed) ? parsed.filter(isRevocation) : [];
+}
+
 type Listener = () => void;
 
 class RevocationLedger {
@@ -120,13 +148,30 @@ class RevocationLedger {
   private bindGeneration = 0;
   /** Não foi possível ler o que estava salvo: não retomar nada sozinho. */
   readFailed = false;
-  /** A última gravação falhou: a intenção vale só em memória. */
+  /** A última gravação falhou ou não coube: a intenção vale só em memória. */
   writeFailed = false;
+  /**
+   * Alguma revogação DESTA sessão pode não estar gravada (marcador lido na
+   * abertura ou falha neste processo): nada é retomado automaticamente.
+   */
+  durabilityLost = false;
+  /** O marcador veio de um processo anterior (as intenções dele se perderam). */
+  private lostFromPreviousProcess = false;
   private storage: LedgerStorage = defaultStorage;
+  /** Último conteúdo gravado por bloco (só grava o que mudou). */
+  private written: Array<string | null> = [];
+  private legacyCleared = false;
   private readonly listeners = new Set<Listener>();
 
   /** Conta e sessão atuais. Trocar de conta descarta o que está em memória. */
   bind(userId: string | null, sessionId: string | null): Promise<void> {
+    if (userId === this.userId && this.loaded) {
+      if (sessionId !== this.sessionId) {
+        this.sessionId = sessionId;
+        void this.dropLostMarkerIfOtherSession();
+      }
+      return this.loading;
+    }
     if (userId === this.userId) {
       this.sessionId = sessionId;
       return this.loading;
@@ -139,6 +184,10 @@ class RevocationLedger {
     this.loaded = false;
     this.readFailed = false;
     this.writeFailed = false;
+    this.durabilityLost = false;
+    this.lostFromPreviousProcess = false;
+    this.written = [];
+    this.legacyCleared = false;
     this.notify();
     if (!userId) {
       this.loaded = true;
@@ -146,20 +195,42 @@ class RevocationLedger {
       return this.loading;
     }
     this.loading = (async () => {
-      let loaded: Revocation[] = [];
-      try {
-        const raw = await this.storage.getItem(ledgerKeyFor(userId));
-        if (raw) {
-          const parsed: unknown = JSON.parse(raw);
-          loaded = Array.isArray(parsed) ? parsed.filter(isRevocation) : [];
+      const loaded: Revocation[] = [];
+      let readFailed = false;
+      let lostSession: string | null = null;
+      const keys = [ledgerKeyFor(userId)];
+      for (let slot = 0; slot < LEDGER_SLOT_COUNT; slot += 1) {
+        keys.push(ledgerSlotKeyFor(userId, slot));
+      }
+      for (const key of keys) {
+        try {
+          for (const entry of parseEntries(await this.storage.getItem(key))) {
+            if (!loaded.some((existing) => sameIntent(existing, entry))) loaded.push(entry);
+          }
+        } catch {
+          readFailed = true;
         }
+      }
+      try {
+        lostSession = await this.storage.getItem(ledgerLostKeyFor(userId));
       } catch {
-        if (generation === this.bindGeneration) this.readFailed = true;
+        readFailed = true;
       }
       if (generation !== this.bindGeneration) return;
+      this.readFailed = readFailed;
       // O que foi registrado enquanto lia também vale.
       for (const entry of loaded) {
         if (!this.entries.some((existing) => sameIntent(existing, entry))) this.entries.push(entry);
+      }
+      if (lostSession !== null) {
+        if (lostSession === (this.sessionId ?? NO_SESSION)) {
+          this.durabilityLost = true;
+          this.lostFromPreviousProcess = true;
+        } else {
+          // Outra sessão: compartilhamentos da sessão antiga nunca são
+          // retomados por esta (a retomada exige a mesma sessão de origem).
+          await this.safeDelete(ledgerLostKeyFor(userId));
+        }
       }
       this.loaded = true;
       this.notify();
@@ -206,21 +277,17 @@ class RevocationLedger {
     const userId = this.userId;
     if (!userId) return;
     this.entries = [...this.entries.filter((existing) => !sameIntent(existing, entry)), entry];
-    // Teto: descarta os pedidos de compartilhamento mais antigos, nunca o do aparelho.
-    while (this.entries.length > MAX_PENDING_REVOCATIONS) {
-      const index = this.entries.findIndex((existing) => existing.type === "share");
-      if (index < 0) break;
-      this.entries.splice(index, 1);
-    }
     this.notify();
     await this.persist(userId);
   }
 
-  async remove(entry: Revocation): Promise<void> {
+  /** Remove só da conta `ownerUserId` (a que registrou); outra conta: nada. */
+  async remove(entry: Revocation, ownerUserId: string | null = this.userId): Promise<void> {
     const userId = this.userId;
+    if (!userId || ownerUserId !== userId) return;
     const before = this.entries.length;
     this.entries = this.entries.filter((existing) => !sameIntent(existing, entry));
-    if (this.entries.length === before || !userId) return;
+    if (this.entries.length === before) return;
     this.notify();
     await this.persist(userId);
   }
@@ -229,13 +296,14 @@ class RevocationLedger {
   async clear(userId: string): Promise<void> {
     if (userId === this.userId) {
       this.entries = [];
+      this.durabilityLost = false;
       this.notify();
     }
-    try {
-      await this.storage.deleteItem(ledgerKeyFor(userId));
-    } catch {
-      // Melhor esforço: o conteúdo é só de identificadores.
+    await this.safeDelete(ledgerKeyFor(userId));
+    for (let slot = 0; slot < LEDGER_SLOT_COUNT; slot += 1) {
+      await this.safeDelete(ledgerSlotKeyFor(userId, slot));
     }
+    await this.safeDelete(ledgerLostKeyFor(userId));
   }
 
   subscribe(listener: Listener): () => void {
@@ -247,17 +315,76 @@ class RevocationLedger {
     for (const listener of [...this.listeners]) listener();
   }
 
+  private async safeDelete(key: string): Promise<void> {
+    try {
+      await this.storage.deleteItem(key);
+    } catch {
+      // Melhor esforço: o conteúdo é só de identificadores.
+    }
+  }
+
+  private async dropLostMarkerIfOtherSession(): Promise<void> {
+    const userId = this.userId;
+    if (!userId || !this.durabilityLost || !this.lostFromPreviousProcess) return;
+    this.durabilityLost = false;
+    this.lostFromPreviousProcess = false;
+    await this.safeDelete(ledgerLostKeyFor(userId));
+    this.notify();
+  }
+
+  /** Divide as intenções em blocos; o que não couber fica só em memória. */
+  private pack(): { slots: string[]; overflow: boolean } {
+    const slots: Revocation[][] = Array.from({ length: LEDGER_SLOT_COUNT }, () => []);
+    let overflow = false;
+    for (const entry of this.entries) {
+      const slot = slots.find(
+        (candidate) => JSON.stringify([...candidate, entry]).length <= LEDGER_SLOT_MAX_CHARS,
+      );
+      if (slot) slot.push(entry);
+      else overflow = true;
+    }
+    return { slots: slots.map((slot) => (slot.length > 0 ? JSON.stringify(slot) : "")), overflow };
+  }
+
   private async persist(userId: string): Promise<void> {
     if (userId !== this.userId) return;
+    const { slots, overflow } = this.pack();
+    let failed = overflow;
     try {
-      if (this.entries.length === 0) {
-        await this.storage.deleteItem(ledgerKeyFor(userId));
-      } else {
-        await this.storage.setItem(ledgerKeyFor(userId), JSON.stringify(this.entries));
+      for (let slot = 0; slot < LEDGER_SLOT_COUNT; slot += 1) {
+        const value = slots[slot] ?? "";
+        if (this.written[slot] === value) continue;
+        if (value) await this.storage.setItem(ledgerSlotKeyFor(userId, slot), value);
+        else await this.storage.deleteItem(ledgerSlotKeyFor(userId, slot));
+        this.written[slot] = value;
       }
-      this.writeFailed = false;
+      // Migração da versão de bloco único.
+      if (!this.legacyCleared) {
+        await this.storage.deleteItem(ledgerKeyFor(userId));
+        this.legacyCleared = true;
+      }
     } catch {
-      this.writeFailed = true;
+      failed = true;
+    }
+    this.writeFailed = failed;
+    if (failed) {
+      // Pelo menos o marcador mínimo: depois de reiniciar, não retomar nada
+      // desta sessão sozinho.
+      this.durabilityLost = true;
+      try {
+        await this.storage.setItem(ledgerLostKeyFor(userId), this.sessionId ?? NO_SESSION);
+      } catch {
+        // Armazenamento indisponível: durabilidade impossível (documentado).
+      }
+      this.notify();
+      return;
+    }
+    // Tudo gravado e nada pendente: se a perda foi NESTE processo (as
+    // intenções estavam todas em memória), ela foi resolvida.
+    if (this.entries.length === 0 && this.durabilityLost && !this.lostFromPreviousProcess) {
+      this.durabilityLost = false;
+      await this.safeDelete(ledgerLostKeyFor(userId));
+      this.notify();
     }
   }
 
@@ -271,6 +398,10 @@ class RevocationLedger {
     this.bindGeneration += 1;
     this.readFailed = false;
     this.writeFailed = false;
+    this.durabilityLost = false;
+    this.lostFromPreviousProcess = false;
+    this.written = [];
+    this.legacyCleared = false;
     this.storage = storage;
     this.notify();
   }

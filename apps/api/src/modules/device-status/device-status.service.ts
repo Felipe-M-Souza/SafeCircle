@@ -566,13 +566,27 @@ export async function stopDeviceStatus(
  * pode ter compartilhamentos que ainda não restaurou na memória (reinício), e
  * eles também precisam parar. Idempotente.
  */
+export type ShareRevocationOutcome = "STOPPED" | "ALREADY_INACTIVE" | "NOT_FOUND";
+
 export async function stopDeviceStatusForCurrentSession(
   db: Database,
   auth: RequestAuth,
   input: StopDeviceStatusForDeviceInput = {},
   options: DomainActionOptions & { now?: Date } = {},
-): Promise<{ stopped: number }> {
+): Promise<{
+  stopped: number;
+  results?: Array<{ shareId: string; outcome: ShareRevocationOutcome }>;
+}> {
   const now = options.now ?? new Date();
+  if (input.ownerUserId && input.ownerUserId !== auth.userId) {
+    throw errors.deviceStatusAccountMismatch();
+  }
+  if (input.shareIds) {
+    return stopSharesById(db, auth, [...new Set(input.shareIds)], {
+      requestId: options.requestId ?? null,
+      now,
+    });
+  }
   // Revogação persistida no aparelho e reenviada depois (ADR 0020 §8): ela vale
   // para a sessão que a registrou — que pode não ser a atual, depois de um novo
   // login — e só para compartilhamentos iniciados até o momento dela. Sempre
@@ -593,6 +607,73 @@ export async function stopDeviceStatusForCurrentSession(
     ),
   );
   return { stopped };
+}
+
+/**
+ * Revogação por identificador, para o reenvio do registro durável do app.
+ * Independe de acesso ao grupo e do recurso estar ligado: só olha
+ * compartilhamentos do PRÓPRIO usuário. Desfecho por item, autoritativo:
+ * - STOPPED: estava ativo e foi encerrado agora;
+ * - ALREADY_INACTIVE: já estava encerrado (revogado antes, trocado por outro
+ *   aparelho, atividade encerrada, logout, recurso desligado);
+ * - NOT_FOUND: não existe para este usuário (apagado com a atividade ou a
+ *   conta, ou nunca foi dele) — nada a revogar.
+ */
+async function stopSharesById(
+  db: Database,
+  auth: RequestAuth,
+  shareIds: string[],
+  context: { requestId: string | null; now: Date },
+): Promise<{
+  stopped: number;
+  results: Array<{ shareId: string; outcome: ShareRevocationOutcome }>;
+}> {
+  return db.transaction(async (tx) => {
+    const owned = await tx
+      .select({ id: activityDeviceStatus.id })
+      .from(activityDeviceStatus)
+      .where(
+        and(
+          inArray(activityDeviceStatus.id, shareIds),
+          eq(activityDeviceStatus.userId, auth.userId),
+        ),
+      )
+      .for("update");
+    const ownedIds = new Set(owned.map((row) => row.id));
+    const stoppedNow = new Set<string>();
+    if (ownedIds.size > 0) {
+      const stopped = await tx
+        .select({ id: activityDeviceStatus.id })
+        .from(activityDeviceStatus)
+        .where(
+          and(
+            inArray(activityDeviceStatus.id, [...ownedIds]),
+            eq(activityDeviceStatus.status, "ACTIVE"),
+          ),
+        );
+      for (const row of stopped) stoppedNow.add(row.id);
+      await stopSharesWhere(
+        tx,
+        and(
+          inArray(activityDeviceStatus.id, [...ownedIds]),
+          eq(activityDeviceStatus.userId, auth.userId),
+        ),
+        "STOPPED_BY_USER",
+        { actorUserId: auth.userId, requestId: context.requestId, now: context.now },
+      );
+    }
+    return {
+      stopped: stoppedNow.size,
+      results: shareIds.map((shareId) => ({
+        shareId,
+        outcome: stoppedNow.has(shareId)
+          ? ("STOPPED" as const)
+          : ownedIds.has(shareId)
+            ? ("ALREADY_INACTIVE" as const)
+            : ("NOT_FOUND" as const),
+      })),
+    };
+  });
 }
 
 // ------------------------------------------------------------------

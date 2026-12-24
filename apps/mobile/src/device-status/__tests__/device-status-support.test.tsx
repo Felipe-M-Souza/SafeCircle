@@ -320,7 +320,12 @@ describe("Ciclo de vida", () => {
       listeners.forEach((listener) => listener("active"));
     });
     await flush();
-    expect(stopDeviceStatus).toHaveBeenCalledTimes(2);
+    // Reenvio pelo lote autoritativo, com a conta que registrou.
+    expect(stopDeviceStatus).toHaveBeenCalledTimes(1);
+    expect(api.revokeDeviceStatusShares).toHaveBeenCalledWith({
+      shareIds: ["s-9"],
+      ownerUserId: testUser.id,
+    });
     expect(controller.hasPendingRevocation()).toBe(false);
     spy.mockRestore();
   });

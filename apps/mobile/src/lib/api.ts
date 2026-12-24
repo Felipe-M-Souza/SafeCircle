@@ -761,9 +761,19 @@ export function createApiClient(bridge?: AuthBridge) {
     },
     /** Revoga todos os compartilhamentos cuja origem é esta sessão (este aparelho). */
     stopDeviceStatusForThisDevice(
-      input: { sourceSessionId?: string; startedBefore?: string } = {},
+      input: { sourceSessionId?: string; startedBefore?: string; ownerUserId?: string } = {},
     ): Promise<{ stopped: number }> {
       return authed<{ stopped: number }>("POST", "/me/device-status/stop", input);
+    },
+    /**
+     * Revogação por compartilhamento (reenvio do registro durável): desfecho
+     * autoritativo por item, sem depender de acesso ao grupo.
+     */
+    revokeDeviceStatusShares(input: { shareIds: string[]; ownerUserId: string }): Promise<{
+      stopped: number;
+      results: Array<{ shareId: string; outcome: "STOPPED" | "ALREADY_INACTIVE" | "NOT_FOUND" }>;
+    }> {
+      return authed("POST", "/me/device-status/stop", input);
     },
     getDeviceStatus(kind: DeviceStatusActivityKind, id: string): Promise<DeviceStatusView> {
       return authed<DeviceStatusView>("GET", deviceStatusPath(kind, id));

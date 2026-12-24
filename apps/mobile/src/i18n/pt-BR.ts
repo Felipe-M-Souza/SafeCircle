@@ -261,6 +261,8 @@ export const ptBR = {
     ownerOtherDevice: "Outro celular seu está compartilhando a bateria nesta atividade.",
     ownerUseThisDevice: "USAR ESTE CELULAR",
     ownerUnsupported: "Este recurso não está disponível no momento.",
+    ownerRevocationNotDurable:
+      "Não foi possível guardar a interrupção neste celular. Se possível, mantenha o app aberto até a conexão voltar para o grupo ser avisado.",
     ownerRevocationPending:
       "Este celular parou de enviar. A confirmação para o grupo depende da volta da conexão; até lá o grupo pode ver a última informação enviada.",
   },

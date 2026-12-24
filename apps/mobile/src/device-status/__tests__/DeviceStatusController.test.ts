@@ -114,7 +114,7 @@ function harness(): Harness {
 }
 
 async function flush() {
-  for (let i = 0; i < 5; i += 1) await Promise.resolve();
+  for (let i = 0; i < 50; i += 1) await Promise.resolve();
 }
 
 async function advance(ms: number) {

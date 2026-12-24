@@ -11,8 +11,8 @@ import {
   type DeviceStatusDeps,
 } from "../DeviceStatusController";
 import {
-  MAX_PENDING_REVOCATIONS,
   ledgerKeyFor,
+  ledgerSlotKeyFor,
   revocationLedger,
   sessionIdFromAccessToken,
   type LedgerStorage,
@@ -74,8 +74,18 @@ function storage(): LedgerStorage & {
   return store;
 }
 
+/** Tudo que está gravado para a conta, somando os blocos. */
+function savedEntries(store: { data: Map<string, string> }, userId = USER_A): unknown[] {
+  const all: unknown[] = [];
+  for (let slot = 0; slot < 8; slot += 1) {
+    const raw = store.data.get(ledgerSlotKeyFor(userId, slot));
+    if (raw) all.push(...(JSON.parse(raw) as unknown[]));
+  }
+  return all;
+}
+
 function makeApi(overrides: Record<string, jest.Mock> = {}) {
-  return {
+  const api = {
     startDeviceStatus: jest.fn(async (_k: string, _id: string, _r?: boolean) => start()),
     sendDeviceStatus: jest.fn(async (_k: string, _id: string, _input: unknown) => ({
       result: "ACCEPTED" as const,
@@ -88,8 +98,26 @@ function makeApi(overrides: Record<string, jest.Mock> = {}) {
     stopDeviceStatusForThisDevice: jest.fn(
       async (_input?: { sourceSessionId?: string; startedBefore?: string }) => ({ stopped: 1 }),
     ),
+    // Emula o servidor: o desfecho por item vem do mock por atividade; qualquer
+    // erro falha o lote inteiro (como uma falha HTTP faria).
+    revokeDeviceStatusShares: jest.fn(async (input: { shareIds: string[] }) => {
+      const results: Array<{ shareId: string; outcome: "STOPPED" | "ALREADY_INACTIVE" }> = [];
+      for (const shareId of input.shareIds) {
+        const entry = revocationLedger
+          .list()
+          .find((item) => item.type === "share" && item.shareId === shareId);
+        const kind = entry?.type === "share" ? entry.kind : "alert";
+        const activityId = entry?.type === "share" ? entry.activityId : "?";
+        const answer = (await api.stopDeviceStatus(kind, activityId, shareId)) as {
+          changed: boolean;
+        };
+        results.push({ shareId, outcome: answer.changed ? "STOPPED" : "ALREADY_INACTIVE" });
+      }
+      return { stopped: results.filter((r) => r.outcome === "STOPPED").length, results };
+    }),
     ...overrides,
   };
+  return api;
 }
 
 function deps(): DeviceStatusDeps {
@@ -106,7 +134,7 @@ function deps(): DeviceStatusDeps {
 }
 
 async function flush() {
-  for (let i = 0; i < 10; i += 1) await Promise.resolve();
+  for (let i = 0; i < 50; i += 1) await Promise.resolve();
 }
 
 /** Encerra o "processo": só o armazenamento sobrevive. */
@@ -145,7 +173,7 @@ describe("Revogação offline persistente", () => {
     const controller = await stopOffline(api);
     // Coleta parou na hora, sem nenhum envio novo.
     expect(controller.getSnapshot().state).toBe("STOPPED");
-    const saved = JSON.parse(store.data.get(ledgerKeyFor(USER_A)) ?? "[]");
+    const saved = savedEntries(store);
     expect(saved).toEqual([
       expect.objectContaining({
         type: "share",
@@ -165,7 +193,7 @@ describe("Revogação offline persistente", () => {
     await resyncAllDeviceStatus(fresh);
     expect(fresh.stopDeviceStatus).toHaveBeenCalledWith("alert", "alert-1", SHARE_OLD);
     expect(revocationLedger.list()).toEqual([]);
-    expect(store.data.has(ledgerKeyFor(USER_A))).toBe(false);
+    expect(savedEntries(store)).toEqual([]);
   });
 
   it("(4) falha temporária mantém a pendência; sem laço de tentativas", async () => {
@@ -213,7 +241,7 @@ describe("Revogação offline persistente", () => {
     const apiB = makeApi();
     await reconcileRevocations(apiB);
     expect(apiB.stopDeviceStatus).not.toHaveBeenCalled();
-    expect(store.data.has(ledgerKeyFor(USER_A))).toBe(true);
+    expect(savedEntries(store)).toHaveLength(1);
 
     // De volta à conta A: a pendência reaparece e é reenviada.
     await restartApp(store, USER_A, SESSION_2);
@@ -234,30 +262,40 @@ describe("Revogação offline persistente", () => {
     expect(fresh.stopDeviceStatusForThisDevice).toHaveBeenCalledWith({
       sourceSessionId: SESSION_1,
       startedBefore: "2026-12-24T12:02:00.000Z",
+      ownerUserId: USER_A,
     });
     expect(hasPendingDeviceRevocation()).toBe(false);
   });
 
-  it("(8/10/11) outro aparelho assumiu, atividade encerrada, recurso desligado ou API antiga: inaplicável e removida", async () => {
-    for (const answer of [
-      async () => ({ changed: false }), // já trocado (REPLACED) ou encerrado
-      async () => {
-        throw new ApiError("ALERT_NOT_FOUND", "x", 404); // sem acesso / apagada
-      },
-      async () => {
-        throw new ApiError("FORBIDDEN", "x", 403);
-      },
-      async () => {
-        throw new ApiError("NOT_FOUND", "x", 404); // API sem o recurso
-      },
-    ]) {
+  it("(8/10/11) outro aparelho assumiu, atividade encerrada ou apagada, recurso desligado: só o desfecho autoritativo remove", async () => {
+    for (const outcome of ["ALREADY_INACTIVE", "NOT_FOUND", "STOPPED"] as const) {
       await restartApp(store);
       await stopOffline(makeApi());
       expect(revocationLedger.list()).toHaveLength(1);
-      const api = makeApi({ stopDeviceStatus: jest.fn(answer) });
+      const api = makeApi({
+        revokeDeviceStatusShares: jest.fn(async (input: { shareIds: string[] }) => ({
+          stopped: 0,
+          results: input.shareIds.map((shareId) => ({ shareId, outcome })),
+        })),
+      });
       await reconcileRevocations(api);
-      expect(api.stopDeviceStatus).toHaveBeenCalledWith("alert", "alert-1", SHARE_OLD);
+      expect(api.revokeDeviceStatusShares).toHaveBeenCalledWith({
+        shareIds: [SHARE_OLD],
+        ownerUserId: USER_A,
+      });
       expect(revocationLedger.list()).toEqual([]);
+    }
+    // Sem acesso (403/404) ou rota ausente NÃO provam nada: continua pendente.
+    for (const error of [
+      new ApiError("ALERT_NOT_FOUND", "x", 404),
+      new ApiError("FORBIDDEN", "x", 403),
+      new ApiError("NOT_FOUND", "x", 404),
+    ]) {
+      await restartApp(storage());
+      await stopOffline(makeApi());
+      const api = makeApi({ revokeDeviceStatusShares: jest.fn(async () => Promise.reject(error)) });
+      await reconcileRevocations(api);
+      expect(revocationLedger.list()).toHaveLength(1);
     }
   });
 
@@ -372,19 +410,34 @@ describe("Revogação offline persistente", () => {
     await restartApp(store);
     expect(revocationLedger.list()).toEqual([]);
     expect(revocationLedger.readFailed).toBe(true);
+  });
 
-    await restartApp(storage());
-    for (let i = 0; i < MAX_PENDING_REVOCATIONS + 3; i += 1) {
-      await revocationLedger.add({
-        type: "share",
-        shareId: `0f0f0f0f-0000-4000-8000-${String(i).padStart(12, "0")}`,
-        kind: "journey",
-        activityId: `j-${i}`,
-        sessionId: SESSION_1,
-        createdAt: new Date().toISOString(),
-      });
-    }
-    expect(revocationLedger.list()).toHaveLength(MAX_PENDING_REVOCATIONS);
+  it("registro da versão anterior (bloco único) é lido e migrado para os blocos", async () => {
+    store.data.set(
+      ledgerKeyFor(USER_A),
+      JSON.stringify([
+        {
+          type: "share",
+          shareId: SHARE_OLD,
+          kind: "alert",
+          activityId: "alert-1",
+          sessionId: SESSION_1,
+          createdAt: "2026-12-24T11:00:00.000Z",
+        },
+      ]),
+    );
+    await restartApp(store);
+    expect(revocationLedger.hasShareRevocation(SHARE_OLD)).toBe(true);
+    await revocationLedger.add({
+      type: "share",
+      shareId: SHARE_NEW,
+      kind: "alert",
+      activityId: "alert-2",
+      sessionId: SESSION_1,
+      createdAt: new Date().toISOString(),
+    });
+    expect(store.data.has(ledgerKeyFor(USER_A))).toBe(false);
+    expect(savedEntries(store)).toHaveLength(2);
   });
 
   it("sessão vem do access token sem guardar o token", () => {
@@ -399,7 +452,8 @@ describe("Revogação offline persistente", () => {
   it("exclusão de conta limpa o registro da conta", async () => {
     await stopOffline(makeApi());
     await revocationLedger.clear(USER_A);
-    expect(store.data.has(ledgerKeyFor(USER_A))).toBe(false);
+    expect(savedEntries(store)).toEqual([]);
+    expect([...store.data.keys()]).toEqual([]);
     expect(revocationLedger.list()).toEqual([]);
   });
 });

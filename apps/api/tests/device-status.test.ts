@@ -767,6 +767,83 @@ describe("Aparelhos, sessões e conta", () => {
     expect(bad.statusCode).toBe(400);
   });
 
+  it("(auditoria C) revogação por shareIds: desfecho autoritativo por item, só do próprio usuário, sem depender de acesso", async () => {
+    const alertId = await createSos();
+    const active = await share(owner, "alerts", alertId);
+    const journey = await createJourney(app, owner, groupId);
+    const inactive = await share(owner, "journeys", journey.id);
+    await stop(owner, "journeys", journey.id);
+    const memberAlert = await postAlert(app, member, { groupId }, newIdempotencyKey());
+    const othersShare = await share(member, "alerts", memberAlert.json().id);
+    const unknown = "00000000-0000-4000-8000-00000000abcd";
+
+    // Dono fora do grupo e recurso desligado: ainda revoga o que é dele.
+    await cleaner.sql`DELETE FROM group_memberships WHERE user_id = ${owner.userId} AND group_id = ${groupId}`;
+    app.deviceStatus.enabled = false;
+    const res = await app.inject({
+      method: "POST",
+      url: "/me/device-status/stop",
+      headers: authHeaders(owner),
+      payload: {
+        shareIds: [active, inactive, othersShare, unknown, active],
+        ownerUserId: owner.userId,
+      },
+    });
+    expect(res.statusCode, res.payload).toBe(200);
+    expect(res.json()).toEqual({
+      stopped: 1,
+      results: [
+        { shareId: active, outcome: "STOPPED" },
+        { shareId: inactive, outcome: "ALREADY_INACTIVE" },
+        // Compartilhamento de outra pessoa: indistinguível de inexistente.
+        { shareId: othersShare, outcome: "NOT_FOUND" },
+        { shareId: unknown, outcome: "NOT_FOUND" },
+      ],
+    });
+    expect((await rowsFor(alertId))[0]).toMatchObject({ status: "STOPPED", battery_level: null });
+    expect((await rowsFor(memberAlert.json().id))[0]).toMatchObject({ status: "ACTIVE" });
+
+    // Reenvio (resposta perdida): idempotente.
+    const again = await app.inject({
+      method: "POST",
+      url: "/me/device-status/stop",
+      headers: authHeaders(owner),
+      payload: { shareIds: [active] },
+    });
+    expect(again.json()).toEqual({
+      stopped: 0,
+      results: [{ shareId: active, outcome: "ALREADY_INACTIVE" }],
+    });
+  });
+
+  it("(auditoria E) conta diferente da que registrou a revogação → 409, sem efeito", async () => {
+    const alertId = await createSos();
+    const shareId = await share(owner, "alerts", alertId);
+    const res = await app.inject({
+      method: "POST",
+      url: "/me/device-status/stop",
+      headers: authHeaders(member),
+      payload: { shareIds: [shareId], ownerUserId: owner.userId },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().code).toBe("DEVICE_STATUS_ACCOUNT_MISMATCH");
+    expect((await rowsFor(alertId))[0]).toMatchObject({ status: "ACTIVE" });
+    const mixed = await app.inject({
+      method: "POST",
+      url: "/me/device-status/stop",
+      headers: authHeaders(owner),
+      payload: { shareIds: [shareId], startedBefore: clock().toISOString() },
+    });
+    expect(mixed.statusCode).toBe(400);
+    const tooMany = await app.inject({
+      method: "POST",
+      url: "/me/device-status/stop",
+      headers: authHeaders(owner),
+      payload: { shareIds: Array.from({ length: 51 }, () => shareId) },
+    });
+    expect(tooMany.statusCode).toBe(400);
+  });
+
   it("revogação por compartilhamento é idempotente e funciona com o recurso desligado ou a atividade encerrada", async () => {
     const alertId = await createSos();
     const shareId = await share(owner, "alerts", alertId);

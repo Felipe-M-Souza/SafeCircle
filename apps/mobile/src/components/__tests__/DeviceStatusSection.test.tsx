@@ -11,6 +11,7 @@ import {
   renderWithAuth,
 } from "../../test-utils/renderWithAuth";
 import { resetDeviceStatusRegistry } from "../../device-status/DeviceStatusController";
+import { revocationLedger } from "../../device-status/revocation-ledger";
 import { DeviceStatusSection } from "../DeviceStatusSection";
 
 /**
@@ -517,6 +518,39 @@ describe("DeviceStatusSection", () => {
     });
     await waitFor(() => expect(screen.queryByTestId("device-status")).not.toBeOnTheScreen());
     expect(getDeviceStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it("dono com revogação pendente: avisa que depende da conexão (e quando não pôde ser gravada)", async () => {
+    revocationLedger.reset({
+      getItem: async () => null,
+      setItem: async () => {
+        throw new Error("escrita falhou");
+      },
+      deleteItem: async () => {
+        throw new Error("escrita falhou");
+      },
+    });
+    await revocationLedger.bind("user-1", null);
+    await revocationLedger.add({
+      type: "share",
+      shareId: "0f0f0f0f-0000-4000-8000-000000000001",
+      kind: "alert",
+      activityId: "alert-1",
+      sessionId: null,
+      createdAt: NOW,
+    });
+    const api = createMockApi({
+      getDeviceStatus: jest.fn(async () =>
+        view({
+          viewer: { isOwner: true, shareId: null, lastSequence: null, otherSourceActive: false },
+        }),
+      ),
+    });
+    await renderSection(api, { isOwner: true });
+    expect(await screen.findByTestId("device-status-revocation-pending")).toHaveTextContent(
+      /Não foi possível guardar a interrupção neste celular/,
+    );
+    revocationLedger.reset();
   });
 
   afterAll(() => {

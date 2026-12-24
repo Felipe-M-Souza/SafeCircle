@@ -63,6 +63,7 @@ export type ErrorCode =
   | "DEVICE_STATUS_OTHER_SOURCE"
   | "DEVICE_STATUS_NOT_ACTIVE"
   | "DEVICE_STATUS_TOO_FREQUENT"
+  | "DEVICE_STATUS_ACCOUNT_MISMATCH"
   // Phase 7 — Check-in de Segurança
   | "CHECKIN_NOT_FOUND"
   | "CHECKIN_ALREADY_ACTIVE"
@@ -222,6 +223,13 @@ export const errors = {
       "DEVICE_STATUS_NOT_ACTIVE",
       409,
       "O compartilhamento de bateria e conexão não está ativo neste aparelho.",
+    ),
+  /** Revogação registrada por outra conta (token trocado no aparelho). */
+  deviceStatusAccountMismatch: () =>
+    new AppError(
+      "DEVICE_STATUS_ACCOUNT_MISMATCH",
+      409,
+      "A revogação pertence a outra conta deste aparelho.",
     ),
   deviceStatusTooFrequent: () =>
     new AppError(

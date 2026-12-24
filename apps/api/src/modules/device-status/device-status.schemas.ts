@@ -49,10 +49,27 @@ export const stopDeviceStatusSchema = z.strictObject({
  * reiniciar o app, traz a sessão de origem e o instante da revogação, para nunca
  * alcançar outra sessão nem compartilhamentos autorizados depois dela.
  */
-export const stopDeviceStatusForDeviceSchema = z.strictObject({
-  sourceSessionId: z.string().uuid("Sessão inválida.").optional(),
-  startedBefore: z.iso.datetime({ offset: true, message: "Data inválida." }).optional(),
-});
+export const stopDeviceStatusForDeviceSchema = z
+  .strictObject({
+    sourceSessionId: z.string().uuid("Sessão inválida.").optional(),
+    startedBefore: z.iso.datetime({ offset: true, message: "Data inválida." }).optional(),
+    /**
+     * Revogação de compartilhamentos específicos (reenvio do registro durável
+     * do app). Não depende de acesso ao grupo: vale só para compartilhamentos
+     * do próprio usuário e responde, por item, o desfecho autoritativo.
+     */
+    shareIds: z
+      .array(z.string().uuid("Compartilhamento inválido."))
+      .min(1, "Informe ao menos um compartilhamento.")
+      .max(50, "No máximo 50 compartilhamentos por pedido.")
+      .optional(),
+    /** Conta que registrou a revogação: diferente da autenticada → 409. */
+    ownerUserId: z.string().uuid("Conta inválida.").optional(),
+  })
+  .refine((value) => !value.shareIds || (!value.sourceSessionId && !value.startedBefore), {
+    message: "Use shareIds OU sourceSessionId/startedBefore.",
+    path: ["shareIds"],
+  });
 
 export type StopDeviceStatusForDeviceInput = z.infer<typeof stopDeviceStatusForDeviceSchema>;
 export type ChargingStateValue = (typeof chargingStateValues)[number];

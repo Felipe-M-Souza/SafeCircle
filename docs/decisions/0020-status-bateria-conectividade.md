@@ -174,25 +174,58 @@ fechado ou instabilidade do SafeCircle.
   - **quando reenvia:** no login/abertura do app, ao voltar ao primeiro plano,
     ao reconectar o realtime e antes de qualquer ativação — por eventos, nunca
     por timer, uma tentativa por gatilho (sem laço);
-  - **quando sai:** só com resposta autoritativa do servidor (revogado, ou já
-    encerrado/trocado) ou prova de que é inaplicável (atividade ou acesso
-    inexistente, 403/404, API sem o recurso). Rede, 5xx, 401, 408 e 429
-    mantêm a pendência;
+  - **quando sai (auditoria de 2026-12-24):** só com desfecho autoritativo.
+    O reenvio usa `POST /me/device-status/stop` com `shareIds` e
+    `ownerUserId`: o servidor responde por compartilhamento `STOPPED`,
+    `ALREADY_INACTIVE` (revogado antes, trocado por outro aparelho, atividade
+    encerrada, logout, recurso desligado) ou `NOT_FOUND` (não existe para esta
+    conta — apagado com a atividade ou a conta), sem depender de acesso ao
+    grupo nem do recurso ligado. A parada imediata (online) usa a rota da
+    atividade e só o 200 dela remove. **Nenhum erro remove a pendência**: rede,
+    5xx, 401, 403, 404 de rota/proxy, 400 e 409 de conta diferente
+    (`DEVICE_STATUS_ACCOUNT_MISMATCH`) mantêm a intenção — ausência de acesso
+    não é confirmação de revogação. A resposta só é aplicada se a conta do
+    registro ainda for a que enviou;
   - **prioridade:** com revogação pendente da atividade (ou do aparelho), a
     ativação resolve a revogação primeiro e, sem rede, não ativa; a retomada
     automática fica bloqueada; o compartilhamento revogado nunca mais envia;
+  - **capacidade (sem descarte):** as intenções são divididas em até 8 blocos
+    de ~1,8 KB (o secure-store recomenda valores de até ~2 KB), cerca de 60
+    pendências por conta. **Nenhuma é descartada**: o que não couber continua
+    em memória e é tratado como falha de durabilidade (abaixo). Nunca se
+    "compacta" ampliando o escopo (ex.: virar revogação do aparelho inteiro),
+    para não derrubar compartilhamentos que a pessoa ainda quer;
   - **falha de armazenamento:** leitura que falha deixa o app no lado seguro
-    (nada é retomado sozinho no processo); escrita que falha mantém a revogação
-    em memória e tentada na hora — só a durabilidade se perde;
-  - **limite:** até 10 pendências por conta (o secure-store prefere valores
-    pequenos); acima disso, as revogações de compartilhamento mais antigas são
-    descartadas, nunca a do aparelho inteiro;
+    (nada é retomado sozinho no processo). Escrita que falha (ou falta de
+    espaço) mantém a revogação em memória e tentada na hora, e grava um
+    **marcador mínimo** (só a sessão de login) que, depois de reiniciar,
+    impede qualquer retomada automática daquela sessão. O marcador some em
+    outro login (compartilhamentos de uma sessão só são retomáveis por ela) ou
+    quando tudo da perda é resolvido no mesmo processo;
+  - **impossibilidade técnica documentada:** se nem o marcador puder ser
+    gravado (secure-store indisponível) e o app for encerrado antes de a rede
+    voltar, a intenção se perde no aparelho. Não há fallback para
+    armazenamento inseguro. O que continua valendo: a coleta parou na hora; a
+    revogação foi tentada imediatamente; no servidor a amostra fica STALE em
+    2 min e é apagada em 24 h; a retomada automática ainda exige a mesma sessão
+    e a preferência ligada. A tela do dono avisa quando a interrupção não pôde
+    ser guardada;
   - **exclusão de conta:** o registro da conta é apagado.
 
   Até a reconexão o servidor não sabe da revogação: a amostra que já existia
   continua visível ao grupo até ficar STALE, a atividade terminar ou a
   retenção de 24 h passar. A tela do dono avisa que a confirmação depende da
   volta da conexão.
+
+  **Exposição residual (decisão da auditoria):** a amostra desatualizada
+  continua visível depois de 2 min, sempre como "Sem atualização recente" e
+  "Última bateria informada: N%" com o horário, nunca como nível atual, e com
+  o aviso de que não confirma segurança nem significa falta de internet. A
+  política de 24 h **não** foi reduzida: em emergência, "estava com 3% há 40
+  min" explica o silêncio e orienta quem ajuda; esconder o valor removeria
+  essa utilidade, e a revogação (quando chega) apaga a amostra na hora.
+  Retenção no banco = visibilidade: não há amostra guardada que o grupo não
+  possa ver enquanto a atividade está aberta, nem visível depois de apagada.
 
 - Para tudo: fim da atividade, revogação, logout, perda de acesso, outra origem,
   recurso desligado ou API sem suporte.

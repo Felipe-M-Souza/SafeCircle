@@ -108,6 +108,10 @@ export function createMockApi(overrides: Partial<ApiClient> = {}): jest.Mocked<A
     }),
     stopDeviceStatus: jest.fn(async () => ({ changed: false })),
     stopDeviceStatusForThisDevice: jest.fn(async () => ({ stopped: 0 })),
+    revokeDeviceStatusShares: jest.fn(async (input: { shareIds: string[] }) => ({
+      stopped: input.shareIds.length,
+      results: input.shareIds.map((shareId) => ({ shareId, outcome: "STOPPED" as const })),
+    })),
     getDeviceStatus: jest.fn(async () => {
       throw new ApiError("NOT_FOUND", "Rota não encontrada.", 404);
     }),

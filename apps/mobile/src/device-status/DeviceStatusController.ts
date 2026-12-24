@@ -64,9 +64,10 @@ export interface DeviceStatusDeps {
 }
 
 type Api = Pick<ApiClient, "startDeviceStatus" | "sendDeviceStatus" | "stopDeviceStatus"> &
-  Partial<Pick<ApiClient, "stopDeviceStatusForThisDevice">>;
-type RevocationApi = Pick<ApiClient, "stopDeviceStatus"> &
-  Partial<Pick<ApiClient, "stopDeviceStatusForThisDevice">>;
+  Partial<Pick<ApiClient, "stopDeviceStatusForThisDevice" | "revokeDeviceStatusShares">>;
+type RevocationApi = Partial<
+  Pick<ApiClient, "stopDeviceStatus" | "stopDeviceStatusForThisDevice" | "revokeDeviceStatusShares">
+>;
 type Listener = (snapshot: DeviceStatusSnapshot) => void;
 
 /** API sem suporte ou recurso desligado: não insistir por um tempo. */
@@ -429,7 +430,7 @@ export class DeviceStatusController {
   private async revokeOrphan(orphanShareId: string): Promise<void> {
     const entry = this.shareRevocation(orphanShareId);
     await revocationLedger.add(entry);
-    await attemptRevocation(this.api, entry);
+    await attemptRevocations(this.api, [entry], { direct: true });
   }
 
   private shareRevocation(shareId: string): ShareRevocation {
@@ -465,6 +466,9 @@ export class DeviceStatusController {
       // pendente (falha de leitura), não retoma nada sozinho.
       revocationLedger.isReady() &&
       !revocationLedger.readFailed &&
+      // Alguma revogação desta sessão pode não ter sido gravada (falha de
+      // escrita ou de espaço, inclusive num processo anterior).
+      !revocationLedger.durabilityLost &&
       !this.hasBlockingRevocation()
     );
   }
@@ -509,7 +513,7 @@ export class DeviceStatusController {
       const entry = this.shareRevocation(shareId);
       const attempt = (async () => {
         await revocationLedger.add(entry);
-        await attemptRevocation(this.api, entry);
+        await attemptRevocations(this.api, [entry], { direct: true });
       })();
       this.revocationInFlight = attempt;
       await attempt;
@@ -568,55 +572,109 @@ export function hasPendingDeviceRevocation(): boolean {
   return revocationLedger.hasDeviceRevocation();
 }
 
-/**
- * Resposta que prova que não há mais o que revogar: compartilhamento já
- * encerrado ou trocado (200), atividade/acesso inexistente ou proibido (4xx),
- * API sem o recurso (404). Rede, 5xx, 401 (sessão a renovar), 408 e 429 não
- * provam nada: a revogação continua pendente.
- */
-function isDefinitiveAnswer(error: unknown): boolean {
-  return (
-    error instanceof ApiError &&
-    !isNetworkError(error) &&
-    error.status !== 401 &&
-    error.status !== 408 &&
-    error.status !== 429
-  );
-}
+/** Compartilhamentos por pedido de revogação (limite da API). */
+const REVOCATION_BATCH_SIZE = 50;
 
-/** Uma tentativa; remove do registro só com resposta autoritativa. */
-async function attemptRevocation(api: RevocationApi, entry: Revocation): Promise<boolean> {
-  try {
-    if (entry.type === "share") {
-      await api.stopDeviceStatus(entry.kind, entry.activityId, entry.shareId);
-    } else {
-      if (!api.stopDeviceStatusForThisDevice) return false;
+/**
+ * Envia revogações. Só um desfecho AUTORITATIVO do servidor remove a
+ * pendência:
+ * - parada imediata: a resposta 200 da rota da atividade;
+ * - por compartilhamento: `STOPPED`, `ALREADY_INACTIVE` ou `NOT_FOUND` (não
+ *   existe para esta conta) — respondidos sem depender de acesso ao grupo nem
+ *   do recurso ligado;
+ * - do aparelho inteiro: a resposta 200 do servidor.
+ * Qualquer erro (rede, 5xx, 401, 403, 404 de rota ou proxy, 409 de conta
+ * diferente, 400) mantém a intenção: ausência de acesso NÃO é confirmação.
+ * A conta que registrou viaja no pedido (`ownerUserId`) e a resposta só é
+ * aplicada se ela ainda for a conta atual do registro.
+ */
+async function attemptRevocations(
+  api: RevocationApi,
+  entries: Revocation[],
+  options: { direct?: boolean } = {},
+): Promise<void> {
+  // Sem conta vinculada ao registro (janela antes do vínculo): a parada
+  // imediata ainda vai ao servidor; só o reenvio durável depende da conta.
+  const owner = revocationLedger.currentUserId();
+  const shares = entries.filter((entry): entry is ShareRevocation => entry.type === "share");
+  // Parada imediata (o controller acabou de parar): rota da atividade, e só o
+  // 200 dela remove a pendência — qualquer erro deixa para o reenvio em lote.
+  const direct = options.direct === true || !api.revokeDeviceStatusShares;
+  if (direct && api.stopDeviceStatus) {
+    for (const entry of shares) {
+      try {
+        await api.stopDeviceStatus(entry.kind, entry.activityId, entry.shareId);
+      } catch {
+        continue;
+      }
+      await revocationLedger.remove(entry, owner);
+    }
+  }
+  if (!owner) return;
+  for (let i = 0; !direct && i < shares.length; i += REVOCATION_BATCH_SIZE) {
+    const batch = shares.slice(i, i + REVOCATION_BATCH_SIZE);
+    if (!api.revokeDeviceStatusShares) break;
+    let results: Array<{ shareId: string; outcome: string }>;
+    try {
+      const response = await api.revokeDeviceStatusShares({
+        shareIds: batch.map((entry) => entry.shareId),
+        ownerUserId: owner,
+      });
+      results = Array.isArray(response?.results) ? response.results : [];
+    } catch {
+      continue;
+    }
+    for (const entry of batch) {
+      const result = results.find((item) => item.shareId === entry.shareId);
+      if (
+        result &&
+        (result.outcome === "STOPPED" ||
+          result.outcome === "ALREADY_INACTIVE" ||
+          result.outcome === "NOT_FOUND")
+      ) {
+        await revocationLedger.remove(entry, owner);
+      }
+    }
+  }
+  for (const entry of entries) {
+    if (entry.type !== "device" || !api.stopDeviceStatusForThisDevice) continue;
+    try {
       await api.stopDeviceStatusForThisDevice({
         ...(entry.sessionId ? { sourceSessionId: entry.sessionId } : {}),
         startedBefore: entry.startedBefore,
+        ownerUserId: owner,
       });
+    } catch {
+      continue;
     }
-  } catch (error) {
-    if (!isDefinitiveAnswer(error)) return false;
+    await revocationLedger.remove(entry, owner);
   }
-  await revocationLedger.remove(entry);
-  return true;
 }
 
 let reconcileInFlight: Promise<void> | null = null;
 
 /**
- * Reenvia as revogações pendentes da conta atual, uma vez cada. Disparado por
- * eventos (ativar, voltar ao app, reconectar, login) — nunca por timer, então
- * não há laço de tentativas. Chamadas concorrentes esperam a mesma rodada.
+ * Reenvia as revogações pendentes da conta atual. Disparado por eventos
+ * (ativar, voltar ao app, reconectar, login) — nunca por timer, então não há
+ * laço de tentativas: cada intenção é tentada no máximo uma vez por rodada,
+ * inclusive as registradas DURANTE a rodada. Chamadas concorrentes esperam a
+ * mesma rodada.
  */
 export function reconcileRevocations(api: RevocationApi): Promise<void> {
   if (reconcileInFlight) return reconcileInFlight;
   const round = (async () => {
     try {
       await revocationLedger.whenReady();
-      for (const entry of revocationLedger.list()) {
-        await attemptRevocation(api, entry);
+      const owner = revocationLedger.currentUserId();
+      const attempted = new Set<string>();
+      const keyOf = (entry: Revocation) =>
+        entry.type === "share" ? `s:${entry.shareId}` : `d:${entry.sessionId ?? "-"}`;
+      for (;;) {
+        if (revocationLedger.currentUserId() !== owner) break;
+        const fresh = revocationLedger.list().filter((entry) => !attempted.has(keyOf(entry)));
+        if (fresh.length === 0) break;
+        for (const entry of fresh) attempted.add(keyOf(entry));
+        await attemptRevocations(api, fresh);
       }
     } finally {
       reconcileInFlight = null;

@@ -788,7 +788,10 @@ quando a conexão volta, inclusive depois de fechado ou reiniciado. No servidor
 ela aparece como `stop_reason = 'STOPPED_BY_USER'` no momento da reconexão, não
 no momento do toque. Revogações reenviadas depois de um novo login chegam por
 `POST /me/device-status/stop` com `sourceSessionId`/`startedBefore`. Não há
-ação operacional; a amostra antiga fica STALE em 2 min e some em 24 h.
+ação operacional; a amostra antiga fica STALE em 2 min e some em 24 h. O
+reenvio do registro chega como `POST /me/device-status/stop` com `shareIds`;
+`409 DEVICE_STATUS_ACCOUNT_MISMATCH` em volume indica troca de conta no
+aparelho durante o reenvio (a intenção é mantida e reenviada pela conta certa).
 
 ### 17.5 Retenção
 
