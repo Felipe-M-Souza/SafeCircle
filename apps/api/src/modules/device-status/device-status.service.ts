@@ -35,8 +35,13 @@ import type {
 
 /**
  * Quem compartilha ainda é membro de ALGUM grupo do trajeto (ADR 0021)?
+ *
+ * Trajeto ainda sem NENHUMA associação (criado pela API anterior durante o
+ * deploy, antes da reconciliação): vale o grupo de criação. Encerrar aqui seria
+ * definitivo, e a reconciliação ainda vai associá-lo (a bateria segue) ou
+ * cancelá-lo (e aí a bateria é encerrada) — revisão Codex P2.
  */
-const sharerInSomeJourneyGroup = sql`exists (select 1 from ${safeJourneyGroups} inner join ${groupMemberships} on ${groupMemberships.groupId} = ${safeJourneyGroups.groupId} where ${safeJourneyGroups.journeyId} = ${activityDeviceStatus.journeyId} and ${groupMemberships.userId} = ${activityDeviceStatus.userId})`;
+const sharerInSomeJourneyGroup = sql`(exists (select 1 from ${safeJourneyGroups} inner join ${groupMemberships} on ${groupMemberships.groupId} = ${safeJourneyGroups.groupId} where ${safeJourneyGroups.journeyId} = ${activityDeviceStatus.journeyId} and ${groupMemberships.userId} = ${activityDeviceStatus.userId}) or (not exists (select 1 from ${safeJourneyGroups} where ${safeJourneyGroups.journeyId} = ${activityDeviceStatus.journeyId}) and exists (select 1 from ${safeJourneys} inner join ${groupMemberships} on ${groupMemberships.groupId} = ${safeJourneys.groupId} where ${safeJourneys.id} = ${activityDeviceStatus.journeyId} and ${groupMemberships.userId} = ${activityDeviceStatus.userId})))`;
 
 /**
  * Status de bateria e conectividade de uma atividade (ADR 0020).

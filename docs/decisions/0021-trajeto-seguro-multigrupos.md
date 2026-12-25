@@ -139,7 +139,10 @@ lista abertos recarregam e passam a receber 404 (revisão Codex P2).
    ninguém é avisado de atraso. Os em andamento são reparados primeiro, e o
    vencimento espera o trajeto ter um grupo válido: na janela do deploy, o
    aviso de atraso nunca é entregue a ninguém e perdido (revisão Codex P2).
-   Os logs trazem só contagens.
+   Enquanto isso, a varredura do status do aparelho trata um trajeto ainda
+   sem nenhuma associação pelo grupo de criação: não encerra de vez a
+   bateria de quem continua no grupo (revisão Codex P2). Os logs trazem só
+   contagens.
 
 ### Exclusão de um grupo
 

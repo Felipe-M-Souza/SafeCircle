@@ -1169,6 +1169,35 @@ describe("Associação antiga nunca restabelece acesso", () => {
     expect(await groupsOf(finished.id)).toEqual([w.B]);
   });
 
+  it("Codex P2: varredura da bateria não encerra trajeto legado ainda sem associação (dona no grupo)", async () => {
+    const w = await world();
+    const journey = await created(w.ana, [w.A]);
+    expect((await startBattery(w.ana, journey.id)).statusCode).toBe(201);
+    await cleaner.sql`DELETE FROM safe_journey_groups WHERE journey_id = ${journey.id}`;
+    // Ana sai de OUTRO grupo (C): nada a ver com este trajeto.
+    expect((await leave(w.ana, w.C)).statusCode).toBe(204);
+    await app.deviceStatusScheduler.runOnce();
+    const shares = await cleaner.sql<{ status: string }[]>`
+      SELECT status FROM activity_device_status WHERE journey_id = ${journey.id}`;
+    expect(shares.map((row) => row.status)).toEqual(["ACTIVE"]);
+    // Reparado, o grupo de criação volta a ver, com a bateria ainda ativa.
+    await app.journeyScheduler.runOnce();
+    expect(await groupsOf(journey.id)).toEqual([w.A]);
+    expect((await get(w.bia, `/journeys/${journey.id}/device-status`)).statusCode).toBe(200);
+  });
+
+  it("varredura da bateria: legado sem associação de quem saiu do grupo de criação é encerrado", async () => {
+    const w = await world();
+    const journey = await created(w.ana, [w.A]);
+    expect((await startBattery(w.ana, journey.id)).statusCode).toBe(201);
+    await cleaner.sql`DELETE FROM safe_journey_groups WHERE journey_id = ${journey.id}`;
+    await dropMembership(w.ana.userId, w.A);
+    await app.deviceStatusScheduler.runOnce();
+    const shares = await cleaner.sql<{ status: string; stop_reason: string | null }[]>`
+      SELECT status, stop_reason FROM activity_device_status WHERE journey_id = ${journey.id}`;
+    expect(shares).toEqual([{ status: "STOPPED", stop_reason: "ACCESS_LOST" }]);
+  });
+
   it("finalizado sem associação: nada é reassociado se o compartilhamento foi revogado ou a dona saiu", async () => {
     const w = await world();
     // Revogado de propósito: cancelado por ficar sem grupos (NO_GROUPS).
