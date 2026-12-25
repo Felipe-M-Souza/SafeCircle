@@ -26,7 +26,10 @@ import {
   type RealtimeTestClient,
 } from "./helpers/realtime.js";
 import { FakePushProvider } from "../src/infrastructure/push/fake-push-provider.js";
-import { reconcileJourneyGroups } from "../src/modules/journeys/journeys.service.js";
+import {
+  markOverdueBatch,
+  reconcileJourneyGroups,
+} from "../src/modules/journeys/journeys.service.js";
 import type { RealtimeEvent } from "../src/infrastructure/realtime/events.js";
 
 /**
@@ -1129,6 +1132,41 @@ describe("Associação antiga nunca restabelece acesso", () => {
 
     expect(await groupsOf(active.id)).toEqual([w.A]);
     expect((await getJourney(app, w.bia, active.id)).statusCode).toBe(200);
+  });
+
+  it("Codex P2: trajeto vencido ainda sem grupo válido não vence (nem perde o aviso) antes do reparo", async () => {
+    const w = await world();
+    const bia = await registerActiveDevice(app, w.bia);
+    const journey = await created(w.ana, [w.A]);
+    await cleaner.sql`DELETE FROM safe_journey_groups WHERE journey_id = ${journey.id}`;
+    await expireJourney(cleaner.sql, journey.id);
+
+    // Vencimento isolado (como se o reparo tivesse ficado fora do lote): adiado.
+    expect(await markOverdueBatch(app.db, new Date(), 10)).toEqual([]);
+    expect((await getJourney(app, w.ana, journey.id)).json().status).toBe("ACTIVE");
+
+    // Próximo ciclo: reconcilia, depois vence — e o grupo é avisado.
+    push.reset();
+    expect(await app.journeyScheduler.runOnce()).toBe(1);
+    await drainOutbox(app);
+    const overdue = push.messages.filter((m) => m.data?.type === "SAFE_JOURNEY_OVERDUE");
+    expect(overdue.map((m) => m.to)).toEqual([bia.token]);
+  });
+
+  it("Codex P2: a reconciliação repara primeiro os trajetos em andamento", async () => {
+    const w = await world();
+    const finished = await created(w.eva, [w.B]);
+    await cleaner.sql`DELETE FROM safe_journey_groups WHERE journey_id = ${finished.id}`;
+    expect((await journeyAction(app, w.eva, finished.id, "arrive")).statusCode).toBe(200);
+    const active = await created(w.ana, [w.A]);
+    await cleaner.sql`DELETE FROM safe_journey_groups WHERE journey_id = ${active.id}`;
+
+    await reconcileJourneyGroups(app.db, new Date(), 1);
+
+    expect(await groupsOf(active.id)).toEqual([w.A]);
+    expect(await groupsOf(finished.id)).toEqual([]);
+    await reconcileJourneyGroups(app.db, new Date(), 1);
+    expect(await groupsOf(finished.id)).toEqual([w.B]);
   });
 
   it("finalizado sem associação: nada é reassociado se o compartilhamento foi revogado ou a dona saiu", async () => {

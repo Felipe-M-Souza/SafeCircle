@@ -136,7 +136,10 @@ lista abertos recarregam e passam a receber 404 (revisão Codex P2).
      mudam e não ocupam o lote de quem precisa de reparo (revisão Codex P2).
 
    Um trajeto sem grupo autorizado é cancelado antes de poder vencer, e
-   ninguém é avisado de atraso. Os logs trazem só contagens.
+   ninguém é avisado de atraso. Os em andamento são reparados primeiro, e o
+   vencimento espera o trajeto ter um grupo válido: na janela do deploy, o
+   aviso de atraso nunca é entregue a ninguém e perdido (revisão Codex P2).
+   Os logs trazem só contagens.
 
 ### Exclusão de um grupo
 

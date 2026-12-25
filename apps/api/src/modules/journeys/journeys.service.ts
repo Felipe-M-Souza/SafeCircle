@@ -934,6 +934,11 @@ export async function reconcileJourneyGroups(
         sql`not exists (select 1 from ${safeJourneyGroups} where ${safeJourneyGroups.journeyId} = ${safeJourneys.id})`,
       ),
     )
+    // Em andamento primeiro (podem vencer e precisam de público), revisão Codex P2.
+    .orderBy(
+      sql`case when ${safeJourneys.status} in ('ACTIVE', 'OVERDUE') then 0 else 1 end`,
+      asc(safeJourneys.expectedArrivalAt),
+    )
     .limit(batchSize);
   for (const orphan of orphans) {
     const outcome = await db.transaction(async (tx) => {
@@ -1011,7 +1016,16 @@ export async function markOverdueBatch(
     const due = tx
       .select({ id: safeJourneys.id })
       .from(safeJourneys)
-      .where(and(eq(safeJourneys.status, "ACTIVE"), lte(safeJourneys.expectedArrivalAt, now)))
+      .where(
+        and(
+          eq(safeJourneys.status, "ACTIVE"),
+          lte(safeJourneys.expectedArrivalAt, now),
+          // Sem nenhum grupo válido (só na janela do deploy, antes do reparo):
+          // o vencimento espera a reconciliação, senão o aviso de atraso seria
+          // entregue a ninguém e nunca reenviado (revisão Codex P2).
+          sql`exists (select 1 from ${safeJourneyGroups} where ${safeJourneyGroups.journeyId} = ${safeJourneys.id} and ${journeyOwnerInGroup})`,
+        ),
+      )
       .orderBy(safeJourneys.expectedArrivalAt)
       .limit(batchSize);
 
