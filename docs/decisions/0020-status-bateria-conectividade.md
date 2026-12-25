@@ -43,6 +43,30 @@ na Home ou na lista de membros. Bateria crítica **não** dispara SOS nem push.
   detalhes (botão explícito com explicação).
 - **Revogar:** "PARAR DE COMPARTILHAR BATERIA" na atividade, ou desligar a
   preferência (interrompe todos os compartilhamentos do aparelho).
+- **Desligar nunca espera armazenamento nem rede (revisão Codex P1 de
+  2026-12-25).** Na mesma volta do toque, antes de qualquer espera:
+  1. a decisão "desligado" passa a valer neste processo e invalida inícios
+     automáticos e leituras da preferência em curso;
+  2. todos os controllers param (timers e ouvintes removidos);
+  3. a revogação do aparelho é registrada e gravada no registro durável
+     **antes** das chamadas ao servidor (protocolo de §5 inalterado);
+  4. em paralelo, a preferência desligada é gravada. Uma falha não impede a
+     outra: falha de armazenamento mostra um aviso, mas a coleta continua
+     parada e a revogação segue; falha de rede deixa a revogação pendente
+     (reenviada ao reconectar).
+- **Indicação durável de desligado:** desligar apaga a preferência **e**
+  grava uma marca de desligado (chaves independentes); basta uma das duas
+  gravações dar certo para o reinício continuar desligado. Ligado só com a
+  preferência "1" e sem marca; falha de leitura é desligado. Ligar só vale
+  depois de gravado (se falhar pela metade, desfaz o que der). Gravações
+  ficam em fila por conta e uma gravação superada por decisão mais nova é
+  pulada: nunca sobrescreve a escolha mais recente.
+- **Limite honesto:** se o armazenamento seguro inteiro estiver indisponível
+  (nenhuma das duas gravações e nem o registro de revogações conseguem
+  gravar), o desligado vale só até o app ser encerrado. A tela avisa que a
+  escolha não pôde ser salva. Nesse caso o marcador de durabilidade perdida
+  do registro (§8) também pode não ser gravado; não há outro armazenamento
+  confiável onde prometer persistência.
 - O treino do gesto do SOS discreto não cria alerta e, portanto, nunca ativa
   nem envia nada.
 
@@ -126,7 +150,10 @@ compartilhamento de atividade que acabou de ser encerrada. Testes com envios e
 encerramentos simultâneos provam que nenhuma amostra sobrevive ao fim.
 
 O logout e a revogação de sessões encerram os compartilhamentos daquela origem
-(`SIGNED_OUT`). Como a sessão é validada a cada requisição, a sessão revogada já
+(`SIGNED_OUT`). No app, o logout para a bateria na hora — antes do aviso ao
+servidor e sem esperar a revogação da localização ao vivo —, e o fim do SOS ou
+do trajeto confirmado pelo servidor para a coleta local sem esperar o evento
+do realtime. Como a sessão é validada a cada requisição, a sessão revogada já
 não escreve antes disso.
 
 ### 7. Estados e semântica da conectividade
@@ -425,21 +452,29 @@ com teste determinístico, promessas controladas):
 6. **Nenhuma coleta fora de atividade autorizada.** O servidor aceita amostra
    só de compartilhamento `ACTIVE`, da sessão de origem, com a atividade
    aberta; o app para em qualquer recusa e a retomada exige atividade aberta.
+7. **Interromper nunca espera armazenamento nem rede.** Desligar a
+   preferência, parar na atividade, logout e fim da atividade param a coleta
+   na mesma volta; a revogação é gravada antes do servidor e a preferência
+   desligada é gravada em paralelo, com indicação durável que prevalece sobre
+   a preferência antiga. Uma requisição que já estava em andamento pode
+   terminar, mas nenhum envio novo começa depois da parada.
 
 ### Pontos de entrada auditados
 
-| Ponto                                             | Cria? | Proteção contra operação obsoleta                                                                                   |
-| ------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------- |
-| SOS convencional / discreto, Trajeto (automático) | Sim   | `startAutomatically`: geração, conta, revogação e consentimento capturados antes da leitura; rechecados depois dela |
-| Botão "Compartilhar" (ativação manual)            | Sim   | `start`: geração e conta revalidadas depois de cada espera; revogação pendente reconciliada antes                   |
-| "Usar este aparelho" (`replaceOtherSource`)       | Sim   | Igual à ativação manual, só por toque explícito                                                                     |
-| Retomada ao abrir a tela                          | Não   | `restore` (`restoreShareId`): servidor recusa sem criar; leitura posterior ao registro; revogação vista bloqueia    |
-| Recuperação de sequência (`DUPLICATE`)            | Não   | Só restaura o próprio; geração, estado, compartilhamento e conta revalidados; decide e para sem espera              |
-| Reconexão / volta ao app (`resync`)               | Não\* | Só repete intenção ainda viva (`wanted`) e da mesma conta; toda parada a apaga                                      |
-| Parada manual, fim da atividade, logout           | —     | Incrementam a geração antes de qualquer espera; revogação gravada antes da rede                                     |
-| "Bateria e conexão" desligado                     | —     | Revisão do consentimento muda na hora; para tudo; revogação do aparelho gravada antes da rede                       |
-| Limpeza de órfãos                                 | —     | Só em nome da conta que recebeu a resposta; nunca revoga o que a ativação atual adotou                              |
-| Troca de conta                                    | —     | Respostas da conta anterior abandonadas; registro, início automático e reconexão exigem a mesma conta               |
+| Ponto                                              | Cria? | Proteção contra operação obsoleta                                                                                                                                                              |
+| -------------------------------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SOS convencional / discreto, Trajeto (automático)  | Sim   | `startAutomatically`: geração, conta, revogação e consentimento capturados antes da leitura; rechecados depois dela                                                                            |
+| Botão "Compartilhar" (ativação manual)             | Sim   | `start`: geração e conta revalidadas depois de cada espera; revogação pendente reconciliada antes                                                                                              |
+| "Usar este aparelho" (`replaceOtherSource`)        | Sim   | Igual à ativação manual, só por toque explícito                                                                                                                                                |
+| Retomada ao abrir a tela                           | Não   | `restore` (`restoreShareId`): servidor recusa sem criar; leitura posterior ao registro; revogação vista bloqueia                                                                               |
+| Recuperação de sequência (`DUPLICATE`)             | Não   | Só restaura o próprio; geração, estado, compartilhamento e conta revalidados; decide e para sem espera                                                                                         |
+| Reconexão / volta ao app (`resync`)                | Não\* | Só repete intenção ainda viva (`wanted`) e da mesma conta; toda parada a apaga                                                                                                                 |
+| Parada manual, fim da atividade, logout            | —     | Param antes de qualquer espera (o fim da atividade logo após a confirmação do servidor, sem esperar o realtime; o logout antes da rede); geração incrementada; revogação gravada antes da rede |
+| Exclusão de conta                                  | —     | Mesma parada do logout depois da exclusão confirmada; o registro da conta excluída é apagado em seguida                                                                                        |
+| Revogação offline / ativar e desligar em sequência | —     | Parada local imediata; revogação no registro durável; gerações e fila da preferência descartam o obsoleto                                                                                      |
+| "Bateria e conexão" desligado                      | —     | Decisão e revisão do consentimento mudam na hora; para tudo antes de gravar; revogação gravada antes da rede; preferência gravada em paralelo, com falha tratada à parte                       |
+| Limpeza de órfãos                                  | —     | Só em nome da conta que recebeu a resposta; nunca revoga o que a ativação atual adotou                                                                                                         |
+| Troca de conta                                     | —     | Respostas da conta anterior abandonadas; registro, início automático e reconexão exigem a mesma conta                                                                                          |
 
 \* Repete a ativação que a pessoa (ou o início automático) já autorizou e que
 falhou por rede; nunca começa uma intenção nova.

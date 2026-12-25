@@ -5,13 +5,10 @@ import { StyleSheet } from "react-native";
 import { useHardwareBack } from "./src/navigation/useHardwareBack";
 import { colors } from "./src/theme/colors";
 import { AuthProvider, useAuth } from "./src/auth/AuthContext";
+import { beforeSignOut } from "./src/auth/before-sign-out";
 import { ErrorBoundary } from "./src/components/ErrorBoundary";
-import type { ApiClient } from "./src/lib/api";
 import { LiveLocationLifecycle } from "./src/live-location/LiveLocationLifecycle";
 import { DeviceStatusLifecycle } from "./src/device-status/DeviceStatusLifecycle";
-import { stopAllDeviceStatus } from "./src/device-status/DeviceStatusController";
-import { stopAllLiveLocation } from "./src/live-location/LiveLocationController";
-import { unregisterCurrentDevice } from "./src/notifications/device-registration";
 import { NotificationsProvider } from "./src/notifications/NotificationsProvider";
 import { RealtimeProvider } from "./src/realtime/RealtimeProvider";
 import { AuthenticatedApp } from "./src/screens/AuthenticatedApp";
@@ -51,18 +48,6 @@ function Root(): React.JSX.Element {
   ) : (
     <RegisterScreen onNavigateToLogin={() => setAuthScreen("login")} />
   );
-}
-
-/**
- * Antes de encerrar a sessão (ainda autenticado), em best-effort:
- * para o compartilhamento de localização ao vivo (Phase 6) e desativa o push
- * device (Phase 4). Nenhuma falha impede o logout.
- */
-async function beforeSignOut(api: ApiClient): Promise<void> {
-  await stopAllLiveLocation({ notifyBackend: true });
-  // ADR 0020: revoga ainda autenticado; o servidor também encerra ao revogar a sessão.
-  await stopAllDeviceStatus({ notifyBackend: true });
-  await unregisterCurrentDevice(api);
 }
 
 export default function App(): React.JSX.Element {

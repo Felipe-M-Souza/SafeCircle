@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "../../auth/AuthContext";
 import { PrimaryButton } from "../../components/PrimaryButton";
@@ -29,6 +29,13 @@ export function DeviceStatusSettingsScreen({ nav }: { nav: Nav }): React.JSX.Ele
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!user?.id) return;
@@ -43,30 +50,50 @@ export function DeviceStatusSettingsScreen({ nav }: { nav: Nav }): React.JSX.Ele
 
   async function toggle() {
     if (!user?.id || enabled === null) return;
-    const next = !enabled;
+    if (enabled) {
+      disable(user.id);
+      return;
+    }
     setSaving(true);
     setError(null);
     setMessage(null);
     try {
-      await setDeviceStatusSharingEnabled(user.id, next);
-      if (!next) {
-        // Coleta para já; a revogação no servidor (de tudo que tem este
-        // aparelho como origem) segue em segundo plano e é repetida quando
-        // houver conexão.
-        void revokeAllDeviceStatusForThisDevice(api)
-          .catch(() => undefined)
-          .then(() => {
-            // Sem conexão: a revogação ficou registrada e será confirmada depois.
-            if (hasPendingDeviceRevocation()) setMessage(t.disabledPendingMessage);
-          });
-      }
-      setEnabled(next);
-      setMessage(next ? t.enabledMessage : t.disabledMessage);
+      await setDeviceStatusSharingEnabled(user.id, true);
+      setEnabled(true);
+      setMessage(t.enabledMessage);
     } catch {
       setError(t.saveError);
     } finally {
       setSaving(false);
     }
+  }
+
+  /**
+   * Desligar nunca espera armazenamento nem rede para parar a coleta. Na mesma
+   * volta do toque: a decisão passa a valer (invalida inícios automáticos
+   * pendentes) e todos os controllers param. Depois, em paralelo e com
+   * desfechos separados: a revogação (registrada e gravada antes de chamar o
+   * servidor) e a gravação da preferência — uma falha não impede a outra.
+   */
+  function disable(userId: string) {
+    const persisting = setDeviceStatusSharingEnabled(userId, false);
+    const revoking = revokeAllDeviceStatusForThisDevice(api);
+    setEnabled(false);
+    setError(null);
+    setMessage(t.disabledMessage);
+    void persisting.catch(() => {
+      // Armazenamento: a coleta já parou e a revogação segue; só não há como
+      // garantir que a escolha sobreviva ao app ser encerrado.
+      if (mounted.current) setError(t.disableNotSavedError);
+    });
+    void revoking
+      .catch(() => undefined)
+      .then(() => {
+        // Rede: a revogação ficou registrada e será confirmada depois.
+        if (mounted.current && hasPendingDeviceRevocation()) {
+          setMessage(t.disabledPendingMessage);
+        }
+      });
   }
 
   return (

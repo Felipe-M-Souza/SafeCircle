@@ -5,6 +5,7 @@ import { JourneyLiveLocationSection } from "../../components/JourneyLiveLocation
 import { DeviceStatusSection } from "../../components/DeviceStatusSection";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { Screen } from "../../components/Screen";
+import { findDeviceStatusController } from "../../device-status/DeviceStatusController";
 import { getJourneyLiveLocationController } from "../../live-location/LiveLocationController";
 import { strings, translateApiError } from "../../i18n/pt-BR";
 import { type SafeJourney } from "../../lib/api";
@@ -92,6 +93,8 @@ export function JourneyDetailsScreen({
       // O backend já encerrou a sessão ao vivo na mesma transação; o watcher
       // local para imediatamente (nunca continuar enviando depois).
       void getJourneyLiveLocationController(journeyId, api).stop({ notifyBackend: false });
+      // ADR 0020: idem para a bateria — sem esperar o evento do realtime.
+      void findDeviceStatusController("journey", journeyId)?.stop({ notifyBackend: false });
     } catch (e) {
       await load();
       setError(translateApiError(e, strings.common.genericError));

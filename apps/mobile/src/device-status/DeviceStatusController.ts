@@ -15,6 +15,7 @@ import {
   resolveParams,
   type ClientDeviceStatusParams,
 } from "./device-status-params";
+import { resetDeviceStatusConsentState } from "./device-status-settings";
 import { revocationLedger, type Revocation, type ShareRevocation } from "./revocation-ledger";
 
 /**
@@ -901,4 +902,5 @@ export function resetDeviceStatusRegistry(): void {
   unsupportedUntil = 0;
   reconcileInFlight = null;
   revocationLedger.reset();
+  resetDeviceStatusConsentState();
 }

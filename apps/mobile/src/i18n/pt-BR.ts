@@ -222,6 +222,8 @@ export const ptBR = {
     disabledPendingMessage:
       "Desativado neste celular, que já parou de enviar. Sem conexão agora: o SafeCircle confirma a interrupção para o grupo assim que a conexão voltar, mesmo se o app for fechado.",
     saveError: "Não foi possível salvar. Tente novamente.",
+    disableNotSavedError:
+      "Desativado e interrompido agora, mas não foi possível salvar a escolha neste celular. Se o app for fechado, ela pode voltar: confira esta tela ao abrir o app de novo.",
 
     // Seção da atividade
     sectionTitle: "Bateria e conexão",

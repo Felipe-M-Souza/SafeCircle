@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "../auth/AuthContext";
+import { findDeviceStatusController } from "../device-status/DeviceStatusController";
 import { strings, translateApiError } from "../i18n/pt-BR";
 import { type SafeJourney } from "../lib/api";
 import { useDeadlineResync } from "../lib/deadline-resync";
@@ -68,6 +69,12 @@ export function JourneysHomeSection({ nav }: { nav: Nav }): React.JSX.Element {
   const deadlineReached = current?.status === "ACTIVE" && remaining <= 0;
   useDeadlineResync(deadlineReached && current ? current.id : null, load);
 
+  // ADR 0020: trajeto encerrado no servidor — a bateria para na hora, sem
+  // esperar o evento do realtime.
+  function stopDeviceStatus(journey: { id: string }) {
+    void findDeviceStatusController("journey", journey.id)?.stop({ notifyBackend: false });
+  }
+
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
     setError(null);
@@ -120,14 +127,14 @@ export function JourneysHomeSection({ nav }: { nav: Nav }): React.JSX.Element {
 
           <PrimaryButton
             label={t.arrived}
-            onPress={() => void run(() => api.arriveJourney(current.id))}
+            onPress={() => void run(() => api.arriveJourney(current.id).then(stopDeviceStatus))}
             loading={busy}
           />
           {confirmingCancel ? (
             <View style={styles.inlineActions}>
               <Pressable
                 style={[styles.confirmButton, styles.confirmDanger]}
-                onPress={() => void run(() => api.cancelJourney(current.id))}
+                onPress={() => void run(() => api.cancelJourney(current.id).then(stopDeviceStatus))}
                 disabled={busy}
                 accessibilityRole="button"
               >

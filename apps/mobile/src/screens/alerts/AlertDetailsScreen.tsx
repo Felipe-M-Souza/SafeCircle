@@ -4,6 +4,7 @@ import { useAuth } from "../../auth/AuthContext";
 import { LiveLocationSection } from "../../components/LiveLocationSection";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { Screen } from "../../components/Screen";
+import { findDeviceStatusController } from "../../device-status/DeviceStatusController";
 import { getLiveLocationController } from "../../live-location/LiveLocationController";
 import { strings, translateApiError } from "../../i18n/pt-BR";
 import {
@@ -120,6 +121,8 @@ export function AlertDetailsScreen({
       // Phase 6: o backend já encerrou a sessão ao vivo na mesma transação;
       // o watcher local para imediatamente (nunca continuar enviando depois).
       void getLiveLocationController(alertId, api).stop({ notifyBackend: false });
+      // ADR 0020: idem para a bateria — sem esperar o evento do realtime.
+      void findDeviceStatusController("alert", alertId)?.stop({ notifyBackend: false });
     } catch (e) {
       // Estado pode ter mudado (ex.: já encerrado): ressincroniza e só então
       // exibe o erro, para que a mensagem não seja apagada pela recarga.
