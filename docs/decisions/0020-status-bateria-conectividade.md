@@ -187,6 +187,22 @@ fechado ou instabilidade do SafeCircle.
     perdida e a mesma conta, antes e depois de ler a preferência;
   - se falhar por qualquer motivo, fica parada e não vira intenção de ativar
     (reconectar não cria compartilhamento). Uma tentativa por abertura da tela.
+- **Início automático = intenção registrada antes de ler a preferência
+  (revisão Codex P1 de 2026-12-25):** ao criar o SOS (convencional ou
+  discreto) ou o Trajeto Seguro, o app cria o controller da atividade e
+  captura a geração dele, a conta e a revisão do consentimento **antes** de
+  ler a preferência no armazenamento seguro (que pode demorar). Quando a
+  leitura termina, só ativa se nada aconteceu nesse meio-tempo: nenhuma
+  parada (manual, revogação, fim da atividade, logout ou "Bateria e conexão"
+  desligado — todos incrementam a geração), nenhuma ativação manual, nenhuma
+  revogação pendente ou em voo, a mesma conta vinculada ao registro e o
+  consentimento não desligado desde o início da leitura. A decisão e a
+  ativação acontecem na mesma volta, sem espera entre elas. Se o registro
+  carregar depois e revelar uma revogação pendente, o início automático
+  desiste (não reconcilia para depois criar). Sem o registro vinculado à conta
+  logada, não há início automático. Se a ativação falhar por rede, a intenção
+  continua e é repetida ao reconectar só para a mesma conta; qualquer parada
+  ou revogação a apaga.
 - **Revogação offline (durável):** a coleta para na hora (timers e ouvintes
   removidos antes de qualquer rede). Antes de tentar a rede, a revogação é
   gravada no **registro de revogações pendentes**
@@ -392,19 +408,41 @@ com teste determinístico, promessas controladas):
    na mesma volta, sem espera entre a checagem e a parada.
 3. **Retomada automática não é consentimento novo.** Só restaura; nunca cria.
    Criar exige ação explícita da pessoa ou o início de uma atividade nova com
-   o consentimento prévio ligado.
+   o consentimento prévio ligado — e esse início automático é uma intenção
+   registrada antes de ler a preferência, invalidada por qualquer parada,
+   revogação, ativação manual, troca de conta, fim da atividade ou
+   consentimento desligado durante a leitura. Leitura atrasada nunca cria.
 4. **Falha de armazenamento não permite retomada indevida.** Registro não
    carregado, ilegível ou com marcador de durabilidade perdida bloqueia a
    retomada; leitura parcial nunca é sobrescrita (ver §8).
 5. **Troca de conta invalida operações da conta anterior.** A resposta de uma
    ativação iniciada por outra conta é abandonada sem adotar nem registrar
    revogação em nome da conta nova; a retomada exige o registro da mesma
-   conta; o reenvio leva `ownerUserId` (409 se diferente). Os
+   conta, assim como o início automático e a repetição de uma ativação
+   depois de reconectar; o reenvio leva `ownerUserId` (409 se diferente). Os
    compartilhamentos da sessão anterior são encerrados pelo logout
    (`SIGNED_OUT`).
 6. **Nenhuma coleta fora de atividade autorizada.** O servidor aceita amostra
    só de compartilhamento `ACTIVE`, da sessão de origem, com a atividade
    aberta; o app para em qualquer recusa e a retomada exige atividade aberta.
+
+### Pontos de entrada auditados
+
+| Ponto                                             | Cria? | Proteção contra operação obsoleta                                                                                   |
+| ------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------- |
+| SOS convencional / discreto, Trajeto (automático) | Sim   | `startAutomatically`: geração, conta, revogação e consentimento capturados antes da leitura; rechecados depois dela |
+| Botão "Compartilhar" (ativação manual)            | Sim   | `start`: geração e conta revalidadas depois de cada espera; revogação pendente reconciliada antes                   |
+| "Usar este aparelho" (`replaceOtherSource`)       | Sim   | Igual à ativação manual, só por toque explícito                                                                     |
+| Retomada ao abrir a tela                          | Não   | `restore` (`restoreShareId`): servidor recusa sem criar; leitura posterior ao registro; revogação vista bloqueia    |
+| Recuperação de sequência (`DUPLICATE`)            | Não   | Só restaura o próprio; geração, estado, compartilhamento e conta revalidados; decide e para sem espera              |
+| Reconexão / volta ao app (`resync`)               | Não\* | Só repete intenção ainda viva (`wanted`) e da mesma conta; toda parada a apaga                                      |
+| Parada manual, fim da atividade, logout           | —     | Incrementam a geração antes de qualquer espera; revogação gravada antes da rede                                     |
+| "Bateria e conexão" desligado                     | —     | Revisão do consentimento muda na hora; para tudo; revogação do aparelho gravada antes da rede                       |
+| Limpeza de órfãos                                 | —     | Só em nome da conta que recebeu a resposta; nunca revoga o que a ativação atual adotou                              |
+| Troca de conta                                    | —     | Respostas da conta anterior abandonadas; registro, início automático e reconexão exigem a mesma conta               |
+
+\* Repete a ativação que a pessoa (ou o início automático) já autorizou e que
+falhou por rede; nunca começa uma intenção nova.
 
 ## Consequências e limitações
 

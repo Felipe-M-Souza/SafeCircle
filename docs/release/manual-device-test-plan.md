@@ -541,13 +541,14 @@ nível real da bateria de A no início de cada roteiro.
 
 ### DEVICE-STATUS-ANDROID-03 — Trajeto Seguro
 
-| Passo | Ação                                                                              | Esperado                                                                           | AF           |
-| ----- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------ |
-| 1     | A: iniciar trajeto (com localização ao vivo)                                      | B vê bateria, "Última comunicação há N s" e "Última localização registrada"        | NOT EXECUTED |
-| 2     | A: deixar vencer (OVERDUE)                                                        | Bateria continua atualizando                                                       | NOT EXECUTED |
-| 3     | A: CHEGUEI EM SEGURANÇA                                                           | B vê "Compartilhamento de bateria encerrado."                                      | NOT EXECUTED |
-| 4     | A: novo trajeto **sem** "Bateria e conexão", com localização ao vivo; andar 3 min | Em B, "Última localização registrada às HH:MM" avança com as posições, sem bateria | NOT EXECUTED |
-| 5     | Repetir o passo 4 num SOS de teste                                                | Mesmo resultado no alerta                                                          | NOT EXECUTED |
+| Passo | Ação                                                                               | Esperado                                                                            | AF           |
+| ----- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------ |
+| 1     | A: iniciar trajeto (com localização ao vivo)                                       | B vê bateria, "Última comunicação há N s" e "Última localização registrada"         | NOT EXECUTED |
+| 2     | A: deixar vencer (OVERDUE)                                                         | Bateria continua atualizando                                                        | NOT EXECUTED |
+| 3     | A: CHEGUEI EM SEGURANÇA                                                            | B vê "Compartilhamento de bateria encerrado."                                       | NOT EXECUTED |
+| 4     | A: novo trajeto **sem** "Bateria e conexão", com localização ao vivo; andar 3 min  | Em B, "Última localização registrada às HH:MM" avança com as posições, sem bateria  | NOT EXECUTED |
+| 5     | Repetir o passo 4 num SOS de teste                                                 | Mesmo resultado no alerta                                                           | NOT EXECUTED |
+| 6     | A: com "Bateria e conexão" ligado, iniciar trajeto e PARAR na hora; aguardar 2 min | Continua parado; B vê "Compartilhamento de bateria encerrado." e nada volta sozinho | NOT EXECUTED |
 
 ### DEVICE-STATUS-ANDROID-04 — sem Wi-Fi e sem dados móveis
 

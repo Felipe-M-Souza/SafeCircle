@@ -70,10 +70,17 @@ async function advance(ms: number) {
 }
 
 describe("Status de bateria nos fluxos de SOS e trajeto", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.useFakeTimers();
     resetDeviceStatusRegistry();
     jest.mocked(captureInitialLocation).mockResolvedValue(null);
+    // Como no app: o ciclo de vida vincula o registro à conta logada no login.
+    revocationLedger.reset({
+      getItem: async () => null,
+      setItem: async () => undefined,
+      deleteItem: async () => undefined,
+    });
+    await revocationLedger.bind(testUser.id, null);
   });
   afterEach(() => {
     resetDeviceStatusRegistry();

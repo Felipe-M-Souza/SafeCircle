@@ -16,6 +16,16 @@ import * as SecureStore from "expo-secure-store";
  */
 const memory = new Map<string, boolean>();
 
+/**
+ * Muda (neste processo) toda vez que a pessoa DESLIGA o consentimento: uma
+ * leitura que começou antes e termina depois (com o valor antigo) não vale.
+ */
+let disabledRevision = 0;
+
+export function deviceStatusConsentRevision(): number {
+  return disabledRevision;
+}
+
 function keyFor(userId: string): string {
   return `safecircle.deviceStatus.${userId.replace(/[^A-Za-z0-9._-]/g, "_")}`;
 }
@@ -34,6 +44,8 @@ export async function setDeviceStatusSharingEnabled(
   userId: string,
   enabled: boolean,
 ): Promise<void> {
+  // Antes de qualquer espera: invalida na hora as leituras em curso.
+  if (!enabled) disabledRevision += 1;
   if (Platform.OS === "web") {
     memory.set(userId, enabled);
     return;

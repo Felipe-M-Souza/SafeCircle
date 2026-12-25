@@ -118,6 +118,8 @@ export class DeviceStatusController {
   private startGeneration = 0;
   /** A pessoa quer compartilhar (ativação falhou por rede): tentar de novo no resync. */
   private wanted = false;
+  /** Conta da intenção acima: reconectar só repete a intenção da mesma conta. */
+  private wantedBy: string | null = null;
   /**
    * Compartilhamentos devolvidos por respostas OBSOLETAS (recuperação ou
    * ativação superada) enquanto outra ativação estava em curso. A ativação é
@@ -187,11 +189,39 @@ export class DeviceStatusController {
   }
 
   /**
+   * Início automático (consentimento prévio, ao criar SOS ou trajeto). A
+   * intenção é registrada AGORA, antes de ler a preferência: qualquer coisa
+   * que aconteça durante a leitura — parada, revogação (inclusive offline),
+   * ativação manual, fim da atividade (parada), logout (parada) ou outra
+   * conta — a invalida, e a leitura atrasada não ativa nada. A decisão e a
+   * ativação acontecem na mesma volta, sem espera entre elas.
+   */
+  async startAutomatically(userId: string, readConsent: () => Promise<boolean>): Promise<boolean> {
+    const generation = this.startGeneration;
+    const stillValid = () =>
+      generation === this.startGeneration &&
+      this.snapshot.state === "IDLE" &&
+      !this.wanted &&
+      this.revocationInFlight === null &&
+      revocationLedger.currentUserId() === userId &&
+      !this.hasBlockingRevocation();
+    if (!stillValid()) return false;
+    let enabled: boolean;
+    try {
+      enabled = await readConsent();
+    } catch {
+      return false;
+    }
+    if (!enabled || !stillValid()) return false;
+    return this.start({ automatic: true });
+  }
+
+  /**
    * Ativa (consentimento já dado). Nunca lança: qualquer falha vira estado.
    * `replaceOtherSource` só por ação explícita da pessoa ("usar este aparelho").
    */
   async start(
-    options: { replaceOtherSource?: boolean; restoreShareId?: string } = {},
+    options: { replaceOtherSource?: boolean; restoreShareId?: string; automatic?: boolean } = {},
   ): Promise<boolean> {
     if (this.isActive() || this.snapshot.state === "STARTING") return this.isActive();
     if (!isDeviceStatusSupportedHint(this.now())) {
@@ -205,6 +235,7 @@ export class DeviceStatusController {
     // Conta dona desta tentativa: outra conta no meio invalida a resposta.
     const owner = revocationLedger.currentUserId();
     const otherAccount = () => revocationLedger.currentUserId() !== owner;
+    this.wantedBy = owner;
     this.update({ state: "STARTING", degraded: false });
     // O registro durável precisa estar carregado: pode haver revogação de antes
     // de o app ser encerrado.
@@ -212,9 +243,13 @@ export class DeviceStatusController {
       await revocationLedger.whenReady();
       if (superseded() || !this.wanted) return false;
     }
-    // Restauração: uma revogação (pendente ou em voo) sempre prevalece — não
-    // reconcilia para depois restaurar.
-    if (restoring && (this.revocationInFlight || this.hasBlockingRevocation())) {
+    // Restauração ou início automático: uma revogação (pendente ou em voo)
+    // sempre prevalece — não reconcilia para depois ativar. Voltar a
+    // compartilhar exige o botão.
+    if (
+      (restoring || options.automatic === true) &&
+      (this.revocationInFlight || this.hasBlockingRevocation())
+    ) {
       this.giveUpRestore();
       return false;
     }
@@ -655,6 +690,11 @@ export class DeviceStatusController {
     if (this.isActive()) {
       await this.sendNow("resync");
     } else if (this.wanted && this.snapshot.state === "IDLE") {
+      // Intenção de outra conta (registro trocou de conta): descartada.
+      if (revocationLedger.currentUserId() !== this.wantedBy) {
+        this.wanted = false;
+        return;
+      }
       await this.start();
     }
   }
