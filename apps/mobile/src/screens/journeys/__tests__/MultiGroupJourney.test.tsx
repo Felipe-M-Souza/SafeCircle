@@ -22,6 +22,7 @@ import {
   renderWithAuth,
   testUser,
 } from "../../../test-utils/renderWithAuth";
+import { GroupJourneysScreen } from "../GroupJourneysScreen";
 import { JourneyDetailsScreen } from "../JourneyDetailsScreen";
 import { NewJourneyScreen } from "../NewJourneyScreen";
 
@@ -567,5 +568,81 @@ describe("Home: Codex P2 — trajeto ausente das listas só para o GPS se estive
   it("inacessível (404): o GPS para", async () => {
     const gone = await renderRace(new ApiError("JOURNEY_NOT_FOUND", "x", 404));
     await waitFor(() => expect(gone).toHaveBeenCalledWith({ notifyBackend: false }));
+  });
+});
+
+describe("Codex P2: listas ignoram respostas antigas", () => {
+  const emit = (realtime: ReturnType<typeof createMockRealtime>, type: string, eventId: string) =>
+    act(async () =>
+      realtime.emit({
+        version: 1,
+        type: type as "JOURNEY_GROUP_REMOVED",
+        eventId,
+        occurredAt: NOW.toISOString(),
+        data: { journeyId: "journey-1", groupId: "group-2", userId: "user-2" },
+      }),
+    );
+
+  it("lista do grupo: resposta antiga que chega depois não devolve o trajeto tirado do grupo", async () => {
+    const shared = journey({
+      user: { id: "user-2", name: "Maria" },
+      groupId: "group-2",
+      groupName: "Amigos",
+      destinationLabel: "Rua Secreta",
+    });
+    let releaseStale: (value: SafeJourney[]) => void = () => undefined;
+    const api = createMockApi({
+      listGroupJourneys: jest
+        .fn()
+        .mockResolvedValueOnce([shared])
+        .mockImplementationOnce(
+          () => new Promise<SafeJourney[]>((resolve) => (releaseStale = resolve)),
+        )
+        .mockResolvedValue([]),
+    });
+    const realtime = createMockRealtime();
+    await render(
+      <AuthContext.Provider value={createAuthValue(api)}>
+        <RealtimeContext.Provider value={realtime}>
+          <GroupJourneysScreen nav={createMockNav()} groupId="group-2" groupName="Amigos" />
+        </RealtimeContext.Provider>
+      </AuthContext.Provider>,
+    );
+    expect(await screen.findByText("Destino: Rua Secreta")).toBeOnTheScreen();
+    await emit(realtime, "JOURNEY_LOCATION_UPDATED", "e-slow");
+    await emit(realtime, "JOURNEY_GROUP_REMOVED", "e-removed");
+    expect(await screen.findByText("Nenhum trajeto neste grupo.")).toBeOnTheScreen();
+    await act(async () => releaseStale([shared]));
+    expect(screen.getByText("Nenhum trajeto neste grupo.")).toBeOnTheScreen();
+    expect(screen.queryByText("Destino: Rua Secreta")).not.toBeOnTheScreen();
+  });
+
+  it("Home: resposta antiga não devolve como em andamento um trajeto já encerrado", async () => {
+    let releaseStale: (value: SafeJourney[]) => void = () => undefined;
+    let call = 0;
+    const api = createMockApi({
+      listMyJourneys: jest.fn(async (status?: string) => {
+        if (status !== "ACTIVE") return [];
+        call += 1;
+        if (call === 1) return [journey()];
+        if (call === 2) return new Promise<SafeJourney[]>((resolve) => (releaseStale = resolve));
+        return [];
+      }),
+      getJourney: jest.fn(async () => journey({ status: "CANCELLED" })),
+    });
+    const realtime = createMockRealtime();
+    await render(
+      <AuthContext.Provider value={createAuthValue(api)}>
+        <RealtimeContext.Provider value={realtime}>
+          <JourneysHomeSection nav={createMockNav()} />
+        </RealtimeContext.Provider>
+      </AuthContext.Provider>,
+    );
+    expect(await screen.findByText("Trajeto em andamento")).toBeOnTheScreen();
+    await emit(realtime, "JOURNEY_LOCATION_UPDATED", "e-slow");
+    await emit(realtime, "JOURNEY_CANCELLED", "e-cancelled");
+    await waitFor(() => expect(screen.queryByText("Trajeto em andamento")).not.toBeOnTheScreen());
+    await act(async () => releaseStale([journey()]));
+    expect(screen.queryByText("Trajeto em andamento")).not.toBeOnTheScreen();
   });
 });

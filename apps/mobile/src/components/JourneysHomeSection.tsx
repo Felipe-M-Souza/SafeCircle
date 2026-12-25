@@ -52,12 +52,18 @@ export function JourneysHomeSection({ nav }: { nav: Nav }): React.JSX.Element {
   // Trajetos em andamento vistos na última leitura bem-sucedida.
   const openIdsRef = useRef<Set<string>>(new Set());
 
+  // Geração da leitura (Codex P2): só a resposta mais recente vale — uma lista
+  // antiga nunca devolve como em andamento um trajeto já encerrado.
+  const generationRef = useRef(0);
+
   const load = useCallback(async () => {
+    const generation = ++generationRef.current;
     try {
       const [active, overdue] = await Promise.all([
         api.listMyJourneys("ACTIVE"),
         api.listMyJourneys("OVERDUE"),
       ]);
+      if (generation !== generationRef.current) return;
       const next = [...active, ...overdue];
       // Encerrado no servidor sem passar por este aparelho (outro aparelho, ou
       // cancelado por ficar sem grupos — ADR 0021): GPS e bateria locais param
@@ -72,6 +78,7 @@ export function JourneysHomeSection({ nav }: { nav: Nav }): React.JSX.Element {
       setJourneys(next);
       setError(null);
     } catch (e) {
+      if (generation !== generationRef.current) return;
       setError(translateApiError(e, t.loadError));
       setJourneys((previous) => previous ?? []);
     }
