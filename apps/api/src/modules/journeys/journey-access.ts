@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Database } from "../../infrastructure/database/client.js";
 import {
   groupMemberships,
@@ -19,6 +19,10 @@ type Db = Database | Parameters<Parameters<Database["transaction"]>[0]>[0];
  * (inexistente, externo, ex-membro, membro de um grupo removido do trajeto)
  * recebe JOURNEY_NOT_FOUND — resposta idêntica em todos os casos (anti-IDOR).
  * `safe_journeys.group_id` (grupo principal) nunca decide acesso.
+ *
+ * Endurecimento: uma associação só vale enquanto o DONO do trajeto continua
+ * membro daquele grupo ({@link journeyOwnerInGroup}). Uma linha antiga em
+ * `safe_journey_groups` nunca restabelece uma autorização que deixou de existir.
  */
 export interface AccessibleJourney {
   id: string;
@@ -33,6 +37,20 @@ export interface AccessibleJourney {
   destinationRadiusMeters: number | null;
   destinationAreaEnteredAt: Date | null;
 }
+
+/**
+ * A associação (linha atual de `safe_journey_groups`) ainda vale: o dono do
+ * trajeto continua membro do grupo. Vale para qualquer estado do trajeto —
+ * quem saiu de um grupo (ou foi removido) deixa de ser visto por ele, inclusive
+ * no histórico e na última localização dentro da retenção. Os dados não são
+ * apagados por isso (a retenção segue a mesma).
+ *
+ * Normalmente a saída já desfaz a associação na mesma transação
+ * (`detachJourneysOnMembershipLoss`); este predicado cobre qualquer linha que
+ * tenha sobrado — dados anteriores à 0015, a API anterior ainda no ar durante o
+ * deploy — até a reconciliação do scheduler desfazê-la.
+ */
+export const journeyOwnerInGroup = sql`exists (select 1 from ${safeJourneys} as "owner_journey" inner join ${groupMemberships} as "owner_membership" on "owner_membership"."user_id" = "owner_journey"."user_id" where "owner_journey"."id" = ${safeJourneyGroups.journeyId} and "owner_membership"."group_id" = ${safeJourneyGroups.groupId})`;
 
 export interface JourneyGroupRef {
   id: string;
@@ -68,7 +86,7 @@ export async function loadVisibleJourneyGroups(
         eq(groupMemberships.userId, viewerUserId),
       ),
     )
-    .where(inArray(safeJourneyGroups.journeyId, journeyIds))
+    .where(and(inArray(safeJourneyGroups.journeyId, journeyIds), journeyOwnerInGroup))
     .orderBy(asc(safeJourneyGroups.createdAt), asc(safeJourneyGroups.groupId));
   for (const row of rows) {
     const isOwner = ownerByJourney.get(row.journeyId) === viewerUserId;
@@ -96,7 +114,7 @@ export async function sharesJourneyGroup(
         eq(groupMemberships.userId, userId),
       ),
     )
-    .where(eq(safeJourneyGroups.journeyId, journeyId))
+    .where(and(eq(safeJourneyGroups.journeyId, journeyId), journeyOwnerInGroup))
     .limit(1);
   return row !== undefined;
 }

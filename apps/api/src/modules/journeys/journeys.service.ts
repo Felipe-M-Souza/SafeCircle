@@ -24,6 +24,7 @@ import { loadOwnedSafePlace } from "../safe-places/safe-places.service.js";
 import { stopActiveJourneySession } from "./journey-live-location.service.js";
 import { stopDeviceStatusForActivity } from "../device-status/device-status.service.js";
 import {
+  journeyOwnerInGroup,
   loadVisibleJourneyGroups,
   sharesJourneyGroup,
   type JourneyGroupRef,
@@ -272,11 +273,12 @@ async function requireMembershipInAll(
   }
 }
 
+/** Grupos do trajeto que ainda valem (o dono continua membro de cada um). */
 async function journeyGroupIds(db: Db, journeyId: string): Promise<string[]> {
   const rows = await db
     .select({ groupId: safeJourneyGroups.groupId })
     .from(safeJourneyGroups)
-    .where(eq(safeJourneyGroups.journeyId, journeyId))
+    .where(and(eq(safeJourneyGroups.journeyId, journeyId), journeyOwnerInGroup))
     .orderBy(asc(safeJourneyGroups.createdAt), asc(safeJourneyGroups.groupId));
   return rows.map((row) => row.groupId);
 }
@@ -500,7 +502,8 @@ export async function getJourney(
 
 /**
  * Trajetos compartilhados com o grupo AGORA (membros atuais), os mais recentes
- * primeiro, com limite. Um trajeto de que o grupo foi tirado some daqui.
+ * primeiro, com limite. Um trajeto de que o grupo foi tirado some daqui, assim
+ * como os de quem não é mais membro do grupo (inclusive o histórico).
  */
 export async function listGroupJourneys(
   db: Database,
@@ -513,7 +516,11 @@ export async function listGroupJourneys(
   const rows = await baseQuery(db)
     .innerJoin(
       safeJourneyGroups,
-      and(eq(safeJourneyGroups.journeyId, safeJourneys.id), eq(safeJourneyGroups.groupId, groupId)),
+      and(
+        eq(safeJourneyGroups.journeyId, safeJourneys.id),
+        eq(safeJourneyGroups.groupId, groupId),
+        journeyOwnerInGroup,
+      ),
     )
     .orderBy(desc(safeJourneys.createdAt))
     .limit(GROUP_JOURNEYS_LIMIT);
@@ -725,7 +732,8 @@ export async function removeJourneyGroup(
  * MESMA transação da saída. Os trajetos EM ANDAMENTO dela compartilhados com o
  * grupo deixam de sê-lo; se era o último grupo, o trajeto é cancelado
  * (`NO_GROUPS`): sem ninguém autorizado a ver, não sobra localização nem status
- * do aparelho ativos. Trajetos finalizados não mudam (histórico, como antes).
+ * do aparelho ativos. As linhas dos trajetos finalizados não mudam (histórico),
+ * mas o grupo deixa de vê-los ({@link journeyOwnerInGroup}).
  */
 export async function detachJourneysOnMembershipLoss(
   tx: Transaction,
@@ -769,30 +777,157 @@ export async function detachJourneysOnMembershipLoss(
       requestId,
     });
     if (remaining.length > 0) continue;
-    const cancelled = await tx
-      .update(safeJourneys)
-      .set({ status: "CANCELLED", cancelledAt: now, cancelReason: "NO_GROUPS", updatedAt: now })
-      .where(
-        and(eq(safeJourneys.id, journey.id), inArray(safeJourneys.status, ["ACTIVE", "OVERDUE"])),
-      )
-      .returning({ id: safeJourneys.id });
-    if (cancelled.length === 0) continue;
-    await stopActiveJourneySession(tx, journey.id, now);
-    await stopDeviceStatusForActivity(
-      tx,
-      { kind: "journey", id: journey.id },
-      { actorUserId: input.actorUserId, requestId, now },
-    );
-    await enqueueJourneyTransitionEffects(tx, {
-      journeyId: journey.id,
-      groupId: journey.groupId,
-      ownerUserId: input.userId,
-      actorUserId: input.actorUserId,
-      transition: "CANCELLED",
-      reason: "no_groups",
-      requestId,
-    });
+    await cancelWithoutGroups(tx, journey, input.userId, input.actorUserId, requestId, now);
   }
+}
+
+/**
+ * Nenhum grupo autorizado sobrou: cancela (`NO_GROUPS`) e encerra localização e
+ * status do aparelho na mesma transação. Só se ainda estiver em andamento.
+ */
+async function cancelWithoutGroups(
+  tx: Transaction,
+  journey: { id: string; groupId: string },
+  ownerUserId: string,
+  actorUserId: string | null,
+  requestId: string | null,
+  now: Date,
+): Promise<void> {
+  const cancelled = await tx
+    .update(safeJourneys)
+    .set({ status: "CANCELLED", cancelledAt: now, cancelReason: "NO_GROUPS", updatedAt: now })
+    .where(
+      and(eq(safeJourneys.id, journey.id), inArray(safeJourneys.status, ["ACTIVE", "OVERDUE"])),
+    )
+    .returning({ id: safeJourneys.id });
+  if (cancelled.length === 0) return;
+  await stopActiveJourneySession(tx, journey.id, now);
+  await stopDeviceStatusForActivity(
+    tx,
+    { kind: "journey", id: journey.id },
+    { actorUserId, requestId, now },
+  );
+  await enqueueJourneyTransitionEffects(tx, {
+    journeyId: journey.id,
+    groupId: journey.groupId,
+    ownerUserId,
+    actorUserId,
+    transition: "CANCELLED",
+    reason: "no_groups",
+    requestId,
+  });
+}
+
+export interface JourneyGroupReconciliation {
+  /** Associações desfeitas porque o dono já não era membro do grupo. */
+  detached: number;
+  /** Trajetos sem associação que receberam o grupo em que foram criados. */
+  attached: number;
+  /** Trajetos sem associação cancelados (NO_GROUPS). */
+  cancelled: number;
+}
+
+/**
+ * Reconciliação (endurecimento de privacidade — ADR 0021), a cada ciclo do
+ * scheduler de trajetos, ANTES do vencimento.
+ *
+ * A 0015 roda antes de a API nova subir; enquanto isso a API anterior continua
+ * no ar sem conhecer `safe_journey_groups`. Nessa janela ela pode:
+ *
+ * 1. processar a saída ou a remoção de alguém sem desfazer a associação dos
+ *    trajetos em andamento — a associação já não dá acesso
+ *    ({@link journeyOwnerInGroup}); aqui ela é desfeita como numa saída normal
+ *    (cancelando com `NO_GROUPS` se não sobrar grupo);
+ * 2. criar um trajeto sem associação — ele recebe o grupo em que foi criado se
+ *    o dono ainda é membro dele (nunca outro grupo), ou é cancelado.
+ *
+ * Fora dessa janela não há nada a fazer (as duas consultas voltam vazias).
+ */
+export async function reconcileJourneyGroups(
+  db: Database,
+  now: Date,
+  batchSize: number,
+): Promise<JourneyGroupReconciliation> {
+  const result: JourneyGroupReconciliation = { detached: 0, attached: 0, cancelled: 0 };
+  const stale = await db
+    .selectDistinct({ userId: safeJourneys.userId, groupId: safeJourneyGroups.groupId })
+    .from(safeJourneyGroups)
+    .innerJoin(safeJourneys, eq(safeJourneys.id, safeJourneyGroups.journeyId))
+    .where(
+      and(inArray(safeJourneys.status, ["ACTIVE", "OVERDUE"]), sql`not ${journeyOwnerInGroup}`),
+    )
+    .limit(batchSize);
+  for (const pair of stale) {
+    const detached = await db.transaction(async (tx) => {
+      // Travada: uma volta legítima ao grupo, concorrente, não é desfeita aqui.
+      const [membership] = await tx
+        .select({ id: groupMemberships.id })
+        .from(groupMemberships)
+        .where(
+          and(eq(groupMemberships.userId, pair.userId), eq(groupMemberships.groupId, pair.groupId)),
+        )
+        .for("share");
+      if (membership) return false;
+      await detachJourneysOnMembershipLoss(tx, { ...pair, actorUserId: null, now });
+      return true;
+    });
+    if (detached) result.detached += 1;
+  }
+
+  const orphans = await db
+    .select({ id: safeJourneys.id })
+    .from(safeJourneys)
+    .where(
+      and(
+        inArray(safeJourneys.status, ["ACTIVE", "OVERDUE"]),
+        sql`not exists (select 1 from ${safeJourneyGroups} where ${safeJourneyGroups.journeyId} = ${safeJourneys.id})`,
+      ),
+    )
+    .limit(batchSize);
+  for (const orphan of orphans) {
+    const outcome = await db.transaction(async (tx) => {
+      const [journey] = await tx
+        .select({
+          id: safeJourneys.id,
+          userId: safeJourneys.userId,
+          groupId: safeJourneys.groupId,
+          createdAt: safeJourneys.createdAt,
+        })
+        .from(safeJourneys)
+        .where(
+          and(eq(safeJourneys.id, orphan.id), inArray(safeJourneys.status, ["ACTIVE", "OVERDUE"])),
+        )
+        .for("update");
+      if (!journey) return null;
+      const [existing] = await tx
+        .select({ groupId: safeJourneyGroups.groupId })
+        .from(safeJourneyGroups)
+        .where(eq(safeJourneyGroups.journeyId, journey.id))
+        .limit(1);
+      if (existing) return null;
+      const [membership] = await tx
+        .select({ id: groupMemberships.id })
+        .from(groupMemberships)
+        .where(
+          and(
+            eq(groupMemberships.userId, journey.userId),
+            eq(groupMemberships.groupId, journey.groupId),
+          ),
+        )
+        .for("share");
+      if (membership) {
+        await tx
+          .insert(safeJourneyGroups)
+          .values({ journeyId: journey.id, groupId: journey.groupId, createdAt: journey.createdAt })
+          .onConflictDoNothing();
+        return "attached" as const;
+      }
+      await cancelWithoutGroups(tx, journey, journey.userId, null, null, now);
+      return "cancelled" as const;
+    });
+    if (outcome) result[outcome] += 1;
+  }
+  return result;
 }
 
 // ------------------------------------------------------------------

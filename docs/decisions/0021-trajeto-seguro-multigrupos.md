@@ -55,16 +55,76 @@ CHECK: só pode existir com `status = 'CANCELLED'`.
 
 1. cria `safe_journey_groups`, FKs e índice;
 2. adiciona `cancel_reason` e o CHECK;
-3. **backfill**: cada trajeto existente (em andamento ou finalizado) passa a ser
-   compartilhado com o grupo em que foi criado
-   (`INSERT … SELECT id, group_id, created_at … ON CONFLICT DO NOTHING`).
-   Nenhuma linha de `safe_journeys` é alterada ou removida, e a reexecução não
-   duplica nada;
-4. cria a função `safe_journeys_repoint_primary_group()` e o gatilho
+3. **backfill**: o trajeto passa a ser compartilhado com o grupo em que foi
+   criado **só se a participação do dono nesse grupo ainda existe**
+   (endurecimento de privacidade, abaixo). Os finalizados mantêm a associação de
+   criação, como dado histórico. Nenhum outro grupo é acrescentado, e a
+   reexecução não duplica nada (`ON CONFLICT DO NOTHING`);
+4. **limpeza**: trajeto em andamento (ACTIVE ou OVERDUE) que ficou sem nenhum
+   grupo autorizado é cancelado com `NO_GROUPS`. A sessão de localização é
+   encerrada e o status do aparelho também, com a amostra apagada. Uma linha de
+   auditoria `JOURNEY_CANCELLED` é gravada (`reason: no_groups`,
+   `source: migration`, sem ator). Nenhuma linha é apagada: os pontos de
+   localização ficam até a retenção de sempre;
+5. cria a função `safe_journeys_repoint_primary_group()` e o gatilho
    `trusted_groups_repoint_journeys_before_delete` (BEFORE DELETE, por linha),
    descritos abaixo.
 
-Nenhuma migration anterior foi alterada.
+Nenhuma migration anterior foi alterada. A 0015 foi ajustada antes do merge:
+ela nunca foi aplicada em ambiente persistente. Todas as instruções rodam na
+transação única do migrator.
+
+### Endurecimento de privacidade: participação encerrada não volta a dar acesso
+
+**Problema.** A API anterior apagava a participação ao sair ou remover alguém,
+mas deixava o trajeto em andamento como estava. Na primeira versão da 0015, o
+backfill copiava `group_id` sem olhar a participação. Com isso, o grupo de que
+a dona já tinha saído voltava a ter, pela associação, acesso a:
+
+- trajeto, localização ao vivo e histórico;
+- bateria;
+- push de atraso e realtime.
+
+Reproduzido em `tests/migration-0015-journey-groups.test.ts`, contra o HEAD
+`1856ad5`: o grupo lia o trajeto (200) e recebia 2 pushes de atraso
+pendentes.
+
+**Regra.** Uma associação só vale enquanto o **dono do trajeto continua membro
+daquele grupo**. O predicado `journeyOwnerInGroup` é aplicado em todo ponto que
+usa a associação:
+
+- acesso (`GET`, localização ao vivo e histórico, status do aparelho);
+- grupos visíveis;
+- lista do grupo;
+- destinatários de realtime e push, calculados na entrega (inclusive eventos
+  pendentes e retries);
+- contagem de grupos restantes, na remoção individual e na perda de
+  participação.
+
+O status do aparelho já exigia que quem compartilha fosse membro de um grupo do
+trajeto.
+
+A regra vale também para trajetos **finalizados**: quem saiu de um grupo deixa
+de ser visto por ele, inclusive no histórico e na última localização dentro da
+retenção. Os dados não são apagados por isso; a dona continua vendo tudo.
+
+**Defesa em camadas:**
+
+1. **Na migration:** o backfill e a limpeza descritos acima.
+2. **Na leitura e na entrega:** o predicado acima.
+3. **Na reconciliação do scheduler**, a cada ciclo, antes do vencimento
+   (`reconcileJourneyGroups`). A 0015 roda antes de a API nova subir, e a API
+   anterior continua no ar durante o deploy sem conhecer `safe_journey_groups`.
+   Nessa janela ela pode:
+   - **processar uma saída ou remoção sem desfazer a associação.** A
+     reconciliação a desfaz como numa saída normal e cancela com `NO_GROUPS`
+     se não sobrar grupo. O cancelamento leva auditoria, realtime para a dona e
+     o encerramento de GPS e bateria;
+   - **criar um trajeto sem associação.** Ele recebe o grupo de criação, se o
+     dono ainda for membro, e nunca outro grupo. Caso contrário, é cancelado.
+
+   Um trajeto sem grupo autorizado é cancelado antes de poder vencer, e
+   ninguém é avisado de atraso. Os logs trazem só contagens.
 
 ### Exclusão de um grupo
 
@@ -143,7 +203,9 @@ resposta de um id inexistente (anti-IDOR):
 
 - externo;
 - ex-membro;
-- membro de um grupo tirado do trajeto.
+- membro de um grupo tirado do trajeto;
+- membro de um grupo do qual o **dono** do trajeto já não faz parte
+  (endurecimento de privacidade, acima).
 
 A checagem acontece em toda requisição. Só o dono confirma a chegada, cancela
 ou tira grupos (membro → 403). **Nenhum grupo, nem o dono ou admin do grupo,
@@ -189,7 +251,8 @@ OVERDUE):
 Na mesma transação de `leaveGroup` e `removeMember`, os trajetos **em
 andamento** da pessoa compartilhados com o grupo deixam de sê-lo
 (`membership_lost`). Se era o último grupo, o trajeto é cancelado como descrito
-acima. Os trajetos finalizados não mudam: o histórico segue como no ADR 0009.
+acima. As linhas dos trajetos finalizados não mudam (histórico), mas o grupo
+deixa de vê-los, porque a dona não é mais membro dele.
 
 O id do grupo vindo da URL é normalizado para minúsculas antes de comparar com
 os ids do banco, na saída, na remoção individual e na lista do grupo (revisão
@@ -268,18 +331,33 @@ tirar um grupo, a associação é apagada: não guardamos quem via.
   - os pushes têm os mesmos tipos e dados.
 - **App novo com API antiga:** `GET /journeys/capabilities` responde 404, e o
   app usa um grupo, enviado como `groupId`.
-- **Trajetos anteriores:** o backfill os associa ao grupo de criação. Ficam
-  idênticos para quem já os via.
+- **Trajetos anteriores:** o backfill os associa ao grupo de criação, se a
+  dona ainda for membro. Ficam idênticos para quem continua autorizado a vê-los.
+- **App 0.1.0 (6) da dona de um trajeto cancelado pela migration:** a migration
+  não emite realtime (a API anterior, ainda no ar, entregaria o evento ao grupo
+  antigo). O app para o GPS no primeiro envio recusado (409) e a bateria na
+  primeira amostra recusada. Também para ao voltar ao primeiro plano
+  (`resync`: sessão `STOPPED`). Ao reabrir, vê o trajeto como cancelado.
+  Nenhuma mudança no app foi necessária.
 - **Flag desligada depois de ligada:** os trajetos com vários grupos continuam
   visíveis por todos os seus grupos e podem perder grupos. Só a criação com
   vários grupos é recusada.
 
 ## Limitações e riscos residuais
 
-- **Trajetos em andamento de quem já tinha saído do grupo antes da migration:**
-  continuam associados àquele grupo (o backfill não altera nada). A varredura do
-  status do aparelho encerra o compartilhamento de bateria deles. O trajeto
-  segue visível ao grupo até ser finalizado, como já acontecia.
+- **Notificações já entregues não podem ser retiradas.** Isso vale para push
+  e realtime recebidos antes da saída, da remoção ou da migration, e para
+  quaisquer avisos já exibidos no aparelho de outra pessoa. Também vale para
+  uma notificação de atraso entregue antes de um grupo ser tirado. O servidor
+  só garante que **nada novo** chega a quem perdeu a autorização.
+- **Janela até o primeiro envio recusado:** num trajeto cancelado pela
+  migration, o GPS da dona continua ativo no aparelho até o próximo envio,
+  recusado pelo servidor, ou até a volta ao primeiro plano. Nenhum ponto é
+  aceito nem mostrado a ninguém nesse intervalo.
+- **Volta ao grupo durante o deploy:** se a dona sair (pela API anterior) e
+  voltar ao grupo por convite antes do primeiro ciclo de reconciliação, a
+  associação antiga volta a valer, porque ela é de novo membro atual. Exige as
+  duas ações dentro de um ciclo do scheduler, só durante o deploy.
 - **App 0.1.0 (6) em mais de um grupo do trajeto:**
   - recebe o evento uma vez, com um só dos grupos;
   - a tela "Trajetos de <grupo>" do outro grupo só se atualiza ao reconectar ou

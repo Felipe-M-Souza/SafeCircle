@@ -917,3 +917,204 @@ describe("Migração 0015 e exportação", () => {
     expect(exported).toMatchObject({ groupId: w.B, groupIds: [w.B, w.A] });
   });
 });
+
+/**
+ * Endurecimento de privacidade (ADR 0021): a associação só vale enquanto o DONO
+ * continua membro do grupo. "Saída pela API anterior" = a participação some sem
+ * a associação ser desfeita — o que a API anterior, ainda no ar durante o
+ * deploy (a 0015 roda antes de a nova subir), faz ao sair ou remover alguém.
+ */
+describe("Associação antiga nunca restabelece acesso", () => {
+  const dropMembership = (userId: string, groupId: string) =>
+    cleaner.sql`DELETE FROM group_memberships WHERE user_id = ${userId} AND group_id = ${groupId}`;
+  const startBattery = (user: TestUser, journeyId: string) =>
+    app.inject({
+      method: "POST",
+      url: `/journeys/${journeyId}/device-status/start`,
+      headers: authHeaders(user),
+      payload: {},
+    });
+  const memberPaths = (journeyId: string) =>
+    ["", "/live-location", "/live-location/history", "/device-status"].map(
+      (path) => `/journeys/${journeyId}${path}`,
+    );
+  const groupListIds = async (user: TestUser, groupId: string) =>
+    ((await get(user, `/groups/${groupId}/journeys`)).json() as Array<{ id: string }>).map(
+      (journey) => journey.id,
+    );
+
+  it("saída pela API anterior: o grupo não vê trajeto, localização, histórico, bateria nem lista", async () => {
+    const w = await world();
+    const journey = await created(w.ana, [w.A], { liveLocationEnabled: true });
+    expect((await startJourneyLocation(app, w.ana, journey.id)).statusCode).toBe(201);
+    expect(
+      (await sendJourneyLocation(app, w.ana, journey.id, syntheticJourneyPoint())).statusCode,
+    ).toBe(201);
+    expect((await startBattery(w.ana, journey.id)).statusCode).toBe(201);
+    expect((await get(w.bia, `/journeys/${journey.id}/live-location`)).statusCode).toBe(200);
+
+    await dropMembership(w.ana.userId, w.A);
+
+    for (const viewer of [w.bia, w.eva]) {
+      for (const path of memberPaths(journey.id)) {
+        expect((await get(viewer, path)).statusCode, path).toBe(404);
+      }
+      expect(await groupListIds(viewer, w.A)).not.toContain(journey.id);
+    }
+    // A própria dona não vê mais o grupo como "compartilhado com".
+    expect((await getJourney(app, w.ana, journey.id)).json().groups).toEqual([]);
+  });
+
+  it("outbox pendente: atraso enfileirado antes da saída não chega por push nem realtime ao grupo", async () => {
+    const w = await world();
+    await registerActiveDevice(app, w.bia);
+    await registerActiveDevice(app, w.eva);
+    const journey = await created(w.ana, [w.A]);
+    await expireJourney(cleaner.sql, journey.id);
+    expect(await app.journeyScheduler.runOnce()).toBe(1);
+    const bia = await connect(w.bia);
+    await dropMembership(w.ana.userId, w.A);
+    push.reset();
+    await drainOutbox(app);
+    expect(push.messages).toHaveLength(0);
+    await bia.expectNoEvent(ofType("JOURNEY_OVERDUE", journey.id));
+    // Retry do mesmo evento também não entrega.
+    await cleaner.sql`
+      UPDATE outbox_events SET status = 'PENDING', processed_at = NULL,
+             available_at = now() - interval '1 second'
+       WHERE event_type IN ('PUSH_JOURNEY_OVERDUE', 'REALTIME_JOURNEY_OVERDUE')`;
+    await drainOutbox(app);
+    expect(push.messages).toHaveLength(0);
+    await bia.expectNoEvent(ofType("JOURNEY_OVERDUE", journey.id));
+  });
+
+  it("reconciliação: único grupo para trás → cancelado NO_GROUPS antes de vencer, GPS e bateria encerrados", async () => {
+    const w = await world();
+    await registerActiveDevice(app, w.bia);
+    const journey = await created(w.ana, [w.A], { liveLocationEnabled: true });
+    expect((await startJourneyLocation(app, w.ana, journey.id)).statusCode).toBe(201);
+    expect((await startBattery(w.ana, journey.id)).statusCode).toBe(201);
+    await drainOutbox(app);
+    const ana = await connect(w.ana);
+    await dropMembership(w.ana.userId, w.A);
+    await expireJourney(cleaner.sql, journey.id);
+    push.reset();
+
+    // Reconcilia ANTES do vencimento: nada vence, ninguém é avisado de atraso.
+    expect(await app.journeyScheduler.runOnce()).toBe(0);
+    const view = (await getJourney(app, w.ana, journey.id)).json();
+    expect(view).toMatchObject({ status: "CANCELLED", cancellationReason: "NO_GROUPS" });
+    expect(await groupsOf(journey.id)).toEqual([]);
+    expect((await get(w.ana, `/journeys/${journey.id}/live-location`)).json().status).toBe(
+      "STOPPED",
+    );
+    const shares = await cleaner.sql<{ status: string; battery_level: number | null }[]>`
+      SELECT status, battery_level FROM activity_device_status WHERE journey_id = ${journey.id}`;
+    expect(shares).toEqual([{ status: "STOPPED", battery_level: null }]);
+    await drainOutbox(app);
+    expect(push.messages).toHaveLength(0);
+    await ana.waitForEvent(ofType("JOURNEY_CANCELLED", journey.id));
+    // O GPS do app é recusado a partir daqui.
+    expect(
+      (await sendJourneyLocation(app, w.ana, journey.id, syntheticJourneyPoint(1))).statusCode,
+    ).toBe(409);
+    // Idempotente: a próxima rodada não encontra nada.
+    expect(await app.journeyScheduler.runOnce()).toBe(0);
+    expect(await groupsOf(journey.id)).toEqual([]);
+  });
+
+  it("reconciliação com outro grupo válido: só a associação antiga sai; o trajeto continua", async () => {
+    const w = await world();
+    const journey = await created(w.ana, [w.A, w.B], { liveLocationEnabled: true });
+    expect((await startJourneyLocation(app, w.ana, journey.id)).statusCode).toBe(201);
+    await dropMembership(w.ana.userId, w.A);
+    // O dono não consegue tirar o último grupo VÁLIDO deixando só o antigo.
+    const last = await removeGroup(w.ana, journey.id, w.B);
+    expect(last.statusCode).toBe(409);
+    expect(last.json().code).toBe("JOURNEY_LAST_GROUP");
+
+    await app.journeyScheduler.runOnce();
+    expect(await groupsOf(journey.id)).toEqual([w.B]);
+    expect(await primaryOf(journey.id)).toBe(w.B);
+    expect((await getJourney(app, w.ana, journey.id)).json().status).toBe("ACTIVE");
+    expect((await getJourney(app, w.bia, journey.id)).statusCode).toBe(404);
+    expect((await get(w.caio, `/journeys/${journey.id}/live-location`)).json().status).toBe(
+      "ACTIVE",
+    );
+  });
+
+  it("trajeto criado pela API anterior (sem associação): recebe só o grupo de criação", async () => {
+    const w = await world();
+    const journey = await created(w.ana, [w.A]);
+    await cleaner.sql`DELETE FROM safe_journey_groups WHERE journey_id = ${journey.id}`;
+    expect((await getJourney(app, w.bia, journey.id)).statusCode).toBe(404);
+    await app.journeyScheduler.runOnce();
+    // Nunca outro grupo (Ana também está em B e C).
+    expect(await groupsOf(journey.id)).toEqual([w.A]);
+    expect((await getJourney(app, w.bia, journey.id)).statusCode).toBe(200);
+    expect((await getJourney(app, w.caio, journey.id)).statusCode).toBe(404);
+  });
+
+  it("trajeto sem associação de quem já saiu do grupo de criação: cancelado NO_GROUPS", async () => {
+    const w = await world();
+    const journey = await created(w.ana, [w.A], { liveLocationEnabled: true });
+    expect((await startJourneyLocation(app, w.ana, journey.id)).statusCode).toBe(201);
+    await cleaner.sql`DELETE FROM safe_journey_groups WHERE journey_id = ${journey.id}`;
+    await dropMembership(w.ana.userId, w.A);
+    await app.journeyScheduler.runOnce();
+    expect((await getJourney(app, w.ana, journey.id)).json()).toMatchObject({
+      status: "CANCELLED",
+      cancellationReason: "NO_GROUPS",
+    });
+    expect(await groupsOf(journey.id)).toEqual([]);
+    expect((await get(w.ana, `/journeys/${journey.id}/live-location`)).json().status).toBe(
+      "STOPPED",
+    );
+  });
+
+  it("legítimo: dono continua no grupo — a reconciliação não muda nada", async () => {
+    const w = await world();
+    const journey = await created(w.ana, [w.A, w.B], { liveLocationEnabled: true });
+    expect((await startJourneyLocation(app, w.ana, journey.id)).statusCode).toBe(201);
+    const [before] = await cleaner.sql<{ updated_at: Date }[]>`
+      SELECT updated_at FROM safe_journeys WHERE id = ${journey.id}`;
+    await app.journeyScheduler.runOnce();
+    const [after] = await cleaner.sql<{ updated_at: Date }[]>`
+      SELECT updated_at FROM safe_journeys WHERE id = ${journey.id}`;
+    expect(after?.updated_at.getTime()).toBe(before?.updated_at.getTime());
+    expect(await groupsOf(journey.id)).toEqual([w.A, w.B]);
+    expect((await get(w.bia, `/journeys/${journey.id}/live-location`)).json().status).toBe(
+      "ACTIVE",
+    );
+  });
+
+  it("histórico: finalizado de quem saiu do grupo some para o grupo (inclusive a localização) e fica com a dona", async () => {
+    const w = await world();
+    const journey = await created(w.ana, [w.A], { liveLocationEnabled: true });
+    expect((await startJourneyLocation(app, w.ana, journey.id)).statusCode).toBe(201);
+    expect(
+      (await sendJourneyLocation(app, w.ana, journey.id, syntheticJourneyPoint())).statusCode,
+    ).toBe(201);
+    expect((await journeyAction(app, w.ana, journey.id, "arrive")).statusCode).toBe(200);
+    expect(
+      (await get(w.bia, `/journeys/${journey.id}/live-location`)).json().latest,
+    ).not.toBeNull();
+
+    expect((await leave(w.ana, w.A)).statusCode).toBe(204);
+
+    for (const path of memberPaths(journey.id)) {
+      expect((await get(w.bia, path)).statusCode, path).toBe(404);
+    }
+    expect(await groupListIds(w.bia, w.A)).not.toContain(journey.id);
+    // Nada apagado: a linha, a associação histórica e o ponto continuam (retenção).
+    expect(await groupsOf(journey.id)).toEqual([w.A]);
+    expect(
+      await count(
+        cleaner.sql`SELECT count(*)::int AS count FROM journey_location_updates WHERE journey_id = ${journey.id}`,
+      ),
+    ).toBe(1);
+    const own = (await getJourney(app, w.ana, journey.id)).json();
+    expect(own).toMatchObject({ status: "ARRIVED", groupId: w.A });
+    expect(own.groups).toEqual([]);
+  });
+});

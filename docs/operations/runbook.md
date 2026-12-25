@@ -844,6 +844,14 @@ SELECT j.id FROM safe_journeys j
  WHERE j.status IN ('ACTIVE','OVERDUE')
    AND NOT EXISTS (SELECT 1 FROM safe_journey_groups g WHERE g.journey_id = j.id);
 
+-- Associação de trajeto em andamento cujo dono já não é membro do grupo
+-- (deve ser zero depois de um ciclo do scheduler)
+SELECT g.journey_id, g.group_id FROM safe_journey_groups g
+  JOIN safe_journeys j ON j.id = g.journey_id
+ WHERE j.status IN ('ACTIVE','OVERDUE')
+   AND NOT EXISTS (SELECT 1 FROM group_memberships m
+                    WHERE m.group_id = g.group_id AND m.user_id = j.user_id);
+
 -- Grupo principal fora da associação, havendo associação (deve ser zero)
 SELECT j.id FROM safe_journeys j
  WHERE EXISTS (SELECT 1 FROM safe_journey_groups g WHERE g.journey_id = j.id)
@@ -854,7 +862,15 @@ SELECT j.id FROM safe_journeys j
 - Remoções: auditoria `JOURNEY_GROUP_REMOVED` (`source`: `owner` ou
   `membership_lost`); métrica `journey_transitions_total{transition="group_removed"}`.
 - Cancelamentos por falta de grupo: `safe_journeys.cancel_reason = 'NO_GROUPS'`
-  e auditoria `JOURNEY_CANCELLED` com `reason: no_groups`.
+  e auditoria `JOURNEY_CANCELLED` com `reason: no_groups`. Os da migration
+  têm `source: migration` e nenhum ator.
+- Reconciliação no deploy: o log `journey_groups_reconciled` (nível warn, só
+  contagens `detached`/`attached`/`cancelled`) aparece quando a API anterior,
+  ainda no ar depois da 0015, processou uma saída ou criou um trajeto. Fora do
+  deploy, ele não deveria aparecer. Se aparecer, investigue o caminho que
+  apagou uma participação sem passar por `leaveGroup`/`removeMember`.
+  `journey_groups_reconcile_failed` indica erro na reconciliação; o vencimento
+  continua rodando.
 
 ### 18.4 O que NUNCA fazer
 
@@ -863,5 +879,7 @@ SELECT j.id FROM safe_journeys j
   servidor trava o trajeto, nunca tira o último grupo e reaponta o principal.
 - Apagar vários grupos num único `DELETE` manual. Apague um por comando, para o
   gatilho reapontar corretamente o grupo principal.
+- Reinserir à mão uma linha de `safe_journey_groups` para "devolver" um
+  trajeto a um grupo. Grupos só entram na criação, pela pessoa.
 - Remover o índice `safe_journeys_unfinished_per_user_unique`: um trajeto não
   finalizado por pessoa continua sendo regra.

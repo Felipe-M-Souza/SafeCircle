@@ -168,9 +168,10 @@ contrário 409 — a existência já é conhecida pelo dono.
 grupo (409 `JOURNEY_LAST_GROUP`).
 
 **Multigrupos (ADR 0021):** "admin" e "member" significam membro atual de
-**algum** grupo com quem o trajeto está compartilhado agora. Membro de um grupo
-tirado do trajeto, ex-membro e externo recebem 404, a mesma resposta de um id
-inexistente. Na criação, `groupIds` exige ser membro de **todos** os grupos.
+**algum** grupo com quem o trajeto está compartilhado agora **e do qual o dono
+do trajeto também é membro atual**. Membro de um grupo tirado do trajeto, membro
+de um grupo de que o dono saiu (inclusive para o histórico), ex-membro e externo
+recebem 404, a mesma resposta de um id inexistente. Na criação, `groupIds` exige ser membro de **todos** os grupos.
 Basta um não autorizado para o pedido inteiro ser recusado (404
 `GROUP_NOT_FOUND`), sem criar nada. Cada pessoa só vê, em `groups`, os grupos
 dela; o dono vê todos. Dono ou admin de um grupo **não** encerram, alteram nem

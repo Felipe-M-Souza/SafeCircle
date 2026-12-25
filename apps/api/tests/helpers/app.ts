@@ -28,6 +28,8 @@ export interface TestAppOptions {
   deviceStatus?: BuildAppOptions["deviceStatus"];
   /** ADR 0021: liga/desliga a criação de trajetos com vários grupos. */
   multiGroupJourneys?: BuildAppOptions["multiGroupJourneys"];
+  /** Outro banco (ex.: teste de migration com banco próprio). Padrão: o de testes. */
+  databaseUrl?: string;
 }
 
 /**
@@ -37,7 +39,7 @@ export interface TestAppOptions {
 export async function createTestApp(options: TestAppOptions = {}): Promise<FastifyInstance> {
   const app = await buildApp({
     logger: options.logger ?? false,
-    databaseUrl: getTestDatabaseUrl(),
+    databaseUrl: options.databaseUrl ?? getTestDatabaseUrl(),
     pushProvider: options.pushProvider ?? new FakePushProvider(),
     emailProvider: options.emailProvider ?? new FakeEmailProvider(),
     metricsEnabled: options.metricsEnabled,

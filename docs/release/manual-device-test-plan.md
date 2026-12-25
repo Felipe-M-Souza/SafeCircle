@@ -700,7 +700,33 @@ aparelho, saindo e entrando entre os passos. Notificações ativas em B, C e D.
 | 2     | A com o app **0.1.0 (6)**: criar trajeto                              | Funciona com um grupo, como sempre                         | NOT EXECUTED |
 | 3     | API com `MULTI_GROUP_JOURNEYS_ENABLED=false`; A com o build novo      | Só um grupo selecionável (botões de opção); criação normal | NOT EXECUTED |
 
+### MULTI-GROUP-JOURNEY-ANDROID-08 — saída antes da migration 0015
+
+Pré-requisito: a API de homologação ainda **sem** a 0015 (versão da `main`
+anterior a este PR); deploy da 0015 só no passo 4, com autorização.
+
+| Passo | Ação                                                                           | Esperado                                                                            | AF           |
+| ----- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- | ------------ |
+| 1     | A com o app 0.1.0 (6): trajeto em "Família", com localização e prazo de 15 min | B vê o trajeto e a posição de A                                                     | NOT EXECUTED |
+| 2     | A: sair de "Família" (A continua em "Trabalho")                                | Com a API antiga, B ainda vê o trajeto: é o problema corrigido                      | NOT EXECUTED |
+| 3     | B: deixar o trajeto aberto; notificações ativas                                | —                                                                                   | NOT EXECUTED |
+| 4     | Deploy da API com a 0015 (homologação)                                         | B: "não está disponível para você"; a lista de "Família" não mostra o trajeto       | NOT EXECUTED |
+| 5     | A: aparelho em uso, ou voltar ao app                                           | O GPS de A para em segundos (envio recusado ou resync); o trajeto aparece cancelado | NOT EXECUTED |
+| 6     | Esperar o prazo vencer                                                         | Nenhuma notificação de atraso para B nem para "Trabalho"                            | NOT EXECUTED |
+| 7     | C (de "Trabalho")                                                              | Nunca viu nem vê o trajeto: nenhum grupo é acrescentado                             | NOT EXECUTED |
+
+### MULTI-GROUP-JOURNEY-ANDROID-09 — histórico de quem saiu do grupo
+
+| Passo | Ação                                                          | Esperado                                                              | AF           |
+| ----- | ------------------------------------------------------------- | --------------------------------------------------------------------- | ------------ |
+| 1     | A: trajeto em "Família" com localização; CHEGUEI EM SEGURANÇA | B vê o trajeto encerrado na lista do grupo                            | NOT EXECUTED |
+| 2     | A: sair de "Família"                                          | —                                                                     | NOT EXECUTED |
+| 3     | B: lista de "Família" e link do trajeto                       | O trajeto de A some; "não está disponível para você"; nenhuma posição | NOT EXECUTED |
+| 4     | A: meus trajetos                                              | Continua vendo o próprio histórico                                    | NOT EXECUTED |
+
 Automação: `apps/api/tests/multi-group-journeys.test.ts`,
+`apps/api/tests/migration-0015-journey-groups.test.ts` (0015 sobre dados reais
+anteriores a ela, inclusive saídas antes da migration),
 `apps/api/e2e/multi-group-journey.e2e.ts` (processo real; flag ligada e depois
 desligada) e `apps/mobile/src/screens/journeys/__tests__/MultiGroupJourney.test.tsx`.
 

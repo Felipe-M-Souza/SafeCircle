@@ -6,6 +6,7 @@ import {
   safeJourneyGroups,
   safeJourneys,
 } from "../../infrastructure/database/schema.js";
+import { journeyOwnerInGroup } from "./journey-access.js";
 
 /**
  * Destinatários de um evento de trajeto (multigrupos — ADR 0021), calculados
@@ -15,6 +16,10 @@ import {
  * Cada pessoa recebe UMA vez, mesmo estando em vários grupos do trajeto, com o
  * `groupId` de um grupo DELA (o mais antigo no compartilhamento): o payload
  * nunca revela a existência de outro grupo. O dono recebe o grupo principal.
+ *
+ * Só contam os grupos de que o DONO ainda é membro ({@link journeyOwnerInGroup}):
+ * um evento pendente (ou um retry) de um trajeto cuja dona saiu do grupo não
+ * chega a esse grupo.
  */
 export interface JourneyAudience {
   ownerUserId: string;
@@ -37,7 +42,7 @@ export async function loadJourneyAudience(
     .select({ userId: groupMemberships.userId, groupId: safeJourneyGroups.groupId })
     .from(safeJourneyGroups)
     .innerJoin(groupMemberships, eq(groupMemberships.groupId, safeJourneyGroups.groupId))
-    .where(eq(safeJourneyGroups.journeyId, journeyId))
+    .where(and(eq(safeJourneyGroups.journeyId, journeyId), journeyOwnerInGroup))
     .orderBy(asc(safeJourneyGroups.createdAt), asc(safeJourneyGroups.groupId));
   const recipients = new Map<string, string>();
   for (const row of rows) {
@@ -67,7 +72,11 @@ export async function loadJourneyPushRecipients(
       and(eq(pushDevices.userId, groupMemberships.userId), eq(pushDevices.isActive, true)),
     )
     .where(
-      and(eq(safeJourneyGroups.journeyId, journeyId), ne(groupMemberships.userId, excludeUserId)),
+      and(
+        eq(safeJourneyGroups.journeyId, journeyId),
+        ne(groupMemberships.userId, excludeUserId),
+        journeyOwnerInGroup,
+      ),
     )
     .orderBy(asc(safeJourneyGroups.createdAt), asc(safeJourneyGroups.groupId));
   const byToken = new Map<string, string>();
