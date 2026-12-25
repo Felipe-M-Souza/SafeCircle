@@ -24,6 +24,7 @@ import {
   dispatchPush,
   loadGroupRecipientTokens,
 } from "../../modules/notifications/push-dispatch.js";
+import { loadJourneyPushRecipients } from "../../modules/journeys/journey-audience.js";
 import {
   permanent,
   success,
@@ -45,6 +46,10 @@ import type { OutboxHandlerContext } from "./index.js";
  * Semântica at-least-once: se o processo cair depois de o provedor aceitar a
  * mensagem e antes de marcar PROCESSED, o evento é reprocessado e a notificação
  * pode chegar duas vezes. Preferimos duplicar a perder um aviso de emergência.
+ *
+ * Trajeto (ADR 0021): destinatários = membros atuais dos grupos do trajeto
+ * naquele momento (um trajeto pode estar em vários), deduplicados por aparelho,
+ * cada um com o `groupId` de um grupo dele — nunca o de outro grupo.
  *
  * Convite (Phase 13) é a exceção ao "destinatários = membros do grupo": quem foi
  * convidado ainda NÃO é membro. O handler resolve o destinatário pelo e-mail do
@@ -223,8 +228,14 @@ export async function handlePushEvent(
   }
 
   // Excluir o autor é regra de produto: quem acionou não precisa do aviso.
-  const tokens = await loadGroupRecipientTokens(ctx.db, payload.groupId, payload.actorUserId);
-  if (tokens.length === 0) {
+  const isJourneyEvent =
+    eventType === "PUSH_JOURNEY_OVERDUE" || eventType === "PUSH_JOURNEY_DESTINATION_AREA_ENTERED";
+  const recipients = isJourneyEvent
+    ? await loadJourneyPushRecipients(ctx.db, payload.resourceId, payload.actorUserId)
+    : (await loadGroupRecipientTokens(ctx.db, payload.groupId, payload.actorUserId)).map(
+        (token) => ({ token, groupId: payload.groupId }),
+      );
+  if (recipients.length === 0) {
     // Ninguém com dispositivo ativo: nada a fazer, e não é erro.
     if (escalationStep !== null) {
       sosEscalationDeliveryTotal.inc({ result: "no_devices" });
@@ -239,21 +250,21 @@ export async function handlePushEvent(
     return success;
   }
 
-  const messages = tokens.map((token) =>
+  const messages = recipients.map(({ token, groupId }) =>
     areaJourney
       ? buildJourneyAreaEnteredMessage(token, {
           id: payload.resourceId,
-          groupId: payload.groupId,
+          groupId,
           userName: areaJourney.userName,
           destinationName: areaJourney.destinationName,
         })
       : eventType === "PUSH_ALERT_ESCALATION"
         ? buildAlertEscalationPushMessage(
             token,
-            { id: payload.resourceId, groupId: payload.groupId },
+            { id: payload.resourceId, groupId },
             payload.escalationStep ?? 3,
           )
-        : build(token, { id: payload.resourceId, groupId: payload.groupId }),
+        : build(token, { id: payload.resourceId, groupId }),
   );
   const summary = await dispatchPush(
     { db: ctx.db, pushProvider: ctx.pushProvider, log: ctx.log },

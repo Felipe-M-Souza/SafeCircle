@@ -255,6 +255,11 @@ export const ptBR = {
     batteryA11y: (level: number) => `Nível de bateria ${level} por cento`,
     // Dono
     ownerSharing: "Seu grupo está vendo a bateria e a última comunicação deste celular.",
+    // Trajeto multigrupos (ADR 0021): nomeia quem vê.
+    ownerSharingGroups: (names: string[]) =>
+      `Os grupos ${names.join(", ")} estão vendo a bateria e a última comunicação deste celular.`,
+    ownerOfferGroups: (names: string[]) =>
+      `Compartilhe a bateria e o horário da última comunicação deste celular com os grupos ${names.join(", ")} enquanto este trajeto estiver aberto.`,
     ownerDegraded: "Não foi possível enviar a última atualização. O app tenta de novo sozinho.",
     ownerOffer:
       "Compartilhe a bateria e o horário da última comunicação deste celular com o grupo enquanto esta atividade estiver aberta.",
@@ -379,6 +384,14 @@ export const ptBR = {
     viewGroupJourneys: "Trajetos do grupo",
     newTitle: "Novo trajeto seguro",
     groupLabel: "Grupo",
+    // Trajeto multigrupos (ADR 0021).
+    groupsLabel: "Grupos",
+    groupsHint: (max: number) =>
+      `Escolha um ou mais grupos (até ${max}). Todos acompanham o mesmo trajeto.`,
+    chooseGroup: "Escolha pelo menos um grupo.",
+    groupsLimit: (max: number) => `Você pode escolher até ${max} grupos.`,
+    confirmGroups: (names: string[]) =>
+      names.length === 1 ? `Grupo: ${names[0]}` : `Grupos: ${names.join(", ")}`,
     destinationLabel: "Destino (opcional)",
     destinationPlaceholder: "Ex.: Casa, Trabalho, Rodoviária",
     // Locais Seguros v1 — escolha do destino.
@@ -413,9 +426,13 @@ export const ptBR = {
     shareLocationLabel: "Compartilhar localização durante o trajeto",
     shareLocationHint:
       "Os membros deste grupo poderão acompanhar sua posição enquanto o trajeto estiver ativo.",
+    shareLocationHintMany:
+      "Os membros dos grupos escolhidos poderão acompanhar sua posição enquanto o trajeto estiver ativo.",
     confirmTitle: "Iniciar trajeto seguro?",
     confirmBody: (time: string) =>
       `Seu grupo será avisado se você não confirmar a chegada até cerca de ${time}.`,
+    confirmBodyMany: (time: string) =>
+      `Os grupos escolhidos serão avisados se você não confirmar a chegada até cerca de ${time}.`,
     estimateNote: "Horário estimado: o prazo começa a contar quando o trajeto é criado.",
     confirmSharingOn: "Compartilhamento de localização: Ativado",
     confirmSharingOff: "Compartilhamento de localização: Desativado",
@@ -433,6 +450,22 @@ export const ptBR = {
     user: "Quem",
     group: "Grupo",
     destinationRow: "Destino",
+    groupsRow: "Grupos",
+    // Trajeto multigrupos (ADR 0021): parar de compartilhar com um grupo.
+    sharedWithTitle: "Compartilhado com",
+    sharedWithHint:
+      "Você pode parar de compartilhar com um grupo. Os outros continuam acompanhando o mesmo trajeto.",
+    stopSharingWith: (name: string) => `Parar de compartilhar com ${name}`,
+    confirmStopSharing: (name: string) =>
+      `Parar de compartilhar este trajeto com ${name}? As pessoas desse grupo deixam de ver o trajeto e a localização. Os outros grupos continuam acompanhando.`,
+    confirmStopSharingYes: "Sim, parar",
+    keepSharing: "Continuar compartilhando",
+    stopSharingFeedback: (name: string) => `O trajeto não é mais compartilhado com ${name}.`,
+    lastGroupHint: "Este é o último grupo. Para parar de compartilhar, cancele o trajeto.",
+    noGroupsCancelled:
+      "O trajeto foi encerrado porque não está mais compartilhado com nenhum grupo (você saiu ou foi removido do grupo).",
+    notAvailable:
+      "Este trajeto não está disponível para você. Ele pode ter deixado de ser compartilhado com o seu grupo.",
     areaRow: "Área de chegada",
     areaValue: (radius: number) => `${radius} m`,
     areaEnteredAt: "Entrou na área às",
@@ -797,6 +830,11 @@ export const ptBR = {
     JOURNEY_LIVE_LOCATION_NOT_ACTIVE:
       "O compartilhamento de localização do trajeto não está ativo.",
     JOURNEY_LIVE_LOCATION_DISABLED: "Este trajeto não habilitou o compartilhamento de localização.",
+    // Trajeto multigrupos (ADR 0021)
+    MULTI_GROUP_JOURNEY_UNAVAILABLE:
+      "Compartilhar com mais de um grupo ainda não está disponível. Escolha um grupo.",
+    JOURNEY_LAST_GROUP:
+      "Este é o último grupo do trajeto. Para parar de compartilhar, cancele o trajeto.",
     // Locais Seguros v1
     SAFE_PLACE_NOT_FOUND: "Local Seguro não encontrado.",
     SAFE_PLACE_LIMIT_REACHED: "Você já tem 20 Locais Seguros. Exclua um para cadastrar outro.",

@@ -258,8 +258,12 @@ export async function deleteAccount(
     // convites e recursos do grupo — todos dela, por definição).
     const owned = await ownedGroups(tx, userId);
     const soleGroupIds = owned.filter((group) => group.memberCount === 1).map((g) => g.groupId);
-    if (soleGroupIds.length > 0) {
-      await tx.delete(trustedGroups).where(inArray(trustedGroups.id, soleGroupIds));
+    // Um por vez (ADR 0021): o gatilho que reaponta o grupo principal de um
+    // trajeto compartilhado com outros grupos enxerga cada exclusão já
+    // concluída — dois grupos apagados no mesmo comando poderiam reapontar um
+    // para o outro e levar junto um trajeto que ainda tem outro grupo.
+    for (const soleGroupId of soleGroupIds) {
+      await tx.delete(trustedGroups).where(eq(trustedGroups.id, soleGroupId));
     }
 
     // Nos grupos que ficam, os membros são avisados da saída (mesmo evento de

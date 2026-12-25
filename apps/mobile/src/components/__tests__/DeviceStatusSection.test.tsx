@@ -560,3 +560,59 @@ describe("DeviceStatusSection", () => {
     jest.mocked(SecureStore.getItemAsync).mockResolvedValue(null);
   });
 });
+
+describe("DeviceStatusSection — trajeto com vários grupos (ADR 0021)", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(NOW));
+    resetDeviceStatusRegistry();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("o dono vê exatamente quais grupos verão a bateria, antes e depois de ativar", async () => {
+    const api = createMockApi({
+      getDeviceStatus: jest.fn(async () =>
+        view({
+          status: "UNAVAILABLE",
+          battery: null,
+          lastCommunicationAt: null,
+          viewer: { isOwner: true, shareId: null, lastSequence: null, otherSourceActive: false },
+        }),
+      ),
+      startDeviceStatus: jest.fn(async () => ({
+        shareId: "s-1",
+        lastSequence: 0,
+        serverNow: NOW,
+        params: {
+          updateIntervalSeconds: 30,
+          minIntervalSeconds: 10,
+          staleAfterSeconds: 120,
+          maxSampleAgeSeconds: 60,
+        },
+      })),
+      sendDeviceStatus: jest.fn(async () => ({
+        result: "ACCEPTED" as const,
+        receivedAt: NOW,
+        serverNow: NOW,
+      })),
+    });
+    await renderSection(api, {
+      kind: "journey",
+      activityId: "journey-1",
+      isOwner: true,
+      audienceGroupNames: ["Família", "Amigos"],
+    });
+    expect(
+      await screen.findByText(
+        "Compartilhe a bateria e o horário da última comunicação deste celular com os grupos Família, Amigos enquanto este trajeto estiver aberto.",
+      ),
+    ).toBeOnTheScreen();
+    expect(api.startDeviceStatus).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId("device-status-start"));
+    expect(await screen.findByTestId("device-status-owner-sharing")).toHaveTextContent(
+      "Os grupos Família, Amigos estão vendo a bateria e a última comunicação deste celular.",
+    );
+  });
+});

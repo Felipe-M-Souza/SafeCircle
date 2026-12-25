@@ -33,6 +33,9 @@ export const REALTIME_EVENT_TYPES = [
   // Locais Seguros v1 — só IDs (journeyId, groupId, userId); nunca lat/lon/raio.
   // Entrar na área NÃO é chegada confirmada.
   "JOURNEY_DESTINATION_AREA_ENTERED",
+  // Trajeto multigrupos (ADR 0021) — o grupo `groupId` deixou de ver o
+  // trajeto. Só IDs; quem era desse grupo recarrega e deixa de vê-lo.
+  "JOURNEY_GROUP_REMOVED",
   // Escalonamento de SOS (ADR 0019) — só IDs; o estado vem do REST.
   "ALERT_ESCALATION_UPDATED",
   // Status de bateria e conectividade (ADR 0020) — só IDs (alertId OU

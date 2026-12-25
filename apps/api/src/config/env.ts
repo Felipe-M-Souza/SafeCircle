@@ -188,6 +188,11 @@ const envSchema = z
     // Os limites (bateria baixa/crítica, intervalos, retenção) são constantes
     // validadas em modules/device-status/device-status.config.ts.
     ACTIVITY_DEVICE_STATUS_ENABLED: booleanFlag("false"),
+
+    // Trajeto Seguro Multigrupos v1 (ADR 0021). DESLIGADO por padrão: só
+    // controla CRIAR um trajeto com mais de um grupo. Ler, remover um grupo e
+    // a entrega por grupos valem sempre (todo trajeto tem ao menos um grupo).
+    MULTI_GROUP_JOURNEYS_ENABLED: booleanFlag("false"),
   })
   .superRefine((value, ctx) => {
     const issue = (path: string, message: string) =>
@@ -327,6 +332,8 @@ export interface Config {
   sosEscalation: SosEscalationConfig;
   /** Status de bateria e conectividade (ADR 0020). */
   activityDeviceStatus: ActivityDeviceStatusConfig;
+  /** Trajeto Seguro Multigrupos (ADR 0021). */
+  multiGroupJourneys: { enabled: boolean };
 }
 
 let cachedConfig: Config | null = null;
@@ -405,6 +412,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Config {
     },
     activityDeviceStatus: {
       enabled: env.ACTIVITY_DEVICE_STATUS_ENABLED,
+    },
+    multiGroupJourneys: {
+      enabled: env.MULTI_GROUP_JOURNEYS_ENABLED,
     },
   };
 

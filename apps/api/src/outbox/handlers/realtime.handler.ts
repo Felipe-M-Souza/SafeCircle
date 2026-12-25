@@ -11,6 +11,7 @@ import {
   type RealtimeEventType,
   type RealtimePayload,
 } from "../outbox.types.js";
+import { loadJourneyAudience } from "../../modules/journeys/journey-audience.js";
 import type { OutboxHandlerContext } from "./index.js";
 
 /**
@@ -46,10 +47,26 @@ const DOMAIN_TYPES: Record<RealtimeEventType, DomainRealtimeEventType> = {
   REALTIME_JOURNEY_OVERDUE: "JOURNEY_OVERDUE",
   REALTIME_JOURNEY_LOCATION_UPDATED: "JOURNEY_LOCATION_UPDATED",
   REALTIME_JOURNEY_DESTINATION_AREA_ENTERED: "JOURNEY_DESTINATION_AREA_ENTERED",
+  REALTIME_JOURNEY_GROUP_REMOVED: "JOURNEY_GROUP_REMOVED",
   REALTIME_GROUP_MEMBERSHIP_CHANGED: "GROUP_MEMBERSHIP_CHANGED",
   REALTIME_ALERT_ESCALATION_UPDATED: "ALERT_ESCALATION_UPDATED",
   REALTIME_ACTIVITY_DEVICE_STATUS_UPDATED: "ACTIVITY_DEVICE_STATUS_UPDATED",
 };
+
+/**
+ * Eventos de um trajeto (ADR 0021): os destinatários são o dono e os membros
+ * ATUAIS dos grupos do trajeto, calculados agora; cada um recebe UMA vez, com
+ * o `groupId` de um grupo dele. O status do aparelho de um trajeto também.
+ */
+const JOURNEY_AUDIENCE_EVENTS = new Set<RealtimeEventType>([
+  "REALTIME_JOURNEY_CREATED",
+  "REALTIME_JOURNEY_ARRIVED",
+  "REALTIME_JOURNEY_CANCELLED",
+  "REALTIME_JOURNEY_OVERDUE",
+  "REALTIME_JOURNEY_LOCATION_UPDATED",
+  "REALTIME_JOURNEY_DESTINATION_AREA_ENTERED",
+  "REALTIME_ACTIVITY_DEVICE_STATUS_UPDATED",
+]);
 
 export async function handleRealtimeEvent(
   ctx: OutboxHandlerContext,
@@ -78,6 +95,26 @@ export async function handleRealtimeEvent(
   } as RealtimeEvent;
 
   try {
+    if (payload.journeyId && !payload.targetUserId && JOURNEY_AUDIENCE_EVENTS.has(eventType)) {
+      const audience = await loadJourneyAudience(ctx.db, payload.journeyId);
+      // Trajeto apagado (retenção, exclusão da conta): ninguém mais a avisar.
+      if (!audience) return success;
+      ctx.realtime.publishPerUser(
+        [...audience.recipients].map(([userId, groupId]) => ({
+          userId,
+          event: { ...event, data: { ...data, groupId } } as RealtimeEvent,
+        })),
+      );
+      return success;
+    }
+    if (eventType === "REALTIME_JOURNEY_GROUP_REMOVED") {
+      // Membros do grupo tirado (só eles sabem desse grupo) e o dono, que pode
+      // já não ser membro (saiu do grupo).
+      if (!payload.groupId || !payload.userId) return permanent("PAYLOAD_INVALID");
+      await ctx.realtime.publishToGroup(payload.groupId, event, { exclude: [payload.userId] });
+      ctx.realtime.publishToUser(payload.userId, event);
+      return success;
+    }
     if (payload.targetUserId) {
       ctx.realtime.publishToUser(payload.targetUserId, event);
       return success;

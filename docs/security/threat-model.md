@@ -370,6 +370,25 @@ Endpoints novos, iguais para alerta e trajeto: `POST .../device-status/start`,
 | Recurso desligado com compartilhamentos ativos                                 | Varredura na subida e a cada minuto encerra como `DISABLED`; ler/enviar → 404; religar não restaura                                                                                                                                                                                   | **B**    |
 | Telemetria atrasando ou impedindo o SOS                                        | Ativação só depois da resposta de `POST /alerts`, sem `await`; falhas isoladas; limites próprios                                                                                                                                                                                      | **B**    |
 
+### 4.28 Trajeto Seguro Multigrupos (ADR 0021)
+
+Um trajeto compartilhado com vários grupos (`safe_journey_groups`). Criação com
+vários grupos atrás de `MULTI_GROUP_JOURNEYS_ENABLED=false`. Endpoints novos:
+`DELETE /journeys/:journeyId/groups/:groupId` e `GET /journeys/capabilities`.
+
+| Ameaça                                                                      | Mitigação                                                                                                                                                                                    | Residual |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| Incluir no trajeto um grupo de que não se é membro (IDOR na criação)        | Membro atual de TODOS os grupos, verificado antes e de novo na transação (`FOR SHARE`); um grupo inválido recusa o pedido inteiro com o mesmo 404, sem dizer qual nem criar nada             | **B**    |
+| Vazamento de nome, id ou existência de outros grupos                        | `groups` só com os grupos de quem pede (dono: todos); `groupId` exibido é sempre um grupo da pessoa; push e realtime levam o `groupId` de um grupo do destinatário                           | **B**    |
+| Ex-membro ou grupo tirado continuando a ver trajeto, localização ou bateria | Acesso recalculado em cada leitura e entrega pelos grupos associados agora; remoção individual e perda de participação apagam a associação na hora                                           | **B**    |
+| Um grupo (ou o dono do grupo) encerrando o trajeto para os outros           | Só o dono do trajeto confirma, cancela ou tira grupos (demais → 403/404)                                                                                                                     | **B**    |
+| Trajeto sem grupos com localização/bateria ainda ativas                     | Remoção explícita do último grupo → 409; perda involuntária do último grupo cancela (`NO_GROUPS`) na mesma transação, encerrando sessão e status do aparelho; o app para o GPS local na hora | **B**    |
+| Exclusão de um grupo destruindo trajeto compartilhado com outros            | Gatilho reaponta o grupo principal antes da exclusão; exclusão de conta apaga um grupo por comando                                                                                           | **B**    |
+| Notificação duplicada para quem está em vários grupos                       | Destinatários deduplicados por pessoa (realtime) e por token (push) na entrega; retries at-least-once preservados                                                                            | **B**    |
+| Ampliação silenciosa de consentimento (bateria) para mais grupos            | Sem início automático com mais de um grupo; ativação manual com os grupos nomeados; localização continua opt-in por trajeto                                                                  | **B**    |
+| Corrida entre remoções concorrentes ou criação e saída de grupo             | Trajeto travado (`FOR UPDATE`) na remoção; participações travadas (`FOR SHARE`) na criação; índice único por usuário mantido                                                                 | **B**    |
+| App 0.1.0 (6) em vários grupos do trajeto                                   | Formato legado intacto; evento chega uma vez com um dos grupos; a lista do outro grupo atualiza ao reconectar ou voltar ao app                                                               | **M**    |
+
 ## 5. O que este modelo NÃO cobre
 
 - Segurança física do aparelho (aparelho desbloqueado nas mãos de terceiro).

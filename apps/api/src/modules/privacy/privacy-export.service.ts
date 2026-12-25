@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gt, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNull } from "drizzle-orm";
 import type { Database } from "../../infrastructure/database/client.js";
 import {
   alertAcknowledgements,
@@ -10,6 +10,7 @@ import {
   groupMemberships,
   journeyLocationSessions,
   pushDevices,
+  safeJourneyGroups,
   safeJourneys,
   safePlaces,
   safetyCheckins,
@@ -87,6 +88,8 @@ export interface PrivacyExport {
   journeys: Array<{
     id: string;
     groupId: string;
+    /** ADR 0021: grupos com quem o trajeto está compartilhado (dado do próprio usuário). */
+    groupIds: string[];
     status: string;
     destinationLabel: string | null;
     /** Snapshot do Local Seguro usado como destino (dado do próprio usuário). */
@@ -256,6 +259,28 @@ export async function buildPrivacyExport(
     .orderBy(desc(safeJourneys.startedAt))
     .limit(LIST_LIMIT);
 
+  // ADR 0021: os grupos de cada trajeto do próprio usuário.
+  const journeyGroupRows =
+    journeys.length === 0
+      ? []
+      : await db
+          .select({ journeyId: safeJourneyGroups.journeyId, groupId: safeJourneyGroups.groupId })
+          .from(safeJourneyGroups)
+          .where(
+            inArray(
+              safeJourneyGroups.journeyId,
+              journeys.map((row) => row.id),
+            ),
+          )
+          .orderBy(asc(safeJourneyGroups.createdAt), asc(safeJourneyGroups.groupId));
+  const groupIdsByJourney = new Map<string, string[]>();
+  for (const row of journeyGroupRows) {
+    groupIdsByJourney.set(row.journeyId, [
+      ...(groupIdsByJourney.get(row.journeyId) ?? []),
+      row.groupId,
+    ]);
+  }
+
   const journeySessions = await db
     .select({
       journeyId: journeyLocationSessions.journeyId,
@@ -376,6 +401,7 @@ export async function buildPrivacyExport(
     journeys: journeys.map((row) => ({
       id: row.id,
       groupId: row.groupId,
+      groupIds: groupIdsByJourney.get(row.id) ?? [],
       status: row.status,
       destinationLabel: row.destinationLabel,
       destinationArea:

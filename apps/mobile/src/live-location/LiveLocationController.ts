@@ -297,6 +297,13 @@ export function getJourneyLiveLocationController(
   return controller;
 }
 
+/** Controller de um trajeto, se já existir (nunca cria um novo). */
+export function findJourneyLiveLocationController(
+  journeyId: string,
+): LiveLocationController | undefined {
+  return controllers.get(`journey:${journeyId}`);
+}
+
 /** Para todos os compartilhamentos (logout, sessão inválida). */
 export async function stopAllLiveLocation(
   options: { notifyBackend?: boolean } = {},

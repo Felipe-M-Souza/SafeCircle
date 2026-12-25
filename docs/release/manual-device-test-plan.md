@@ -614,6 +614,96 @@ Automação: `apps/api/tests/device-status.test.ts` (relógio simulado),
 `src/device-status/__tests__`, `DeviceStatusSection.test.tsx` e
 `DeviceStatus.integration.test.tsx`.
 
+## 23. Trajeto Seguro Multigrupos v1 (ADR 0021)
+
+Pré-requisitos, cada um com autorização própria:
+
+- uma API de **homologação** com a migration `0015_multi_group_journeys` e
+  `MULTI_GROUP_JOURNEYS_ENABLED=true`;
+- um build gerado a partir deste PR;
+- só contas e grupos de teste.
+
+Aparelhos:
+
+- **A**: dona do trajeto, **membro** (não dona) de "Família" e "Trabalho";
+- **B**: só em "Família", da qual é dona;
+- **C**: só em "Trabalho", do qual é dono;
+- **D**: nos dois grupos;
+- **E**: externo, opcional.
+
+Quando houver menos aparelhos, as contas B, C e D podem ser alternadas num mesmo
+aparelho, saindo e entrando entre os passos. Notificações ativas em B, C e D.
+
+### MULTI-GROUP-JOURNEY-ANDROID-01 — dois grupos, um trajeto
+
+| Passo | Ação                                                                 | Esperado                                                                                | AF           |
+| ----- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------ |
+| 1     | A: Novo trajeto                                                      | Grupos aparecem como caixas de seleção; "Família" já marcada; dica "um ou mais grupos"  | NOT EXECUTED |
+| 2     | A: marcar "Trabalho"; Local Seguro; 30 min; compartilhar localização | Texto "Os membros dos grupos escolhidos poderão acompanhar…"                            | NOT EXECUTED |
+| 3     | A: INICIAR TRAJETO                                                   | Confirmação mostra "Grupos: Família, Trabalho" e "Os grupos escolhidos serão avisados…" | NOT EXECUTED |
+| 4     | A: Iniciar                                                           | Um único trajeto; detalhe mostra "Grupos: Família, Trabalho" e "Compartilhado com"      | NOT EXECUTED |
+| 5     | B, C, D: abrir o trajeto                                             | B vê só "Família"; C só "Trabalho"; D os dois; posição de A visível para os três        | NOT EXECUTED |
+| 6     | E: tentar abrir pelo link ou notificação de outra conta              | "não está disponível para você"                                                         | NOT EXECUTED |
+
+### MULTI-GROUP-JOURNEY-ANDROID-02 — atraso e entrada na área
+
+| Passo | Ação                                         | Esperado                                                                       | AF           |
+| ----- | -------------------------------------------- | ------------------------------------------------------------------------------ | ------------ |
+| 1     | A: deixar o prazo vencer (trajeto de 10 min) | B, C e D recebem **uma** notificação "Trajeto não confirmado" cada (D, uma só) | NOT EXECUTED |
+| 2     | A: entrar na área do Local Seguro            | B, C e D recebem **um** aviso "Chegou perto do destino" cada                   | NOT EXECUTED |
+| 3     | Tela bloqueada de B, C e D                   | Nenhum nome de grupo na notificação                                            | NOT EXECUTED |
+| 4     | A: CHEGUEI EM SEGURANÇA                      | Encerrado para todos; GPS de A para (ícone de localização some)                | NOT EXECUTED |
+
+### MULTI-GROUP-JOURNEY-ANDROID-03 — parar de compartilhar com um grupo
+
+| Passo | Ação                                             | Esperado                                                            | AF           |
+| ----- | ------------------------------------------------ | ------------------------------------------------------------------- | ------------ |
+| 1     | A: novo trajeto com os dois grupos e localização | —                                                                   | NOT EXECUTED |
+| 2     | A: "Parar de compartilhar com Trabalho"          | Confirmação explica que Trabalho deixa de ver e os outros continuam | NOT EXECUTED |
+| 3     | A: Sim, parar                                    | "O trajeto não é mais compartilhado com Trabalho."; sobra "Família" | NOT EXECUTED |
+| 4     | C com o trajeto aberto                           | Em segundos: "não está disponível para você"; posição some          | NOT EXECUTED |
+| 5     | B e D                                            | Seguem vendo trajeto e posição; D vê só "Família"                   | NOT EXECUTED |
+| 6     | A: tentar tirar "Família"                        | Não há botão; aviso "Este é o último grupo… cancele o trajeto"      | NOT EXECUTED |
+| 7     | A: CANCELAR TRAJETO                              | Encerrado para B e D; GPS de A para                                 | NOT EXECUTED |
+
+### MULTI-GROUP-JOURNEY-ANDROID-04 — saída, expulsão e último grupo
+
+| Passo | Ação                                                              | Esperado                                                                                                               | AF           |
+| ----- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------ |
+| 1     | A: trajeto com os dois grupos; A sai de "Trabalho"                | Trajeto segue em "Família"; C perde o acesso                                                                           | NOT EXECUTED |
+| 2     | B (dona de "Família") remove A                                    | Trajeto de A encerrado; A vê "encerrado porque não está mais compartilhado com nenhum grupo"; GPS e bateria de A param | NOT EXECUTED |
+| 3     | B                                                                 | Trajeto some ("não está disponível para você")                                                                         | NOT EXECUTED |
+| 4     | D sai de um dos grupos de um novo trajeto de A com os dois grupos | D continua vendo pelo outro grupo                                                                                      | NOT EXECUTED |
+
+### MULTI-GROUP-JOURNEY-ANDROID-05 — bateria e consentimento
+
+| Passo | Ação                                                    | Esperado                                                                   | AF           |
+| ----- | ------------------------------------------------------- | -------------------------------------------------------------------------- | ------------ |
+| 1     | A: "Bateria e conexão" ligado; trajeto com **um** grupo | Compartilhamento começa sozinho, como antes                                | NOT EXECUTED |
+| 2     | A: trajeto com **dois** grupos                          | **Não** começa sozinho; a tela oferece "…com os grupos Família, Trabalho…" | NOT EXECUTED |
+| 3     | A: COMPARTILHAR BATERIA E CONEXÃO                       | "Os grupos Família, Trabalho estão vendo…"; B, C e D veem a bateria        | NOT EXECUTED |
+| 4     | A: parar de compartilhar com "Trabalho"                 | C não vê mais nada; B e D seguem vendo a bateria                           | NOT EXECUTED |
+
+### MULTI-GROUP-JOURNEY-ANDROID-06 — offline, reconexão e troca de conta
+
+| Passo | Ação                                                                         | Esperado                                                                       | AF           |
+| ----- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------ |
+| 1     | A: modo avião; tentar parar de compartilhar com um grupo                     | Mensagem de erro de conexão; grupos inalterados                                | NOT EXECUTED |
+| 2     | A: religar a rede; repetir                                                   | Funciona; nenhum grupo tirado duas vezes                                       | NOT EXECUTED |
+| 3     | A: com trajeto em andamento, sair e entrar com outra conta no mesmo aparelho | Nada do trajeto da conta anterior aparece nem é enviado (localização, bateria) | NOT EXECUTED |
+
+### MULTI-GROUP-JOURNEY-ANDROID-07 — compatibilidade com o 0.1.0 (6)
+
+| Passo | Ação                                                                  | Esperado                                                   | AF           |
+| ----- | --------------------------------------------------------------------- | ---------------------------------------------------------- | ------------ |
+| 1     | B com o app **0.1.0 (6)**: acompanhar trajeto de A com os dois grupos | Vê o trajeto com o nome "Família"; notificações normais    | NOT EXECUTED |
+| 2     | A com o app **0.1.0 (6)**: criar trajeto                              | Funciona com um grupo, como sempre                         | NOT EXECUTED |
+| 3     | API com `MULTI_GROUP_JOURNEYS_ENABLED=false`; A com o build novo      | Só um grupo selecionável (botões de opção); criação normal | NOT EXECUTED |
+
+Automação: `apps/api/tests/multi-group-journeys.test.ts`,
+`apps/api/e2e/multi-group-journey.e2e.ts` (processo real; flag ligada e depois
+desligada) e `apps/mobile/src/screens/journeys/__tests__/MultiGroupJourney.test.tsx`.
+
 ## Registro de execução
 
 | Data | Aparelho / SO | Build (profile, versionCode) | Executor | Itens PASS | Itens FAIL | Observações |

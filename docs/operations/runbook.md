@@ -803,3 +803,65 @@ nada foi criado; a pessoa precisa ativar de novo pelo botão.
 - Amostra sem renovação por 24 h é apagada pela varredura (a cada minuto) e
   por `pnpm privacy:cleanup` (etapa `status_aparelho`), que também remove
   registros encerrados há mais de 30 dias.
+
+## 18. Trajeto Seguro Multigrupos (ADR 0021)
+
+Um trajeto pode ser compartilhado com mais de um grupo. Continua sendo **um**
+trajeto por pessoa, com um prazo, uma sessão de localização e um status do
+aparelho.
+
+### 18.1 Variável
+
+| Variável                       | Padrão  | O que faz                                                                       |
+| ------------------------------ | ------- | ------------------------------------------------------------------------------- |
+| `MULTI_GROUP_JOURNEYS_ENABLED` | `false` | Permite CRIAR trajeto com mais de um grupo; ler e tirar grupos funcionam sempre |
+
+O app pergunta em `GET /journeys/capabilities` (`{ multiGroup, maxGroups }`) e
+só oferece vários grupos quando a resposta é `multiGroup: true`. Máximo de 10
+grupos (`JOURNEY_MAX_GROUPS`).
+
+### 18.2 Ativar, desativar
+
+- **Ativar:** `MULTI_GROUP_JOURNEYS_ENABLED=true` e reiniciar. A migration
+  `0015_multi_group_journeys` precisa estar aplicada (o container aplica no
+  boot). Ela é só aditiva: cria `safe_journey_groups`, `cancel_reason`, o
+  backfill (cada trajeto existente com o grupo de criação) e o gatilho
+  `trusted_groups_repoint_journeys_before_delete`.
+- **Desativar:** `false` e reiniciar. Criar com mais de um grupo passa a
+  responder `409 MULTI_GROUP_JOURNEY_UNAVAILABLE` (o app volta a um grupo e
+  explica). Trajetos já criados com vários grupos continuam visíveis por todos
+  eles e ainda podem perder grupos.
+
+### 18.3 Diagnóstico
+
+```sql
+-- Grupos de um trajeto (ordem do compartilhamento)
+SELECT group_id, created_at FROM safe_journey_groups
+ WHERE journey_id = '<id>' ORDER BY created_at, group_id;
+
+-- Trajetos em andamento sem nenhum grupo (deve ser zero)
+SELECT j.id FROM safe_journeys j
+ WHERE j.status IN ('ACTIVE','OVERDUE')
+   AND NOT EXISTS (SELECT 1 FROM safe_journey_groups g WHERE g.journey_id = j.id);
+
+-- Grupo principal fora da associação, havendo associação (deve ser zero)
+SELECT j.id FROM safe_journeys j
+ WHERE EXISTS (SELECT 1 FROM safe_journey_groups g WHERE g.journey_id = j.id)
+   AND NOT EXISTS (SELECT 1 FROM safe_journey_groups g
+                    WHERE g.journey_id = j.id AND g.group_id = j.group_id);
+```
+
+- Remoções: auditoria `JOURNEY_GROUP_REMOVED` (`source`: `owner` ou
+  `membership_lost`); métrica `journey_transitions_total{transition="group_removed"}`.
+- Cancelamentos por falta de grupo: `safe_journeys.cancel_reason = 'NO_GROUPS'`
+  e auditoria `JOURNEY_CANCELLED` com `reason: no_groups`.
+
+### 18.4 O que NUNCA fazer
+
+- Apagar linhas de `safe_journey_groups` à mão num trajeto em andamento. Use
+  o app (ou `DELETE /journeys/:id/groups/:groupId` como dono): o caminho do
+  servidor trava o trajeto, nunca tira o último grupo e reaponta o principal.
+- Apagar vários grupos num único `DELETE` manual. Apague um por comando, para o
+  gatilho reapontar corretamente o grupo principal.
+- Remover o índice `safe_journeys_unfinished_per_user_unique`: um trajeto não
+  finalizado por pessoa continua sendo regra.

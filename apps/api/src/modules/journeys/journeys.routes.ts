@@ -13,7 +13,11 @@ import {
   startJourneyLiveLocation,
   stopJourneyLiveLocation,
 } from "./journey-live-location.service.js";
-import { createJourneySchema, listJourneysQuerySchema } from "./journeys.schemas.js";
+import {
+  createJourneySchema,
+  JOURNEY_MAX_GROUPS,
+  listJourneysQuerySchema,
+} from "./journeys.schemas.js";
 import {
   arriveJourney,
   cancelJourney,
@@ -21,10 +25,13 @@ import {
   getJourney,
   listGroupJourneys,
   listMyJourneys,
+  removeJourneyGroup,
 } from "./journeys.service.js";
 
 export interface JourneysRoutesOptions {
   appConfig: Config;
+  /** Sobrescreve MULTI_GROUP_JOURNEYS_ENABLED (testes). */
+  multiGroupEnabled?: boolean;
 }
 
 const uuid = z.string().uuid();
@@ -55,6 +62,20 @@ export async function journeysRoutes(
   const journeyIdOf = (request: { params: unknown }) =>
     parseUuid((request.params as { journeyId: string }).journeyId, errors.journeyNotFound);
 
+  const multiGroupEnabled =
+    options.multiGroupEnabled ?? options.appConfig.multiGroupJourneys.enabled;
+
+  // --- Capacidades (ADR 0021) ---
+
+  /**
+   * O app decide se oferece a escolha de vários grupos. API antiga → 404 e o
+   * app segue com um grupo só. Nada sobre grupos de ninguém aqui.
+   */
+  app.get("/journeys/capabilities", async () => ({
+    multiGroup: multiGroupEnabled,
+    maxGroups: multiGroupEnabled ? JOURNEY_MAX_GROUPS : 1,
+  }));
+
   // --- Trajeto ---
 
   app.post(
@@ -69,7 +90,7 @@ export async function journeysRoutes(
         input,
         idempotencyKey,
         new Date(),
-        actionOptions(request),
+        { ...actionOptions(request), multiGroupEnabled },
       );
       if (replayed) {
         // Replay idempotente NÃO enfileira nada de novo (ver serviço).
@@ -111,6 +132,31 @@ export async function journeysRoutes(
       actionOptions(request),
     );
     if (changed) journeyTransitionsTotal.inc({ transition: "cancelled" });
+    return journey;
+  });
+
+  /**
+   * ADR 0021: o dono para de compartilhar o trajeto com UM grupo. Os demais
+   * grupos, o trajeto, a localização e o status do aparelho seguem iguais.
+   * Último grupo → 409 JOURNEY_LAST_GROUP (cancelar o trajeto é o caminho).
+   * Vale com a flag desligada: reduzir o compartilhamento é sempre permitido.
+   */
+  app.delete("/journeys/:journeyId/groups/:groupId", async (request) => {
+    const journeyId = journeyIdOf(request);
+    // Grupo malformado: nada a tirar — o mesmo 404 de um trajeto que não se vê.
+    const groupId = parseUuid(
+      (request.params as { groupId: string }).groupId,
+      errors.journeyNotFound,
+    );
+    const { journey, changed } = await removeJourneyGroup(
+      app.db,
+      request.auth.userId,
+      journeyId,
+      groupId,
+      new Date(),
+      actionOptions(request),
+    );
+    if (changed) journeyTransitionsTotal.inc({ transition: "group_removed" });
     return journey;
   });
 

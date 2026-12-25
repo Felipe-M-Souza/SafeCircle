@@ -26,6 +26,8 @@ export interface TestAppOptions {
   sosEscalation?: BuildAppOptions["sosEscalation"];
   /** ADR 0020: liga o status do aparelho e injeta relógio (padrão: config do ambiente). */
   deviceStatus?: BuildAppOptions["deviceStatus"];
+  /** ADR 0021: liga/desliga a criação de trajetos com vários grupos. */
+  multiGroupJourneys?: BuildAppOptions["multiGroupJourneys"];
 }
 
 /**
@@ -53,6 +55,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<Fasti
     // Os testes controlam a varredura via app.deviceStatusScheduler.runOnce().
     deviceStatusSchedulerAutoStart: false,
     deviceStatus: options.deviceStatus,
+    multiGroupJourneys: options.multiGroupJourneys,
   });
   await app.ready();
   return app;

@@ -8,6 +8,7 @@ import {
   emergencyAlerts,
   groupMemberships,
   journeyLocationUpdates,
+  safeJourneyGroups,
   safeJourneys,
 } from "../../infrastructure/database/schema.js";
 import {
@@ -31,6 +32,11 @@ import type {
   StartDeviceStatusInput,
   StopDeviceStatusForDeviceInput,
 } from "./device-status.schemas.js";
+
+/**
+ * Quem compartilha ainda é membro de ALGUM grupo do trajeto (ADR 0021)?
+ */
+const sharerInSomeJourneyGroup = sql`exists (select 1 from ${safeJourneyGroups} inner join ${groupMemberships} on ${groupMemberships.groupId} = ${safeJourneyGroups.groupId} where ${safeJourneyGroups.journeyId} = ${activityDeviceStatus.journeyId} and ${groupMemberships.userId} = ${activityDeviceStatus.userId})`;
 
 /**
  * Status de bateria e conectividade de uma atividade (ADR 0020).
@@ -288,7 +294,10 @@ export function stopDeviceStatusForUserInGroup(
   input: { userId: string; groupId: string; actorUserId: string | null; requestId?: string | null },
 ): Promise<number> {
   const inGroupAlerts = sql`exists (select 1 from ${emergencyAlerts} where ${emergencyAlerts.id} = ${activityDeviceStatus.alertId} and ${emergencyAlerts.groupId} = ${input.groupId})`;
-  const inGroupJourneys = sql`exists (select 1 from ${safeJourneys} where ${safeJourneys.id} = ${activityDeviceStatus.journeyId} and ${safeJourneys.groupId} = ${input.groupId})`;
+  // Trajeto (ADR 0021): pode estar em vários grupos. Só termina quando quem
+  // compartilha não está mais em NENHUM grupo do trajeto (normalmente o trajeto
+  // já foi cancelado por falta de grupos, ver detachJourneysOnMembershipLoss).
+  const inGroupJourneys = sql`exists (select 1 from ${safeJourneys} where ${safeJourneys.id} = ${activityDeviceStatus.journeyId} and not ${sharerInSomeJourneyGroup})`;
   return stopSharesWhere(
     tx,
     and(eq(activityDeviceStatus.userId, input.userId), or(inGroupAlerts, inGroupJourneys)),
@@ -896,7 +905,7 @@ export async function sweepDeviceStatus(
       tx,
       or(
         sql`exists (select 1 from ${emergencyAlerts} where ${emergencyAlerts.id} = ${activityDeviceStatus.alertId} and not ${memberOf(emergencyAlerts.groupId)})`,
-        sql`exists (select 1 from ${safeJourneys} where ${safeJourneys.id} = ${activityDeviceStatus.journeyId} and not ${memberOf(safeJourneys.groupId)})`,
+        sql`${activityDeviceStatus.journeyId} is not null and not ${sharerInSomeJourneyGroup}`,
       ),
       "ACCESS_LOST",
       context,

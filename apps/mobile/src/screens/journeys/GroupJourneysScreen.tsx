@@ -42,9 +42,11 @@ export function GroupJourneysScreen({
 
   const onEvent = useCallback(
     (event: RealtimeEvent) => {
-      if (isJourneyEvent(event) && event.data.groupId === groupId) void load();
+      // ADR 0021: quem está em vários grupos do trajeto recebe o evento UMA vez,
+      // com um só desses grupos — então qualquer evento de trajeto recarrega.
+      if (isJourneyEvent(event)) void load();
     },
-    [groupId, load],
+    [load],
   );
   useRealtimeEvents(onEvent, load);
 

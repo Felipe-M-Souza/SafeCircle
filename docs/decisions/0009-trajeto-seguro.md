@@ -30,6 +30,14 @@ requisição do usuário — com a mesma arquitetura de scheduler da Phase 7.
 
 - O trajeto é criado pelo próprio usuário, para **um grupo** de que é membro,
   com um destino textual opcional e uma chegada prevista (`expectedArrivalAt`).
+
+> **Atualização (ADR 0021 — Trajeto Seguro Multigrupos):** o MESMO trajeto
+> pode ser compartilhado com um ou mais grupos (`safe_journey_groups`), atrás
+> de `MULTI_GROUP_JOURNEYS_ENABLED`. Continua valendo "um trajeto não
+> finalizado por usuário"; `group_id` passa a ser o grupo principal e nunca
+> decide acesso. O acesso, o realtime e o push seguem os grupos associados no
+> momento da leitura ou da entrega.
+
 - Ao vencer, app e push dizem "Trajeto não confirmado" / "Um membro do seu
   grupo não confirmou a chegada no prazo esperado." Para o dono: "O prazo
   esperado passou sem confirmação. Isso não confirma uma emergência." Para

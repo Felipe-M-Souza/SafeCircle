@@ -1,7 +1,9 @@
-import { and, desc, eq, inArray, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lte, ne, sql } from "drizzle-orm";
 import type { Database } from "../../infrastructure/database/client.js";
 import {
+  groupMemberships,
   idempotencyKeys,
+  safeJourneyGroups,
   safeJourneys,
   trustedGroups,
   users,
@@ -9,19 +11,27 @@ import {
 } from "../../infrastructure/database/schema.js";
 import {
   enqueueJourneyCreatedEffects,
+  enqueueJourneyGroupRemovedEffects,
   enqueueJourneyOverdueEffects,
   enqueueJourneyTransitionEffects,
   type DomainActionOptions,
 } from "../../outbox/effects.js";
+import type { Transaction } from "../../outbox/outbox.service.js";
 import { errors } from "../../shared/errors.js";
 import { hashRequestPayload } from "../../shared/idempotency.js";
-import { findMembershipRole, requireMembership } from "../groups/authorization.js";
+import { requireMembership } from "../groups/authorization.js";
 import { loadOwnedSafePlace } from "../safe-places/safe-places.service.js";
 import { stopActiveJourneySession } from "./journey-live-location.service.js";
 import { stopDeviceStatusForActivity } from "../device-status/device-status.service.js";
 import {
+  loadVisibleJourneyGroups,
+  sharesJourneyGroup,
+  type JourneyGroupRef,
+} from "./journey-access.js";
+import {
   JOURNEY_MAX_DURATION_MS,
   JOURNEY_MIN_DURATION_MS,
+  normalizeJourneyGroupIds,
   type CreateJourneyInput,
 } from "./journeys.schemas.js";
 
@@ -31,12 +41,19 @@ import {
  * - Somente membro atual cria (externo → GROUP_NOT_FOUND); um trajeto
  *   não-finalizado (ACTIVE ou OVERDUE) por usuário, garantido por índice único
  *   parcial → JOURNEY_ALREADY_ACTIVE.
+ * - Multigrupos (ADR 0021): UM trajeto compartilhado com um ou mais grupos
+ *   (`safe_journey_groups`). Pedido com qualquer grupo não autorizado é
+ *   recusado inteiro (GROUP_NOT_FOUND), sem criar nada. Grupos só entram na
+ *   criação; o dono pode tirar um grupo (nunca o último) e perder a
+ *   participação num grupo o tira do trajeto — se era o último, o trajeto é
+ *   cancelado (`NO_GROUPS`).
  * - Criação idempotente pela infraestrutura de `Idempotency-Key`
  *   (escopo "journeys.create").
  * - Transições: ACTIVE→ARRIVED, ACTIVE→CANCELLED, ACTIVE→OVERDUE (scheduler),
  *   OVERDUE→ARRIVED, OVERDUE→CANCELLED. Sempre por update condicional.
- * - Visibilidade: dono e membros atuais do grupo; externo → JOURNEY_NOT_FOUND
- *   (anti-IDOR). Somente o dono confirma chegada/cancela (membro → FORBIDDEN).
+ * - Visibilidade: dono e membros atuais de algum grupo do trajeto; externo →
+ *   JOURNEY_NOT_FOUND (anti-IDOR). Cada pessoa só vê os grupos DELA. Somente o
+ *   dono confirma chegada/cancela/tira grupos (membro → FORBIDDEN).
  * - Um trajeto atrasado NÃO é emergência confirmada: nunca cria alerta.
  */
 
@@ -53,10 +70,19 @@ type Db = Database | Parameters<Parameters<Database["transaction"]>[0]>[0];
 /** Tipo do destino. `SAFE_PLACE`: `destinationLabel` é o nome do local (snapshot). */
 export type JourneyDestinationKind = "NONE" | "TEXT" | "SAFE_PLACE";
 
+export type JourneyCancellationReason = "OWNER" | "NO_GROUPS";
+
 export interface JourneyView {
   id: string;
+  /**
+   * Grupo exibido (compatibilidade com o app 0.1.0/6): para o dono, o grupo
+   * principal; para os demais, um grupo do trajeto de que a pessoa é membro;
+   * na lista de um grupo, esse grupo. Nunca um grupo que ela não vê.
+   */
   groupId: string;
   groupName: string;
+  /** Grupos do trajeto visíveis para quem pede (dono: todos). ADR 0021. */
+  groups: JourneyGroupRef[];
   user: { id: string; name: string };
   status: JourneyStatus;
   destinationLabel: string | null;
@@ -71,6 +97,8 @@ export interface JourneyView {
   arrivedAt: string | null;
   cancelledAt: string | null;
   overdueAt: string | null;
+  /** Por que foi cancelado; nulo se não cancelado ou cancelado antes da coluna. */
+  cancellationReason: JourneyCancellationReason | null;
   createdAt: string;
 }
 
@@ -90,6 +118,7 @@ const selection = {
   arrivedAt: safeJourneys.arrivedAt,
   cancelledAt: safeJourneys.cancelledAt,
   overdueAt: safeJourneys.overdueAt,
+  cancelReason: safeJourneys.cancelReason,
   createdAt: safeJourneys.createdAt,
 };
 
@@ -109,14 +138,16 @@ interface Row {
   arrivedAt: Date | null;
   cancelledAt: Date | null;
   overdueAt: Date | null;
+  cancelReason: JourneyCancellationReason | null;
   createdAt: Date;
 }
 
-function toView(row: Row): JourneyView {
+function toView(row: Row, shown: JourneyGroupRef, groups: JourneyGroupRef[]): JourneyView {
   return {
     id: row.id,
-    groupId: row.groupId,
-    groupName: row.groupName,
+    groupId: shown.id,
+    groupName: shown.name,
+    groups,
     user: { id: row.userId, name: row.userName },
     status: row.status,
     destinationLabel: row.destinationLabel,
@@ -134,8 +165,40 @@ function toView(row: Row): JourneyView {
     arrivedAt: row.arrivedAt?.toISOString() ?? null,
     cancelledAt: row.cancelledAt?.toISOString() ?? null,
     overdueAt: row.overdueAt?.toISOString() ?? null,
+    cancellationReason: row.cancelReason,
     createdAt: row.createdAt.toISOString(),
   };
+}
+
+/**
+ * Representa os trajetos para `viewerUserId`: cada um com os grupos que ESSA
+ * pessoa pode ver e o `groupId` exibido (ver JourneyView). Linha que a pessoa
+ * não pode ver é descartada — nunca cai no grupo principal de outra pessoa.
+ */
+async function toViews(
+  db: Db,
+  rows: Row[],
+  viewerUserId: string,
+  contextGroupId?: string,
+): Promise<JourneyView[]> {
+  const owners = new Map(rows.map((row) => [row.id, row.userId]));
+  const visible = await loadVisibleJourneyGroups(
+    db,
+    rows.map((row) => row.id),
+    viewerUserId,
+    owners,
+  );
+  const views: JourneyView[] = [];
+  for (const row of rows) {
+    const groups = visible.get(row.id) ?? [];
+    const shown = contextGroupId
+      ? groups.find((group) => group.id === contextGroupId)
+      : row.userId === viewerUserId
+        ? { id: row.groupId, name: row.groupName }
+        : groups[0];
+    if (shown) views.push(toView(row, shown, groups));
+  }
+  return views;
 }
 
 function pgErrorField(error: unknown, field: string): unknown {
@@ -165,21 +228,57 @@ async function loadRow(db: Db, journeyId: string): Promise<Row | null> {
   return row ?? null;
 }
 
-async function loadView(db: Db, journeyId: string): Promise<JourneyView> {
+async function loadView(db: Db, journeyId: string, viewerUserId: string): Promise<JourneyView> {
   const row = await loadRow(db, journeyId);
   if (!row) throw errors.journeyNotFound();
-  return toView(row);
+  const [view] = await toViews(db, [row], viewerUserId);
+  if (!view) throw errors.journeyNotFound();
+  return view;
 }
 
-/** Dono ou membro atual do grupo; caso contrário JOURNEY_NOT_FOUND (anti-IDOR). */
+/**
+ * Dono ou membro atual de algum grupo do trajeto; caso contrário
+ * JOURNEY_NOT_FOUND (anti-IDOR).
+ */
 async function loadAccessibleRow(db: Database, userId: string, journeyId: string): Promise<Row> {
   const row = await loadRow(db, journeyId);
   if (!row) throw errors.journeyNotFound();
-  if (row.userId !== userId) {
-    const role = await findMembershipRole(db, row.groupId, userId);
-    if (!role) throw errors.journeyNotFound();
+  if (row.userId !== userId && !(await sharesJourneyGroup(db, journeyId, userId))) {
+    throw errors.journeyNotFound();
   }
   return row;
+}
+
+/**
+ * Exige que o usuário seja membro atual de TODOS os grupos. Basta um grupo
+ * inexistente, externo ou de que saiu para recusar o pedido inteiro, com a
+ * mesma resposta (GROUP_NOT_FOUND) — sem dizer qual.
+ */
+async function requireMembershipInAll(
+  db: Db,
+  groupIds: string[],
+  userId: string,
+  lock = false,
+): Promise<void> {
+  const query = db
+    .select({ groupId: groupMemberships.groupId })
+    .from(groupMemberships)
+    .where(and(eq(groupMemberships.userId, userId), inArray(groupMemberships.groupId, groupIds)));
+  // Na transação da criação: trava as participações até o commit, para uma
+  // saída concorrente não deixar o trajeto num grupo de que a pessoa já saiu.
+  const rows = lock ? await query.for("share") : await query;
+  if (new Set(rows.map((row) => row.groupId)).size !== groupIds.length) {
+    throw errors.groupNotFound();
+  }
+}
+
+async function journeyGroupIds(db: Db, journeyId: string): Promise<string[]> {
+  const rows = await db
+    .select({ groupId: safeJourneyGroups.groupId })
+    .from(safeJourneyGroups)
+    .where(eq(safeJourneyGroups.journeyId, journeyId))
+    .orderBy(asc(safeJourneyGroups.createdAt), asc(safeJourneyGroups.groupId));
+  return rows.map((row) => row.groupId);
 }
 
 // ------------------------------------------------------------------
@@ -222,10 +321,16 @@ async function replay(
   db: Db,
   existing: { requestHash: string; resourceId: string | null },
   requestHash: string,
+  userId: string,
 ): Promise<{ journey: JourneyView; replayed: true }> {
   if (existing.requestHash !== requestHash) throw errors.idempotencyKeyReused();
   if (!existing.resourceId) throw new Error("Chave de idempotência sem recurso associado.");
-  return { journey: await loadView(db, existing.resourceId), replayed: true };
+  return { journey: await loadView(db, existing.resourceId, userId), replayed: true };
+}
+
+export interface CreateJourneyOptions extends DomainActionOptions {
+  /** MULTI_GROUP_JOURNEYS_ENABLED (ADR 0021): permite mais de um grupo. */
+  multiGroupEnabled?: boolean;
 }
 
 export async function createJourney(
@@ -234,9 +339,19 @@ export async function createJourney(
   input: CreateJourneyInput,
   idempotencyKey: string,
   now: Date = new Date(),
-  options: DomainActionOptions = {},
+  options: CreateJourneyOptions = {},
 ): Promise<{ journey: JourneyView; replayed: boolean }> {
-  await requireMembership(db, input.groupId, userId);
+  const groupIds = normalizeJourneyGroupIds(input);
+  // Todos os grupos, antes de qualquer coisa (inclusive do replay): um pedido
+  // com um grupo não autorizado não revela nem reencontra nada.
+  await requireMembershipInAll(db, groupIds, userId);
+  // A intenção idempotente: um grupo tem o MESMO formato do legado (`groupId`
+  // e `groupIds: [id]` são o mesmo pedido); vários grupos entram ordenados
+  // (a ordem do pedido não muda a intenção).
+  const groupIntent =
+    groupIds.length === 1
+      ? { groupId: input.groupId ?? groupIds[0] }
+      : { groupIds: [...groupIds].sort() };
   const textDestination = input.destinationLabel ?? null;
   const destinationSafePlaceId = input.destinationSafePlaceId ?? null;
   const liveLocationEnabled = input.liveLocationEnabled;
@@ -249,7 +364,7 @@ export async function createJourney(
     expectedArrivalAt = new Date(now.getTime() + input.durationMinutes * 60_000);
     // Local Seguro entra no hash pelo ID (intenção), nunca pelo snapshot.
     requestHash = hashRequestPayload({
-      groupId: input.groupId,
+      ...groupIntent,
       destinationLabel: textDestination,
       durationMinutes: input.durationMinutes,
       liveLocationEnabled,
@@ -259,7 +374,7 @@ export async function createJourney(
     // Legado: horário absoluto enviado pelo cliente (validação de sempre).
     expectedArrivalAt = validateExpectedArrival(input.expectedArrivalAt ?? "", now);
     requestHash = hashRequestPayload({
-      groupId: input.groupId,
+      ...groupIntent,
       destinationLabel: textDestination,
       expectedArrivalAt: expectedArrivalAt.toISOString(),
       liveLocationEnabled,
@@ -270,10 +385,16 @@ export async function createJourney(
   const existing = await findIdempotencyKey(db, userId, idempotencyKey);
   // Replay vem ANTES da checagem do local: um retry continua funcionando mesmo
   // que o local tenha sido editado/apagado depois da criação (snapshot).
-  if (existing) return replay(db, existing, requestHash);
+  if (existing) return replay(db, existing, requestHash, userId);
+  // A flag só controla CRIAR com vários grupos (o replay acima continua valendo).
+  if (groupIds.length > 1 && !options.multiGroupEnabled) {
+    throw errors.multiGroupJourneyUnavailable();
+  }
 
   try {
     const journeyId = await db.transaction(async (tx) => {
+      // Revalida TODOS os grupos dentro da transação, com trava (ver acima).
+      await requireMembershipInAll(tx, groupIds, userId, true);
       // Snapshot do Local Seguro (só do PRÓPRIO usuário; de outro → 404).
       const place = destinationSafePlaceId
         ? await loadOwnedSafePlace(tx, userId, destinationSafePlaceId)
@@ -289,7 +410,8 @@ export async function createJourney(
         .insert(safeJourneys)
         .values({
           userId,
-          groupId: input.groupId,
+          // Grupo principal: o primeiro do pedido.
+          groupId: groupIds[0] as string,
           status: "ACTIVE",
           destinationLabel,
           expectedArrivalAt,
@@ -301,6 +423,14 @@ export async function createJourney(
         })
         .returning({ id: safeJourneys.id });
       if (!created) throw new Error("Falha ao criar trajeto.");
+      // Os grupos do trajeto, na ordem do pedido (o horário desempata a ordem).
+      await tx.insert(safeJourneyGroups).values(
+        groupIds.map((groupId, index) => ({
+          journeyId: created.id,
+          groupId,
+          createdAt: new Date(now.getTime() + index),
+        })),
+      );
       await tx
         .update(idempotencyKeys)
         .set({ resourceId: created.id })
@@ -314,7 +444,8 @@ export async function createJourney(
       // Phase 10: efeitos na MESMA transação do trajeto.
       await enqueueJourneyCreatedEffects(tx, {
         journeyId: created.id,
-        groupId: input.groupId,
+        groupId: groupIds[0] as string,
+        groupCount: groupIds.length,
         ownerUserId: userId,
         actorUserId: userId,
         hasDestination: destinationLabel !== null,
@@ -324,13 +455,13 @@ export async function createJourney(
       });
       return created.id;
     });
-    return { journey: await loadView(db, journeyId), replayed: false };
+    return { journey: await loadView(db, journeyId, userId), replayed: false };
   } catch (error) {
     const constraint = uniqueViolationConstraint(error);
     if (constraint === UNFINISHED_UNIQUE_INDEX) throw errors.journeyAlreadyActive();
     if (constraint === IDEMPOTENCY_KEY_UNIQUE_INDEX) {
       const winner = await findIdempotencyKey(db, userId, idempotencyKey);
-      if (winner) return replay(db, winner, requestHash);
+      if (winner) return replay(db, winner, requestHash, userId);
     }
     throw error;
   }
@@ -353,7 +484,7 @@ export async function listMyJourneys(
     )
     .orderBy(desc(safeJourneys.createdAt))
     .limit(MY_JOURNEYS_LIMIT);
-  return rows.map(toView);
+  return toViews(db, rows, userId);
 }
 
 export async function getJourney(
@@ -361,10 +492,16 @@ export async function getJourney(
   userId: string,
   journeyId: string,
 ): Promise<JourneyView> {
-  return toView(await loadAccessibleRow(db, userId, journeyId));
+  const row = await loadAccessibleRow(db, userId, journeyId);
+  const [view] = await toViews(db, [row], userId);
+  if (!view) throw errors.journeyNotFound();
+  return view;
 }
 
-/** Trajetos do grupo (membros atuais), os mais recentes primeiro, com limite. */
+/**
+ * Trajetos compartilhados com o grupo AGORA (membros atuais), os mais recentes
+ * primeiro, com limite. Um trajeto de que o grupo foi tirado some daqui.
+ */
 export async function listGroupJourneys(
   db: Database,
   userId: string,
@@ -372,10 +509,13 @@ export async function listGroupJourneys(
 ): Promise<JourneyView[]> {
   await requireMembership(db, groupId, userId);
   const rows = await baseQuery(db)
-    .where(eq(safeJourneys.groupId, groupId))
+    .innerJoin(
+      safeJourneyGroups,
+      and(eq(safeJourneyGroups.journeyId, safeJourneys.id), eq(safeJourneyGroups.groupId, groupId)),
+    )
     .orderBy(desc(safeJourneys.createdAt))
     .limit(GROUP_JOURNEYS_LIMIT);
-  return rows.map(toView);
+  return toViews(db, rows, userId, groupId);
 }
 
 // ------------------------------------------------------------------
@@ -407,7 +547,9 @@ export async function arriveJourney(
   options: DomainActionOptions = {},
 ): Promise<JourneyTransitionResult> {
   const row = await loadOwned(db, userId, journeyId);
-  if (row.status === "ARRIVED") return { journey: toView(row), changed: false };
+  if (row.status === "ARRIVED") {
+    return { journey: await loadView(db, journeyId, userId), changed: false };
+  }
   if (row.status === "CANCELLED") throw errors.invalidJourneyTransition();
 
   const changed = await db.transaction(async (tx) => {
@@ -439,11 +581,11 @@ export async function arriveJourney(
   });
 
   if (!changed) {
-    const current = await loadView(db, journeyId);
+    const current = await loadView(db, journeyId, userId);
     if (current.status === "ARRIVED") return { journey: current, changed: false };
     throw errors.invalidJourneyTransition();
   }
-  return { journey: await loadView(db, journeyId), changed: true };
+  return { journey: await loadView(db, journeyId, userId), changed: true };
 }
 
 /**
@@ -458,13 +600,15 @@ export async function cancelJourney(
   options: DomainActionOptions = {},
 ): Promise<JourneyTransitionResult> {
   const row = await loadOwned(db, userId, journeyId);
-  if (row.status === "CANCELLED") return { journey: toView(row), changed: false };
+  if (row.status === "CANCELLED") {
+    return { journey: await loadView(db, journeyId, userId), changed: false };
+  }
   if (row.status === "ARRIVED") throw errors.invalidJourneyTransition();
 
   const changed = await db.transaction(async (tx) => {
     const updated = await tx
       .update(safeJourneys)
-      .set({ status: "CANCELLED", cancelledAt: now, updatedAt: now })
+      .set({ status: "CANCELLED", cancelledAt: now, cancelReason: "OWNER", updatedAt: now })
       .where(
         and(eq(safeJourneys.id, journeyId), inArray(safeJourneys.status, ["ACTIVE", "OVERDUE"])),
       )
@@ -490,11 +634,160 @@ export async function cancelJourney(
   });
 
   if (!changed) {
-    const current = await loadView(db, journeyId);
+    const current = await loadView(db, journeyId, userId);
     if (current.status === "CANCELLED") return { journey: current, changed: false };
     throw errors.invalidJourneyTransition();
   }
-  return { journey: await loadView(db, journeyId), changed: true };
+  return { journey: await loadView(db, journeyId, userId), changed: true };
+}
+
+// ------------------------------------------------------------------
+// Grupos do trajeto (ADR 0021)
+// ------------------------------------------------------------------
+
+/**
+ * Tira o grupo do trajeto e, se ele era o principal, reaponta o principal para
+ * o grupo mais antigo que sobrou. Chamado com o trajeto travado.
+ */
+async function detachGroup(
+  tx: Transaction,
+  journey: { id: string; groupId: string },
+  groupId: string,
+  remaining: string[],
+  now: Date,
+): Promise<void> {
+  await tx
+    .delete(safeJourneyGroups)
+    .where(
+      and(eq(safeJourneyGroups.journeyId, journey.id), eq(safeJourneyGroups.groupId, groupId)),
+    );
+  const next = remaining[0];
+  if (journey.groupId === groupId && next) {
+    await tx
+      .update(safeJourneys)
+      .set({ groupId: next, updatedAt: now })
+      .where(eq(safeJourneys.id, journey.id));
+  }
+}
+
+/**
+ * O dono para de compartilhar o trajeto com UM grupo (os outros não mudam: o
+ * trajeto, a localização e o status do aparelho continuam). Quem só via pelo
+ * grupo tirado perde o acesso na hora. Nunca o último grupo
+ * (JOURNEY_LAST_GROUP: para parar de compartilhar com todos, cancela-se o
+ * trajeto). Grupo que já não está no trajeto: nada muda (idempotente). Só
+ * trajeto em andamento.
+ */
+export async function removeJourneyGroup(
+  db: Database,
+  userId: string,
+  journeyId: string,
+  groupId: string,
+  now: Date = new Date(),
+  options: DomainActionOptions = {},
+): Promise<JourneyTransitionResult> {
+  await loadOwned(db, userId, journeyId);
+  const changed = await db.transaction(async (tx) => {
+    // Trava o trajeto: remoções concorrentes nunca tiram os dois últimos grupos.
+    const [locked] = await tx
+      .select({ id: safeJourneys.id, groupId: safeJourneys.groupId, status: safeJourneys.status })
+      .from(safeJourneys)
+      .where(eq(safeJourneys.id, journeyId))
+      .for("update");
+    if (!locked) throw errors.journeyNotFound();
+    if (locked.status !== "ACTIVE" && locked.status !== "OVERDUE") {
+      throw errors.journeyNotActive();
+    }
+    const current = await journeyGroupIds(tx, journeyId);
+    if (!current.includes(groupId)) return false;
+    const remaining = current.filter((id) => id !== groupId);
+    if (remaining.length === 0) throw errors.journeyLastGroup();
+    await detachGroup(tx, locked, groupId, remaining, now);
+    await enqueueJourneyGroupRemovedEffects(tx, {
+      journeyId,
+      groupId,
+      ownerUserId: userId,
+      actorUserId: userId,
+      source: "owner",
+      requestId: options.requestId ?? null,
+    });
+    return true;
+  });
+  return { journey: await loadView(db, journeyId, userId), changed };
+}
+
+/**
+ * A pessoa deixou de ser membro do grupo (saiu ou foi removida), dentro da
+ * MESMA transação da saída. Os trajetos EM ANDAMENTO dela compartilhados com o
+ * grupo deixam de sê-lo; se era o último grupo, o trajeto é cancelado
+ * (`NO_GROUPS`): sem ninguém autorizado a ver, não sobra localização nem status
+ * do aparelho ativos. Trajetos finalizados não mudam (histórico, como antes).
+ */
+export async function detachJourneysOnMembershipLoss(
+  tx: Transaction,
+  input: {
+    userId: string;
+    groupId: string;
+    actorUserId: string | null;
+    requestId?: string | null;
+    now?: Date;
+  },
+): Promise<void> {
+  const now = input.now ?? new Date();
+  const requestId = input.requestId ?? null;
+  const journeys = await tx
+    .select({ id: safeJourneys.id, groupId: safeJourneys.groupId })
+    .from(safeJourneys)
+    .innerJoin(
+      safeJourneyGroups,
+      and(
+        eq(safeJourneyGroups.journeyId, safeJourneys.id),
+        eq(safeJourneyGroups.groupId, input.groupId),
+      ),
+    )
+    .where(
+      and(
+        eq(safeJourneys.userId, input.userId),
+        inArray(safeJourneys.status, ["ACTIVE", "OVERDUE"]),
+      ),
+    )
+    .for("update", { of: safeJourneys });
+  for (const journey of journeys) {
+    const remaining = (await journeyGroupIds(tx, journey.id)).filter((id) => id !== input.groupId);
+    await detachGroup(tx, journey, input.groupId, remaining, now);
+    await enqueueJourneyGroupRemovedEffects(tx, {
+      journeyId: journey.id,
+      groupId: input.groupId,
+      ownerUserId: input.userId,
+      actorUserId: input.actorUserId,
+      source: "membership_lost",
+      requestId,
+    });
+    if (remaining.length > 0) continue;
+    const cancelled = await tx
+      .update(safeJourneys)
+      .set({ status: "CANCELLED", cancelledAt: now, cancelReason: "NO_GROUPS", updatedAt: now })
+      .where(
+        and(eq(safeJourneys.id, journey.id), inArray(safeJourneys.status, ["ACTIVE", "OVERDUE"])),
+      )
+      .returning({ id: safeJourneys.id });
+    if (cancelled.length === 0) continue;
+    await stopActiveJourneySession(tx, journey.id, now);
+    await stopDeviceStatusForActivity(
+      tx,
+      { kind: "journey", id: journey.id },
+      { actorUserId: input.actorUserId, requestId, now },
+    );
+    await enqueueJourneyTransitionEffects(tx, {
+      journeyId: journey.id,
+      groupId: journey.groupId,
+      ownerUserId: input.userId,
+      actorUserId: input.actorUserId,
+      transition: "CANCELLED",
+      reason: "no_groups",
+      requestId,
+    });
+  }
 }
 
 // ------------------------------------------------------------------

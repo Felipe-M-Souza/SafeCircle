@@ -127,6 +127,8 @@ export function createMockApi(overrides: Partial<ApiClient> = {}): jest.Mocked<A
     listGroupJourneys: jest.fn(async () => []),
     arriveJourney: jest.fn(),
     cancelJourney: jest.fn(),
+    getJourneyCapabilities: jest.fn(async () => ({ multiGroup: false, maxGroups: 1 })),
+    removeJourneyGroup: jest.fn(),
     startJourneyLiveLocation: jest.fn(async () => ({
       sessionId: "journey-session-1",
       status: "ACTIVE" as const,

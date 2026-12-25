@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "../auth/AuthContext";
 import { findDeviceStatusController } from "../device-status/DeviceStatusController";
+import { findJourneyLiveLocationController } from "../live-location/LiveLocationController";
 import { strings, translateApiError } from "../i18n/pt-BR";
 import { type SafeJourney } from "../lib/api";
 import { useDeadlineResync } from "../lib/deadline-resync";
@@ -32,13 +33,26 @@ export function JourneysHomeSection({ nav }: { nav: Nav }): React.JSX.Element {
   const [busy, setBusy] = useState(false);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
 
+  // Trajetos em andamento vistos na última leitura bem-sucedida.
+  const openIdsRef = useRef<Set<string>>(new Set());
+
   const load = useCallback(async () => {
     try {
       const [active, overdue] = await Promise.all([
         api.listMyJourneys("ACTIVE"),
         api.listMyJourneys("OVERDUE"),
       ]);
-      setJourneys([...active, ...overdue]);
+      const next = [...active, ...overdue];
+      // Encerrado no servidor sem passar por este aparelho (outro aparelho, ou
+      // cancelado por ficar sem grupos — ADR 0021): GPS e bateria locais param
+      // na hora, sem esperar o próximo envio ser recusado.
+      for (const id of openIdsRef.current) {
+        if (next.some((journey) => journey.id === id)) continue;
+        void findJourneyLiveLocationController(id)?.stop({ notifyBackend: false });
+        void findDeviceStatusController("journey", id)?.stop({ notifyBackend: false });
+      }
+      openIdsRef.current = new Set(next.map((journey) => journey.id));
+      setJourneys(next);
       setError(null);
     } catch (e) {
       setError(translateApiError(e, t.loadError));

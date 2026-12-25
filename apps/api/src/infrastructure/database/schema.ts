@@ -8,6 +8,7 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -583,6 +584,12 @@ export const safeJourneys = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    // Grupo PRINCIPAL (ADR 0021). Desde o Trajeto Multigrupos, os grupos com
+    // quem o trajeto é compartilhado vivem em `safe_journey_groups`; esta
+    // coluna aponta sempre para um deles enquanto houver algum (o servidor
+    // reaponta ao remover um grupo, e um gatilho reaponta antes de apagar um
+    // grupo). Serve à compatibilidade (`groupId` das respostas do dono) e às
+    // FKs legadas — NUNCA decide acesso.
     groupId: uuid("group_id")
       .notNull()
       .references(() => trustedGroups.id, { onDelete: "cascade" }),
@@ -610,10 +617,19 @@ export const safeJourneys = pgTable(
     // Entrada na área do destino: gravada UMA vez (update condicional). Não é
     // chegada — o trajeto continua até a confirmação humana.
     destinationAreaEnteredAt: timestamp("destination_area_entered_at", { withTimezone: true }),
+    // Motivo do cancelamento (ADR 0021): `OWNER` (a pessoa cancelou) ou
+    // `NO_GROUPS` (o trajeto ficou sem nenhum grupo autorizado — p. ex. a
+    // pessoa saiu ou foi removida do último grupo). Nulo nos cancelamentos
+    // anteriores à coluna e em qualquer outro estado.
+    cancelReason: text("cancel_reason", { enum: ["OWNER", "NO_GROUPS"] }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
+    check(
+      "safe_journeys_cancel_reason_valid",
+      sql`${table.cancelReason} is null or (${table.status} = 'CANCELLED' and ${table.cancelReason} in ('OWNER', 'NO_GROUPS'))`,
+    ),
     // Snapshot da área: os três campos juntos ou nenhum.
     check(
       "safe_journeys_destination_area_complete",
@@ -629,6 +645,36 @@ export const safeJourneys = pgTable(
     index("safe_journeys_destination_safe_place_id_idx").on(table.destinationSafePlaceId),
     // Scheduler: ACTIVE com expected_arrival_at vencido.
     index("safe_journeys_status_expected_idx").on(table.status, table.expectedArrivalAt),
+  ],
+);
+
+/**
+ * Trajeto Seguro Multigrupos v1 (ADR 0021): os grupos de confiança com quem UM
+ * trajeto é compartilhado. Continua existindo um único trajeto (um destino, um
+ * prazo, uma sessão de localização, um status do aparelho, um vencimento); esta
+ * tabela só diz QUEM pode vê-lo. Acesso, realtime e push são decididos por ela
+ * — nunca por `safe_journeys.group_id`.
+ *
+ * - Chave primária (trajeto, grupo): o mesmo grupo nunca aparece duas vezes.
+ * - Apagar o trajeto ou o grupo apaga a associação (cascade).
+ * - Remover um grupo do trajeto apaga a linha (sem histórico de quem via):
+ *   não há "readicionar" — grupos só entram na criação.
+ */
+export const safeJourneyGroups = pgTable(
+  "safe_journey_groups",
+  {
+    journeyId: uuid("journey_id")
+      .notNull()
+      .references(() => safeJourneys.id, { onDelete: "cascade" }),
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => trustedGroups.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ name: "safe_journey_groups_pk", columns: [table.journeyId, table.groupId] }),
+    // Trajetos de um grupo (lista do grupo, saída de membro, exclusão do grupo).
+    index("safe_journey_groups_group_id_idx").on(table.groupId),
   ],
 );
 

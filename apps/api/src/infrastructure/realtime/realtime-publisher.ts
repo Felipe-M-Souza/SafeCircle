@@ -30,6 +30,11 @@ export interface RealtimePublisher {
     options?: PublishToGroupOptions,
   ): Promise<number>;
   publishToUser(userId: string, event: RealtimeEvent): number;
+  /**
+   * Uma publicação com envelope POR destinatário (mesmo `eventId`): trajeto
+   * multigrupos (ADR 0021) — cada pessoa recebe uma vez, com um grupo dela.
+   */
+  publishPerUser(deliveries: Array<{ userId: string; event: RealtimeEvent }>): number;
 }
 
 export class HubRealtimePublisher implements RealtimePublisher {
@@ -81,6 +86,20 @@ export class HubRealtimePublisher implements RealtimePublisher {
     const eventType = safeLabel(event.type);
     try {
       const delivered = this.hub.send([userId], event);
+      realtimeEventsPublishedTotal.inc({ event_type: eventType });
+      return delivered;
+    } catch (error) {
+      realtimePublishFailuresTotal.inc({ event_type: eventType });
+      throw error;
+    }
+  }
+
+  publishPerUser(deliveries: Array<{ userId: string; event: RealtimeEvent }>): number {
+    const eventType = safeLabel(deliveries[0]?.event.type, "unknown");
+    try {
+      let delivered = 0;
+      for (const { userId, event } of deliveries) delivered += this.hub.send([userId], event);
+      // Uma publicação (um evento), independentemente de quantos destinatários.
       realtimeEventsPublishedTotal.inc({ event_type: eventType });
       return delivered;
     } catch (error) {

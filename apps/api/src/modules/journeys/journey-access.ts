@@ -1,16 +1,28 @@
-import { eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Database } from "../../infrastructure/database/client.js";
-import { safeJourneys, type JourneyStatus } from "../../infrastructure/database/schema.js";
+import {
+  groupMemberships,
+  safeJourneyGroups,
+  safeJourneys,
+  trustedGroups,
+  type JourneyStatus,
+} from "../../infrastructure/database/schema.js";
 import { errors } from "../../shared/errors.js";
-import { findMembershipRole } from "../groups/authorization.js";
+
+type Db = Database | Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 /**
- * Acesso a um trajeto pelo usuário autenticado (Phase 8).
- * Não-membro do grupo do trajeto (ou trajeto inexistente) → JOURNEY_NOT_FOUND:
- * resposta idêntica em ambos os casos (anti-IDOR).
+ * Acesso a um trajeto pelo usuário autenticado (Phase 8; multigrupos — ADR 0021).
+ *
+ * Quem vê um trajeto: o dono e os membros ATUAIS de pelo menos um dos grupos
+ * com quem ele está compartilhado AGORA (`safe_journey_groups`). Quem não vê
+ * (inexistente, externo, ex-membro, membro de um grupo removido do trajeto)
+ * recebe JOURNEY_NOT_FOUND — resposta idêntica em todos os casos (anti-IDOR).
+ * `safe_journeys.group_id` (grupo principal) nunca decide acesso.
  */
 export interface AccessibleJourney {
   id: string;
+  /** Grupo principal (compatibilidade). Nunca exposto a quem não é o dono. */
   groupId: string;
   userId: string;
   status: JourneyStatus;
@@ -20,6 +32,73 @@ export interface AccessibleJourney {
   destinationLongitude: number | null;
   destinationRadiusMeters: number | null;
   destinationAreaEnteredAt: Date | null;
+}
+
+export interface JourneyGroupRef {
+  id: string;
+  name: string;
+}
+
+/**
+ * Grupos do trajeto que `viewerUserId` pode ver, na ordem do compartilhamento
+ * (mais antigo primeiro). Dono: todos. Demais: só os grupos de que é membro
+ * agora — nunca nome, id ou existência de outro grupo.
+ */
+export async function loadVisibleJourneyGroups(
+  db: Db,
+  journeyIds: string[],
+  viewerUserId: string,
+  ownerByJourney: Map<string, string>,
+): Promise<Map<string, JourneyGroupRef[]>> {
+  const result = new Map<string, JourneyGroupRef[]>();
+  if (journeyIds.length === 0) return result;
+  const rows = await db
+    .select({
+      journeyId: safeJourneyGroups.journeyId,
+      id: safeJourneyGroups.groupId,
+      name: trustedGroups.name,
+      viewerRole: groupMemberships.role,
+    })
+    .from(safeJourneyGroups)
+    .innerJoin(trustedGroups, eq(trustedGroups.id, safeJourneyGroups.groupId))
+    .leftJoin(
+      groupMemberships,
+      and(
+        eq(groupMemberships.groupId, safeJourneyGroups.groupId),
+        eq(groupMemberships.userId, viewerUserId),
+      ),
+    )
+    .where(inArray(safeJourneyGroups.journeyId, journeyIds))
+    .orderBy(asc(safeJourneyGroups.createdAt), asc(safeJourneyGroups.groupId));
+  for (const row of rows) {
+    const isOwner = ownerByJourney.get(row.journeyId) === viewerUserId;
+    if (!isOwner && row.viewerRole === null) continue;
+    const list = result.get(row.journeyId) ?? [];
+    list.push({ id: row.id, name: row.name });
+    result.set(row.journeyId, list);
+  }
+  return result;
+}
+
+/** O usuário é membro atual de algum grupo com quem o trajeto está compartilhado? */
+export async function sharesJourneyGroup(
+  db: Db,
+  journeyId: string,
+  userId: string,
+): Promise<boolean> {
+  const [row] = await db
+    .select({ groupId: safeJourneyGroups.groupId })
+    .from(safeJourneyGroups)
+    .innerJoin(
+      groupMemberships,
+      and(
+        eq(groupMemberships.groupId, safeJourneyGroups.groupId),
+        eq(groupMemberships.userId, userId),
+      ),
+    )
+    .where(eq(safeJourneyGroups.journeyId, journeyId))
+    .limit(1);
+  return row !== undefined;
 }
 
 export async function loadAccessibleJourney(
@@ -45,8 +124,7 @@ export async function loadAccessibleJourney(
   if (!journey) {
     throw errors.journeyNotFound();
   }
-  const role = await findMembershipRole(db, journey.groupId, userId);
-  if (!role) {
+  if (journey.userId !== userId && !(await sharesJourneyGroup(db, journeyId, userId))) {
     throw errors.journeyNotFound();
   }
   return journey;
