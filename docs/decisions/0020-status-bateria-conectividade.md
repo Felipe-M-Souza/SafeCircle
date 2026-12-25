@@ -25,7 +25,8 @@ falta de comunicação não prova que o aparelho desligou, nem que algo acontece
 - Horário da **última comunicação recebida pelo servidor** da origem
   autorizada (relógio do servidor).
 - Horário da última localização **já registrada** na atividade (reaproveita
-  localização ao vivo e o snapshot da ativação; nada novo é coletado).
+  localização ao vivo e o snapshot da ativação; nada novo é coletado). Ele
+  acompanha a localização ao vivo mesmo com a bateria desligada (ver §10).
 
 Só durante uma atividade aberta: SOS `ACTIVE` (normal ou discreto) ou trajeto
 `ACTIVE`/`OVERDUE`. Não existe monitoramento de membros fora disso, nem painel
@@ -160,6 +161,20 @@ fechado ou instabilidade do SafeCircle.
   `ACCESS_BACKGROUND_LOCATION`.
 - **Sem fila:** falha de rede descarta a amostra. Na reconexão o app lê a
   bateria de novo e envia só o estado vigente.
+- **Ativações concorrentes (revisão Codex de 2026-12-24):** a ativação é
+  idempotente na mesma sessão, então a recuperação automática (`DUPLICATE`) e
+  uma reativação explícita podem receber o **mesmo** compartilhamento. Uma
+  resposta obsoleta nunca revoga sozinha o que a ativação em curso vai adotar:
+  o compartilhamento fica "sem dono" até essa ativação terminar, e ela adota um
+  e revoga os demais. Se ela falhar ou a pessoa parar, todos são revogados.
+  Sem ativação em curso, o compartilhamento obsoleto é revogado na hora.
+  Nunca sobra compartilhamento ativo que o app não use, e a recuperação nunca
+  cria nem mantém um sozinha.
+- **Retomada automática:** reavaliada quando a consulta chega **e** quando o
+  registro de revogações termina de carregar (o SecureStore pode responder
+  depois do GET). Exige o registro desta conta legível, sem revogação pendente
+  nem marcador de durabilidade perdida, a preferência ligada e a mesma sessão.
+  Uma tentativa por abertura da tela.
 - **Revogação offline (durável):** a coleta para na hora (timers e ouvintes
   removidos antes de qualquer rede). Antes de tentar a rede, a revogação é
   gravada no **registro de revogações pendentes**
@@ -261,6 +276,12 @@ tem (AppState, realtime, respostas da API). O lockfile ganhou só o pacote.
   antigos ignoram o tipo. Não é evento "de alerta" e não recarrega a Home.
 - A tela envelhece sozinha: usa `serverNow` da resposta e o tempo decorrido
   para mostrar "há N segundos" e virar STALE sem nova consulta.
+- `ALERT_LIVE_LOCATION_UPDATED` e `JOURNEY_LOCATION_UPDATED` da atividade
+  também atualizam o horário da última localização, independente da bateria.
+  Como a localização muda bem mais que a bateria e o horário tem precisão de
+  minuto, os eventos são agrupados: no máximo uma consulta a cada 15 s, e uma
+  consulta feita por outro motivo já cobre a pendente. Seção oculta (sem
+  acesso ou recurso indisponível) não consulta.
 - Auditoria só em ativação e encerramento (`DEVICE_STATUS_SHARING_STARTED` e
   `_STOPPED`, metadata `resource` e `reason`), nunca por amostra.
 - Métricas de rótulos fechados:

@@ -118,6 +118,14 @@ export class DeviceStatusController {
   private startGeneration = 0;
   /** A pessoa quer compartilhar (ativação falhou por rede): tentar de novo no resync. */
   private wanted = false;
+  /**
+   * Compartilhamentos devolvidos por respostas OBSOLETAS (recuperação ou
+   * ativação superada) enquanto outra ativação estava em curso. A ativação é
+   * idempotente na mesma sessão: a resposta atual pode trazer o mesmo. Quem
+   * decide é a ativação em curso — adota um deles e revoga o resto; se falhar
+   * ou for interrompida, revoga todos. Nunca sobra compartilhamento sem dono.
+   */
+  private unclaimedShares = new Set<string>();
   private interval: ReturnType<typeof setInterval> | null = null;
   private detachers: Array<() => void> = [];
 
@@ -202,6 +210,7 @@ export class DeviceStatusController {
       if (superseded() || !this.wanted) return false;
       if (this.hasBlockingRevocation()) {
         this.update({ state: "IDLE", degraded: true });
+        this.settleUnclaimed(null);
         return false;
       }
     }
@@ -216,6 +225,7 @@ export class DeviceStatusController {
     } catch (error) {
       // Tentativa superada (parou ou ativou de novo): o erro dela não vale mais.
       if (superseded()) return false;
+      this.settleUnclaimed(null);
       if (isUnsupportedError(error)) {
         markDeviceStatusUnsupported(this.now());
         this.wanted = false;
@@ -233,12 +243,10 @@ export class DeviceStatusController {
       }
       return false;
     }
-    // Tentativa superada por outra ativação em andamento ou já ativa: essa
-    // cuida do compartilhamento (a mesma sessão só tem um ativo por atividade).
-    if (superseded() && this.wanted) return false;
-    // A pessoa revogou enquanto a ativação estava em voo.
+    // Tentativa superada (a pessoa parou, talvez ativou de novo): a resposta é
+    // obsoleta e quem decide o destino do compartilhamento é o estado atual.
     if (superseded() || !this.wanted) {
-      void this.revokeOrphan(response.shareId);
+      this.releaseStaleShare(response.shareId);
       return false;
     }
 
@@ -249,6 +257,7 @@ export class DeviceStatusController {
     this.bestRttMs = Number.POSITIVE_INFINITY;
     this.noteServerTime(response.serverNow, startSentAt, this.now());
     this.update({ state: "ACTIVE", degraded: false });
+    this.settleUnclaimed(response.shareId);
     this.attach();
     void this.sendNow("start");
     return true;
@@ -416,14 +425,42 @@ export class DeviceStatusController {
         this.sequence = Math.max(this.sequence, response.lastSequence);
         return;
       }
-      if (response.shareId === this.shareId && this.isActive()) return;
+      if (!stillCurrent) {
+        // Obsoleta (a pessoa parou, talvez reativou): o estado atual decide.
+        this.releaseStaleShare(response.shareId);
+        return;
+      }
+      // O nosso foi encerrado no servidor e a recuperação trouxe outro: não
+      // adota (a recuperação nunca cria compartilhamento sozinha).
       await this.revokeOrphan(response.shareId);
-      if (stillCurrent) await this.stop({ notifyBackend: false });
+      await this.stop({ notifyBackend: false });
     } catch (error) {
       if (generation === this.startGeneration && this.shareId === shareId) {
         await this.handleSendError(error);
       }
     }
+  }
+
+  /**
+   * Destino de um compartilhamento vindo de resposta obsoleta:
+   * - é o que está ativo agora: nada a fazer;
+   * - há ativação em curso (que a pessoa quer): guarda para ela decidir;
+   * - senão: ninguém vai adotá-lo, revoga.
+   */
+  private releaseStaleShare(shareId: string): void {
+    if (this.isActive() && this.shareId === shareId) return;
+    if (this.snapshot.state === "STARTING" && this.wanted) {
+      this.unclaimedShares.add(shareId);
+      return;
+    }
+    void this.revokeOrphan(shareId);
+  }
+
+  /** A ativação em curso terminou (`adopted` = o que ela adotou, se adotou). */
+  private settleUnclaimed(adopted: string | null): void {
+    const orphans = [...this.unclaimedShares].filter((shareId) => shareId !== adopted);
+    this.unclaimedShares.clear();
+    for (const shareId of orphans) void this.revokeOrphan(shareId);
   }
 
   /** Revoga um compartilhamento que ninguém autorizou manter; sem rede, fica pendente. */
@@ -502,6 +539,8 @@ export class DeviceStatusController {
     this.detach();
     this.shareId = null;
     this.lastSent = null;
+    // A ativação que ia decidir foi interrompida: nada mais será adotado.
+    this.settleUnclaimed(null);
     if (wasRunning || options.state) {
       this.update({ state: options.state ?? "STOPPED", degraded: false });
     }

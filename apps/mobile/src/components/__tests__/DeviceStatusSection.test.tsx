@@ -426,6 +426,8 @@ describe("DeviceStatusSection", () => {
         throw new ApiError("NETWORK", "offline", 0);
       }),
     });
+    // Registro de revogações carregado para a conta (como faz o ciclo de vida).
+    await revocationLedger.bind("user-1", null);
     const first = await renderSection(api, { isOwner: true });
     // App "reiniciado" (controller intocado) com share ativo desta sessão: retoma uma vez.
     await waitFor(() => expect(api.startDeviceStatus).toHaveBeenCalledTimes(1));

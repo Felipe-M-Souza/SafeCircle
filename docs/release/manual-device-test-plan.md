@@ -541,11 +541,13 @@ nível real da bateria de A no início de cada roteiro.
 
 ### DEVICE-STATUS-ANDROID-03 — Trajeto Seguro
 
-| Passo | Ação                                         | Esperado                                                                    | AF           |
-| ----- | -------------------------------------------- | --------------------------------------------------------------------------- | ------------ |
-| 1     | A: iniciar trajeto (com localização ao vivo) | B vê bateria, "Última comunicação há N s" e "Última localização registrada" | NOT EXECUTED |
-| 2     | A: deixar vencer (OVERDUE)                   | Bateria continua atualizando                                                | NOT EXECUTED |
-| 3     | A: CHEGUEI EM SEGURANÇA                      | B vê "Compartilhamento de bateria encerrado."                               | NOT EXECUTED |
+| Passo | Ação                                                                              | Esperado                                                                           | AF           |
+| ----- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------ |
+| 1     | A: iniciar trajeto (com localização ao vivo)                                      | B vê bateria, "Última comunicação há N s" e "Última localização registrada"        | NOT EXECUTED |
+| 2     | A: deixar vencer (OVERDUE)                                                        | Bateria continua atualizando                                                       | NOT EXECUTED |
+| 3     | A: CHEGUEI EM SEGURANÇA                                                           | B vê "Compartilhamento de bateria encerrado."                                      | NOT EXECUTED |
+| 4     | A: novo trajeto **sem** "Bateria e conexão", com localização ao vivo; andar 3 min | Em B, "Última localização registrada às HH:MM" avança com as posições, sem bateria | NOT EXECUTED |
+| 5     | Repetir o passo 4 num SOS de teste                                                | Mesmo resultado no alerta                                                          | NOT EXECUTED |
 
 ### DEVICE-STATUS-ANDROID-04 — sem Wi-Fi e sem dados móveis
 
@@ -567,14 +569,15 @@ nível real da bateria de A no início de cada roteiro.
 Registrar o comportamento **real** de cada linha, com fabricante, versão do
 Android e se a economia de bateria estava ligada.
 
-| Passo | Situação de A                                       | Esperado (ADR 0020 §8)                                   | Observado | AF           |
-| ----- | --------------------------------------------------- | -------------------------------------------------------- | --------- | ------------ |
-| 1     | Tela bloqueada **com** localização ao vivo, andando | Continua atualizando (ritmo do GPS, ≥ 30 s)              |           | NOT EXECUTED |
-| 2     | Tela bloqueada **com** localização ao vivo, parado  | Pode espaçar; anotar quando B vê "Sem atualização"       |           | NOT EXECUTED |
-| 3     | Tela bloqueada **sem** localização ao vivo          | Para; B vê "Sem atualização recente" em ~2 min           |           | NOT EXECUTED |
-| 4     | App minimizado (outro app em uso)                   | Igual às linhas 1 a 3, conforme a localização ao vivo    |           | NOT EXECUTED |
-| 5     | App fechado (removido dos recentes)                 | Para; o serviço de localização também encerra (ADR 0015) |           | NOT EXECUTED |
-| 6     | Voltar ao app em cada caso                          | Amostra nova imediata; B volta ao estado recente         |           | NOT EXECUTED |
+| Passo | Situação de A                                             | Esperado (ADR 0020 §8)                                                                             | Observado | AF           |
+| ----- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | --------- | ------------ |
+| 1     | Tela bloqueada **com** localização ao vivo, andando       | Continua atualizando (ritmo do GPS, ≥ 30 s)                                                        |           | NOT EXECUTED |
+| 2     | Tela bloqueada **com** localização ao vivo, parado        | Pode espaçar; anotar quando B vê "Sem atualização"                                                 |           | NOT EXECUTED |
+| 3     | Tela bloqueada **sem** localização ao vivo                | Para; B vê "Sem atualização recente" em ~2 min                                                     |           | NOT EXECUTED |
+| 4     | App minimizado (outro app em uso)                         | Igual às linhas 1 a 3, conforme a localização ao vivo                                              |           | NOT EXECUTED |
+| 5     | App fechado (removido dos recentes)                       | Para; o serviço de localização também encerra (ADR 0015)                                           |           | NOT EXECUTED |
+| 6     | Voltar ao app em cada caso                                | Amostra nova imediata; B volta ao estado recente                                                   |           | NOT EXECUTED |
+| 7     | Compartilhando, fechar o app; reabrir e abrir a atividade | Retoma sozinho **uma vez** (preferência ligada, sem revogação pendente); B volta ao estado recente |           | NOT EXECUTED |
 
 ### DEVICE-STATUS-ANDROID-07 — revogar ou encerrar
 

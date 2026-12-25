@@ -48,6 +48,11 @@ interface Loaded {
 }
 
 const TICK_MS = 1000;
+/**
+ * Localização ao vivo atualiza bem mais que a bateria. O horário exibido tem
+ * precisão de minuto: no máximo uma consulta por intervalo, agrupando eventos.
+ */
+const LOCATION_REFRESH_MIN_GAP_MS = 15_000;
 
 /**
  * Uma instância por atividade: a tela de detalhes pode ser reaproveitada para
@@ -79,14 +84,21 @@ function ActivityDeviceStatus({
   const mounted = useRef(true);
   const resumeTried = useRef(false);
   const requestGeneration = useRef(0);
+  const lastLoadStartedAt = useRef(0);
+  const locationRefresh = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Revogação deste aparelho ainda sem confirmação do servidor (registro durável).
   const [revocationPending, setRevocationPending] = useState(
     () => isOwner && revocationLedger.hasActivityRevocation(kind, activityId),
   );
+  // Muda a cada notificação do registro (inclusive quando termina de carregar
+  // ou recupera uma leitura): a retomada automática é reavaliada.
+  const [ledgerRevision, setLedgerRevision] = useState(0);
   useEffect(() => {
     if (!isOwner) return undefined;
-    const refresh = () =>
+    const refresh = () => {
       setRevocationPending(revocationLedger.hasActivityRevocation(kind, activityId));
+      setLedgerRevision((revision) => revision + 1);
+    };
     refresh();
     return revocationLedger.subscribe(refresh);
   }, [isOwner, kind, activityId]);
@@ -95,6 +107,8 @@ function ActivityDeviceStatus({
     mounted.current = true;
     return () => {
       mounted.current = false;
+      if (locationRefresh.current) clearTimeout(locationRefresh.current);
+      locationRefresh.current = null;
     };
   }, []);
 
@@ -109,6 +123,10 @@ function ActivityDeviceStatus({
     // da revogação) nunca sobrescreve um estado mais novo já exibido.
     const generation = ++requestGeneration.current;
     const current = () => mounted.current && generation === requestGeneration.current;
+    // Esta consulta já traz a localização mais recente: a agendada sobra.
+    lastLoadStartedAt.current = Date.now();
+    if (locationRefresh.current) clearTimeout(locationRefresh.current);
+    locationRefresh.current = null;
     try {
       const view = await api.getDeviceStatus(kind, activityId);
       if (!current()) return;
@@ -156,6 +174,25 @@ function ActivityDeviceStatus({
       const matches =
         kind === "alert" ? event.data.alertId === activityId : event.data.journeyId === activityId;
       if (!matches) return;
+      // Localização ao vivo nova: o horário da última localização muda mesmo
+      // sem amostra de bateria. Agrupa: no máximo uma consulta por intervalo.
+      if (
+        (kind === "alert" && event.type === "ALERT_LIVE_LOCATION_UPDATED") ||
+        (kind === "journey" && event.type === "JOURNEY_LOCATION_UPDATED")
+      ) {
+        // Seção oculta (recurso indisponível ou sem acesso): nada a atualizar.
+        if (hidden || locationRefresh.current) return;
+        const wait = lastLoadStartedAt.current + LOCATION_REFRESH_MIN_GAP_MS - Date.now();
+        if (wait <= 0) {
+          void load();
+        } else {
+          locationRefresh.current = setTimeout(() => {
+            locationRefresh.current = null;
+            if (mounted.current) void load();
+          }, wait);
+        }
+        return;
+      }
       if (
         event.type === "ACTIVITY_DEVICE_STATUS_UPDATED" ||
         event.type === "ALERT_RESOLVED" ||
@@ -166,7 +203,7 @@ function ActivityDeviceStatus({
         void load();
       }
     },
-    [kind, activityId, load],
+    [kind, activityId, load, hidden],
   );
   const onResync = useCallback(() => {
     void load();
@@ -180,17 +217,24 @@ function ActivityDeviceStatus({
   }, []);
 
   // Mesma sessão já autorizou esta atividade (ex.: app reiniciado): retoma.
+  // Reavaliada quando o GET chega E quando o registro de revogações muda (ele
+  // pode terminar de carregar depois do GET). Uma tentativa por montagem.
   useEffect(() => {
     if (!controller || !loaded || resumeTried.current || !activityOpen) return;
-    if (!loaded.view.viewer.shareId || !controller.canAutoResume()) return;
-    if (hasPendingDeviceRevocation() || !user?.id) return;
+    if (!loaded.view.viewer.shareId || !user?.id) return;
+    // O registro carregado precisa ser o DESTA conta.
+    const userId = user.id;
+    const sameAccount = () => revocationLedger.currentUserId() === userId;
+    if (!sameAccount() || !controller.canAutoResume() || hasPendingDeviceRevocation()) return;
     resumeTried.current = true;
     // Só com o consentimento prévio ainda ligado: quem desligou "Bateria e
     // conexão" nunca vê a coleta voltar sozinha (o botão continua disponível).
-    void isDeviceStatusSharingEnabled(user.id).then((enabled) => {
-      if (enabled && mounted.current && controller.canAutoResume()) void controller.start();
+    void isDeviceStatusSharingEnabled(userId).then((enabled) => {
+      if (enabled && mounted.current && sameAccount() && controller.canAutoResume()) {
+        void controller.start();
+      }
     });
-  }, [controller, loaded, activityOpen, user?.id]);
+  }, [controller, loaded, activityOpen, user?.id, ledgerRevision]);
 
   if (hidden) return null;
 
