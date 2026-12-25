@@ -591,8 +591,8 @@ export class DeviceStatusController {
   ): Promise<void> {
     if (!owner || revocationLedger.currentUserId() !== owner) return;
     const entry = this.shareRevocation(orphanShareId);
-    await revocationLedger.add(entry);
-    await attemptRevocations(this.api, [entry], { direct: true });
+    await revocationLedger.add(entry, owner);
+    await attemptRevocations(this.api, [entry], { direct: true, owner });
   }
 
   private shareRevocation(shareId: string): ShareRevocation {
@@ -674,10 +674,13 @@ export class DeviceStatusController {
       // encerrado, e uma reativação nesse intervalo vê a revogação e espera por
       // ela (a ativação é idempotente na mesma sessão e devolveria o
       // compartilhamento que está sendo revogado).
+      // Conta e sessão capturadas AGORA: se outra conta entrar enquanto grava,
+      // a intenção continua desta conta e nada sai em nome da outra.
+      const owner = revocationLedger.currentUserId();
       const entry = this.shareRevocation(shareId);
       const attempt = (async () => {
-        await revocationLedger.add(entry);
-        await attemptRevocations(this.api, [entry], { direct: true });
+        await revocationLedger.add(entry, owner);
+        await attemptRevocations(this.api, [entry], { direct: true, owner });
       })();
       this.revocationInFlight = attempt;
       await attempt;
@@ -754,23 +757,29 @@ const REVOCATION_BATCH_SIZE = 50;
  * - do aparelho inteiro: a resposta 200 do servidor.
  * Qualquer erro (rede, 5xx, 401, 403, 404 de rota ou proxy, 409 de conta
  * diferente, 400) mantém a intenção: ausência de acesso NÃO é confirmação.
- * A conta que registrou viaja no pedido (`ownerUserId`) e a resposta só é
- * aplicada se ela ainda for a conta atual do registro.
+ * A conta que registrou (`owner`, capturada quando a operação começou) viaja
+ * no pedido (`ownerUserId`) e a resposta só é aplicada a ela. Antes de CADA
+ * pedido a conta vinculada é conferida: se outra conta entrou (ou houve
+ * logout), nada mais sai — o token agora seria o de outra conta. A intenção
+ * fica no registro da conta dona para quando ela voltar.
  */
 async function attemptRevocations(
   api: RevocationApi,
   entries: Revocation[],
-  options: { direct?: boolean } = {},
+  options: { direct?: boolean; owner: string | null },
 ): Promise<void> {
-  // Sem conta vinculada ao registro (janela antes do vínculo): a parada
-  // imediata ainda vai ao servidor; só o reenvio durável depende da conta.
-  const owner = revocationLedger.currentUserId();
+  // Sem conta vinculada (janela antes do vínculo): a parada imediata ainda vai
+  // ao servidor enquanto nenhuma conta for vinculada; só o reenvio durável
+  // depende da conta.
+  const { owner } = options;
+  const sameAccount = () => revocationLedger.currentUserId() === owner;
   const shares = entries.filter((entry): entry is ShareRevocation => entry.type === "share");
   // Parada imediata (o controller acabou de parar): rota da atividade, e só o
   // 200 dela remove a pendência — qualquer erro deixa para o reenvio em lote.
   const direct = options.direct === true || !api.revokeDeviceStatusShares;
   if (direct && api.stopDeviceStatus) {
     for (const entry of shares) {
+      if (!sameAccount()) return;
       try {
         await api.stopDeviceStatus(entry.kind, entry.activityId, entry.shareId);
       } catch {
@@ -783,6 +792,7 @@ async function attemptRevocations(
   for (let i = 0; !direct && i < shares.length; i += REVOCATION_BATCH_SIZE) {
     const batch = shares.slice(i, i + REVOCATION_BATCH_SIZE);
     if (!api.revokeDeviceStatusShares) break;
+    if (!sameAccount()) return;
     let results: Array<{ shareId: string; outcome: string }>;
     try {
       const response = await api.revokeDeviceStatusShares({
@@ -807,6 +817,7 @@ async function attemptRevocations(
   }
   for (const entry of entries) {
     if (entry.type !== "device" || !api.stopDeviceStatusForThisDevice) continue;
+    if (!sameAccount()) return;
     try {
       await api.stopDeviceStatusForThisDevice({
         ...(entry.sessionId ? { sourceSessionId: entry.sessionId } : {}),
@@ -820,21 +831,24 @@ async function attemptRevocations(
   }
 }
 
-let reconcileInFlight: Promise<void> | null = null;
+let reconcileInFlight: { owner: string | null; round: Promise<void> } | null = null;
 
 /**
  * Reenvia as revogações pendentes da conta atual. Disparado por eventos
  * (ativar, voltar ao app, reconectar, login) — nunca por timer, então não há
  * laço de tentativas: cada intenção é tentada no máximo uma vez por rodada,
- * inclusive as registradas DURANTE a rodada. Chamadas concorrentes esperam a
- * mesma rodada.
+ * inclusive as registradas DURANTE a rodada. Chamadas concorrentes DA MESMA
+ * conta esperam a mesma rodada; a rodada de outra conta para sozinha e não é
+ * reaproveitada. A conta da rodada é a do momento da chamada: se outra entrar
+ * enquanto o registro carrega, a rodada não envia nada.
  */
 export function reconcileRevocations(api: RevocationApi): Promise<void> {
-  if (reconcileInFlight) return reconcileInFlight;
-  const round = (async () => {
+  const owner = revocationLedger.currentUserId();
+  if (reconcileInFlight && reconcileInFlight.owner === owner) return reconcileInFlight.round;
+  const flight = { owner, round: Promise.resolve() };
+  flight.round = (async () => {
     try {
       await revocationLedger.whenReady();
-      const owner = revocationLedger.currentUserId();
       const attempted = new Set<string>();
       const keyOf = (entry: Revocation) =>
         entry.type === "share" ? `s:${entry.shareId}` : `d:${entry.sessionId ?? "-"}`;
@@ -843,14 +857,14 @@ export function reconcileRevocations(api: RevocationApi): Promise<void> {
         const fresh = revocationLedger.list().filter((entry) => !attempted.has(keyOf(entry)));
         if (fresh.length === 0) break;
         for (const entry of fresh) attempted.add(keyOf(entry));
-        await attemptRevocations(api, fresh);
+        await attemptRevocations(api, fresh, { owner });
       }
     } finally {
-      reconcileInFlight = null;
+      if (reconcileInFlight === flight) reconcileInFlight = null;
     }
   })();
-  reconcileInFlight = round;
-  return round;
+  reconcileInFlight = flight;
+  return flight.round;
 }
 
 /**
@@ -863,22 +877,33 @@ export async function revokeAllDeviceStatusForThisDevice(
   api: RevocationApi,
   now: number = estimatedServerNow(),
 ): Promise<void> {
+  // Conta e sessão de QUEM desligou, capturadas antes de qualquer espera: se
+  // outra conta entrar enquanto o registro carrega ou grava, esta revogação
+  // continua sendo da conta e da sessão originais (Codex P2).
+  const owner = revocationLedger.currentUserId();
+  const sessionId = revocationLedger.currentSessionId();
   // A coleta para NA HORA: `stop` remove timers e ouvintes de forma síncrona,
   // antes de qualquer espera do armazenamento (que pode estar lento). Cada
   // controller grava a própria revogação antes de chamar o servidor.
   const stopping = stopAllDeviceStatus({ notifyBackend: true });
-  // Registro síncrono quando já carregado: uma ativação logo em seguida já vê
-  // a revogação pendente.
-  if (!revocationLedger.isReady()) await revocationLedger.whenReady();
-  await revocationLedger.add({
-    type: "device",
-    sessionId: revocationLedger.currentSessionId(),
-    // Folga para o erro do relógio estimado: enquanto esta revogação estiver
-    // pendente, nenhuma ativação nesta sessão acontece (ver `start`).
-    startedBefore: new Date(now + DEVICE_REVOCATION_CLOCK_TOLERANCE_MS).toISOString(),
-    createdAt: new Date(now).toISOString(),
-  });
+  // Registrada na hora, mesmo com o registro ainda carregando (a leitura soma
+  // o que já estava gravado): uma ativação logo em seguida já vê a revogação.
+  const recording = revocationLedger.add(
+    {
+      type: "device",
+      sessionId,
+      // Folga para o erro do relógio estimado: enquanto esta revogação estiver
+      // pendente, nenhuma ativação nesta sessão acontece (ver `start`).
+      startedBefore: new Date(now + DEVICE_REVOCATION_CLOCK_TOLERANCE_MS).toISOString(),
+      createdAt: new Date(now).toISOString(),
+    },
+    owner,
+  );
+  await recording;
   await stopping;
+  // Outra conta (ou nenhuma) entrou nesse meio-tempo: a intenção ficou gravada
+  // para a conta original e só ela a reenvia, quando voltar.
+  if (!owner || revocationLedger.currentUserId() !== owner) return;
   // Só depois de gravada a intenção do aparelho inteiro.
   await reconcileRevocations(api);
 }

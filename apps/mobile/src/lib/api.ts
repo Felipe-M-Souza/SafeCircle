@@ -1,4 +1,5 @@
 import { API_BASE_URL } from "../config";
+import { accessTokenIdentity } from "./jwt";
 import { noteServerDate } from "./server-clock";
 
 /**
@@ -164,6 +165,16 @@ async function parse<T>(response: Response): Promise<T> {
   }
 
   return data as T;
+}
+
+/**
+ * O token renovado é da mesma conta do pedido original? Pedido feito sem token
+ * não tem conta a preservar.
+ */
+function sameAccount(original: string | null, renewed: string): boolean {
+  if (!original) return true;
+  const before = accessTokenIdentity(original)?.sub ?? null;
+  return before !== null && before === (accessTokenIdentity(renewed)?.sub ?? null);
 }
 
 async function doFetch<T>(path: string, init: RequestInit): Promise<T> {
@@ -491,8 +502,9 @@ export function createApiClient(bridge?: AuthBridge) {
     body?: unknown,
     options: AuthedOptions = {},
     retry = true,
+    renewedToken?: string,
   ): Promise<T> {
-    const token = bridge?.getAccessToken() ?? null;
+    const token = renewedToken ?? bridge?.getAccessToken() ?? null;
     try {
       return await doFetch<T>(path, {
         method,
@@ -505,8 +517,10 @@ export function createApiClient(bridge?: AuthBridge) {
     } catch (error) {
       if (error instanceof ApiError && error.status === 401 && retry && bridge) {
         const refreshed = await bridge.refreshAccessToken();
-        if (refreshed) {
-          return authed<T>(method, path, body, options, false);
+        // Só repete pela MESMA conta, com o token renovado: se outra conta
+        // entrou enquanto renovava, o pedido antigo nunca sai em nome dela.
+        if (refreshed && sameAccount(token, refreshed)) {
+          return authed<T>(method, path, body, options, false, refreshed);
         }
       }
       throw error;

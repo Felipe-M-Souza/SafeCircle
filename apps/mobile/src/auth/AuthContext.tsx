@@ -42,8 +42,15 @@ export function AuthProvider({ children, beforeSignOut }: AuthProviderProps): Re
   const accessTokenRef = useRef<string | null>(null);
   const refreshingRef = useRef<Promise<string | null> | null>(null);
   const clientRef = useRef<ApiClient | null>(null);
+  /**
+   * Muda a cada login e logout. Uma renovação começada antes (de outra conta
+   * ou de uma sessão encerrada) nunca aplica o resultado depois da troca.
+   */
+  const sessionEpochRef = useRef(0);
 
   const clearSession = useCallback(async () => {
+    sessionEpochRef.current += 1;
+    refreshingRef.current = null;
     accessTokenRef.current = null;
     setAccessTokenVersion((version) => version + 1);
     await secureStorage.clearRefreshToken();
@@ -56,24 +63,32 @@ export function AuthProvider({ children, beforeSignOut }: AuthProviderProps): Re
     if (refreshingRef.current) {
       return refreshingRef.current;
     }
-    const promise = (async () => {
+    const epoch = sessionEpochRef.current;
+    const stale = () => epoch !== sessionEpochRef.current;
+    let promise: Promise<string | null> | null = null;
+    promise = (async () => {
       const client = clientRef.current!;
       const refreshToken = await secureStorage.getRefreshToken();
+      if (stale()) return null;
       if (!refreshToken) {
         await clearSession();
         return null;
       }
       try {
         const tokens = await client.refresh(refreshToken);
+        // Outra conta entrou (ou houve logout) durante a renovação: o
+        // resultado é da sessão anterior e não substitui nada da atual.
+        if (stale()) return null;
         accessTokenRef.current = tokens.accessToken;
         setAccessTokenVersion((version) => version + 1);
         await secureStorage.setRefreshToken(tokens.refreshToken);
         return tokens.accessToken;
       } catch {
-        await clearSession();
+        // Falha da sessão anterior nunca desconecta a conta que entrou depois.
+        if (!stale()) await clearSession();
         return null;
       } finally {
-        refreshingRef.current = null;
+        if (refreshingRef.current === promise) refreshingRef.current = null;
       }
     })();
     refreshingRef.current = promise;
@@ -90,6 +105,8 @@ export function AuthProvider({ children, beforeSignOut }: AuthProviderProps): Re
 
   const applySession = useCallback(
     async (accessToken: string, refreshToken: string, nextUser: AuthUser) => {
+      sessionEpochRef.current += 1;
+      refreshingRef.current = null;
       accessTokenRef.current = accessToken;
       setAccessTokenVersion((version) => version + 1);
       await secureStorage.setRefreshToken(refreshToken);

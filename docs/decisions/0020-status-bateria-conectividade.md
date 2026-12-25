@@ -256,6 +256,34 @@ fechado ou instabilidade do SafeCircle.
     (`DEVICE_STATUS_ACCOUNT_MISMATCH`) mantêm a intenção — ausência de acesso
     não é confirmação de revogação. A resposta só é aplicada se a conta do
     registro ainda for a que enviou;
+  - **identidade imutável (revisão Codex P2 de 2026-12-25):** a conta e a
+    sessão de uma revogação são capturadas quando ela começa — antes de
+    qualquer espera do registro, do armazenamento ou da rede — e nunca mudam.
+    Desligar "Bateria e conexão" enquanto o registro ainda carrega registra a
+    revogação na hora, para a conta e a sessão de quem desligou. Se outra
+    conta entrar (ou houver logout) antes de terminar:
+    1. a intenção é gravada só no armazenamento da conta original, nunca na
+       memória nem no registro da conta nova;
+    2. antes de **cada** pedido ao servidor a conta vinculada é conferida; se
+       mudou, nada mais sai (o token seria o da outra conta). Um pedido que já
+       estava em voo pode terminar, e a resposta só vale para a conta dona;
+    3. a conta original reenvia a intenção quando voltar, com a sessão
+       original; a conta nova não herda nem envia nada dela, e os
+       compartilhamentos dela continuam;
+    4. a rodada de reenvio é por conta: a de uma conta que saiu não é
+       reaproveitada pela que entrou.
+       Limite: se o armazenamento seguro estiver indisponível e a conta mudar
+       antes de o servidor confirmar, a intenção da conta original (que só
+       existia em memória) se perde; a coleta já parou, e o servidor marca o
+       compartilhamento como sem comunicação recente. Nunca é enviada pela
+       outra conta;
+  - **renovação de token:** um pedido recusado com 401 só é repetido se o
+    token renovado for da **mesma conta** do pedido original; uma renovação
+    começada antes de logout ou de troca de conta é descartada (não substitui
+    o token nem o refresh token da conta atual, e uma falha dela não
+    desconecta a conta que entrou depois). O servidor continua sendo a
+    autoridade: `ownerUserId` diferente da conta do token é recusado (409) e a
+    parada por atividade exige ser dono da atividade;
   - **prioridade:** com revogação pendente da atividade (ou do aparelho), a
     ativação resolve a revogação primeiro e, sem rede, não ativa; a retomada
     automática fica bloqueada; o compartilhamento revogado nunca mais envia;
@@ -448,7 +476,10 @@ com teste determinístico, promessas controladas):
    conta, assim como o início automático e a repetição de uma ativação
    depois de reconectar; o reenvio leva `ownerUserId` (409 se diferente). Os
    compartilhamentos da sessão anterior são encerrados pelo logout
-   (`SIGNED_OUT`).
+   (`SIGNED_OUT`). A identidade de uma operação (conta e sessão) é capturada
+   quando ela começa e nunca muda: uma troca de conta não redireciona
+   revogação, reenvio, pedido repetido nem renovação de token da conta
+   anterior para a nova.
 6. **Nenhuma coleta fora de atividade autorizada.** O servidor aceita amostra
    só de compartilhamento `ACTIVE`, da sessão de origem, com a atividade
    aberta; o app para em qualquer recusa e a retomada exige atividade aberta.
@@ -461,20 +492,21 @@ com teste determinístico, promessas controladas):
 
 ### Pontos de entrada auditados
 
-| Ponto                                              | Cria? | Proteção contra operação obsoleta                                                                                                                                                              |
-| -------------------------------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| SOS convencional / discreto, Trajeto (automático)  | Sim   | `startAutomatically`: geração, conta, revogação e consentimento capturados antes da leitura; rechecados depois dela                                                                            |
-| Botão "Compartilhar" (ativação manual)             | Sim   | `start`: geração e conta revalidadas depois de cada espera; revogação pendente reconciliada antes                                                                                              |
-| "Usar este aparelho" (`replaceOtherSource`)        | Sim   | Igual à ativação manual, só por toque explícito                                                                                                                                                |
-| Retomada ao abrir a tela                           | Não   | `restore` (`restoreShareId`): servidor recusa sem criar; leitura posterior ao registro; revogação vista bloqueia                                                                               |
-| Recuperação de sequência (`DUPLICATE`)             | Não   | Só restaura o próprio; geração, estado, compartilhamento e conta revalidados; decide e para sem espera                                                                                         |
-| Reconexão / volta ao app (`resync`)                | Não\* | Só repete intenção ainda viva (`wanted`) e da mesma conta; toda parada a apaga                                                                                                                 |
-| Parada manual, fim da atividade, logout            | —     | Param antes de qualquer espera (o fim da atividade logo após a confirmação do servidor, sem esperar o realtime; o logout antes da rede); geração incrementada; revogação gravada antes da rede |
-| Exclusão de conta                                  | —     | Mesma parada do logout depois da exclusão confirmada; o registro da conta excluída é apagado em seguida                                                                                        |
-| Revogação offline / ativar e desligar em sequência | —     | Parada local imediata; revogação no registro durável; gerações e fila da preferência descartam o obsoleto                                                                                      |
-| "Bateria e conexão" desligado                      | —     | Decisão e revisão do consentimento mudam na hora; para tudo antes de gravar; revogação gravada antes da rede; preferência gravada em paralelo, com falha tratada à parte                       |
-| Limpeza de órfãos                                  | —     | Só em nome da conta que recebeu a resposta; nunca revoga o que a ativação atual adotou                                                                                                         |
-| Troca de conta                                     | —     | Respostas da conta anterior abandonadas; registro, início automático e reconexão exigem a mesma conta                                                                                          |
+| Ponto                                              | Cria? | Proteção contra operação obsoleta                                                                                                                                                               |
+| -------------------------------------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SOS convencional / discreto, Trajeto (automático)  | Sim   | `startAutomatically`: geração, conta, revogação e consentimento capturados antes da leitura; rechecados depois dela                                                                             |
+| Botão "Compartilhar" (ativação manual)             | Sim   | `start`: geração e conta revalidadas depois de cada espera; revogação pendente reconciliada antes                                                                                               |
+| "Usar este aparelho" (`replaceOtherSource`)        | Sim   | Igual à ativação manual, só por toque explícito                                                                                                                                                 |
+| Retomada ao abrir a tela                           | Não   | `restore` (`restoreShareId`): servidor recusa sem criar; leitura posterior ao registro; revogação vista bloqueia                                                                                |
+| Recuperação de sequência (`DUPLICATE`)             | Não   | Só restaura o próprio; geração, estado, compartilhamento e conta revalidados; decide e para sem espera                                                                                          |
+| Reconexão / volta ao app (`resync`)                | Não\* | Só repete intenção ainda viva (`wanted`) e da mesma conta; toda parada a apaga                                                                                                                  |
+| Parada manual, fim da atividade, logout            | —     | Param antes de qualquer espera (o fim da atividade logo após a confirmação do servidor, sem esperar o realtime; o logout antes da rede); geração incrementada; revogação gravada antes da rede  |
+| Exclusão de conta                                  | —     | Mesma parada do logout depois da exclusão confirmada; o registro da conta excluída é apagado em seguida                                                                                         |
+| Revogação offline / ativar e desligar em sequência | —     | Parada local imediata; revogação no registro durável; gerações e fila da preferência descartam o obsoleto                                                                                       |
+| "Bateria e conexão" desligado                      | —     | Decisão e revisão do consentimento mudam na hora; para tudo antes de gravar; revogação gravada antes da rede; preferência gravada em paralelo, com falha tratada à parte                        |
+| Limpeza de órfãos                                  | —     | Só em nome da conta que recebeu a resposta; nunca revoga o que a ativação atual adotou                                                                                                          |
+| Troca de conta                                     | —     | Respostas da conta anterior abandonadas; registro, início automático e reconexão exigem a mesma conta; revogações gravadas só para a conta original e nunca enviadas com o token de outra conta |
+| Renovação de token / pedido repetido depois de 401 | —     | Só repete com token renovado da mesma conta; renovação começada antes de logout ou troca de conta é descartada                                                                                  |
 
 \* Repete a ativação que a pessoa (ou o início automático) já autorizou e que
 falhou por rede; nunca começa uma intenção nova.

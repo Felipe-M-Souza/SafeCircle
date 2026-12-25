@@ -1,6 +1,7 @@
 import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import type { DeviceStatusActivityKind } from "../lib/api";
+import { accessTokenIdentity } from "../lib/jwt";
 
 /**
  * Registro DURÁVEL das revogações ainda não confirmadas pelo servidor
@@ -305,10 +306,26 @@ class RevocationLedger {
     return this.entries.some((entry) => entry.type === "device");
   }
 
-  /** Registra (idempotente) e grava ANTES de qualquer tentativa de rede. */
-  async add(entry: Revocation): Promise<void> {
-    const userId = this.userId;
-    if (!userId) return;
+  /**
+   * Registra (idempotente) e grava ANTES de qualquer tentativa de rede, sempre
+   * para `ownerUserId` — a conta que pediu, capturada quando a operação
+   * começou. Se outra conta (ou nenhuma) estiver vinculada agora, a intenção
+   * vai só para o armazenamento da conta dona: nunca para a memória da atual.
+   */
+  async add(entry: Revocation, ownerUserId: string | null = this.userId): Promise<void> {
+    if (!ownerUserId) return;
+    if (ownerUserId !== this.userId) {
+      await this.enqueue(() =>
+        this.writeDetached({
+          userId: ownerUserId,
+          sessionId: entry.sessionId,
+          entries: [entry],
+          complete: false,
+        }),
+      );
+      return;
+    }
+    const userId = ownerUserId;
     this.entries = [...this.entries.filter((existing) => !sameIntent(existing, entry)), entry];
     this.notify();
     await this.persist(userId);
@@ -546,36 +563,5 @@ export const revocationLedger = new RevocationLedger();
  * a revogação à sessão. O token em si nunca é guardado.
  */
 export function sessionIdFromAccessToken(token: string | null | undefined): string | null {
-  if (!token) return null;
-  const payload = token.split(".")[1];
-  if (!payload) return null;
-  try {
-    const json = decodeBase64Url(payload);
-    const sid = (JSON.parse(json) as { sid?: unknown }).sid;
-    return typeof sid === "string" && UUID.test(sid) ? sid : null;
-  } catch {
-    return null;
-  }
-}
-
-const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-function decodeBase64Url(input: string): string {
-  const base64 = input.replace(/-/g, "+").replace(/_/g, "/");
-  let bits = 0;
-  let value = 0;
-  let output = "";
-  for (const char of base64) {
-    if (char === "=") break;
-    const index = ALPHABET.indexOf(char);
-    if (index < 0) throw new Error("base64 inválido");
-    value = (value << 6) | index;
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      output += String.fromCharCode((value >> bits) & 0xff);
-    }
-  }
-  // O payload do JWT é ASCII (ids e números); não precisa de UTF-8 completo.
-  return output;
+  return accessTokenIdentity(token)?.sid ?? null;
 }
