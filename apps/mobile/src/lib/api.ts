@@ -730,15 +730,25 @@ export function createApiClient(bridge?: AuthBridge) {
     },
 
     // --- Status de bateria e conectividade (ADR 0020) ---
+    /**
+     * Ativa. Com `restoreShareId`, só RESTAURA esse compartilhamento se ainda
+     * estiver ativo nesta sessão (retomada automática) — nunca cria; senão 409
+     * `DEVICE_STATUS_NOT_RESTORABLE`.
+     */
     startDeviceStatus(
       kind: DeviceStatusActivityKind,
       id: string,
       replaceOtherSource = false,
+      restoreShareId?: string,
     ): Promise<DeviceStatusStart> {
       return authed<DeviceStatusStart>(
         "POST",
         `${deviceStatusPath(kind, id)}/start`,
-        replaceOtherSource ? { replaceOtherSource: true } : {},
+        restoreShareId !== undefined
+          ? { restoreShareId }
+          : replaceOtherSource
+            ? { replaceOtherSource: true }
+            : {},
       );
     },
     sendDeviceStatus(

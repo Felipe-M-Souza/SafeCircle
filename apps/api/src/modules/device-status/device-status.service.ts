@@ -388,10 +388,19 @@ export async function startDeviceStatus(
         .from(activityDeviceStatus)
         .where(and(eq(activityColumn(ref.kind), ref.id), eq(activityDeviceStatus.status, "ACTIVE")))
         .for("update");
-      if (current) {
-        if (current.sourceSessionId === auth.sessionId && current.userId === auth.userId) {
+      const ownedHere =
+        current?.sourceSessionId === auth.sessionId && current?.userId === auth.userId;
+      // Restauração (retomada automática): só o MESMO compartilhamento, ainda
+      // ativo nesta sessão. Revogado, encerrado, trocado ou de outro aparelho
+      // → nada é criado; voltar a compartilhar exige ativação explícita.
+      if (input.restoreShareId !== undefined) {
+        if (current && ownedHere && current.id === input.restoreShareId) {
           return startResult(current, now, false, params);
         }
+        throw errors.deviceStatusNotRestorable();
+      }
+      if (current) {
+        if (ownedHere) return startResult(current, now, false, params);
         if (input.replaceOtherSource !== true) throw errors.deviceStatusOtherSource();
         await stopSharesWhere(tx, eq(activityDeviceStatus.id, current.id), "REPLACED", {
           actorUserId: auth.userId,

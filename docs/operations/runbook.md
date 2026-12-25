@@ -792,6 +792,9 @@ ação operacional; a amostra antiga fica STALE em 2 min e some em 24 h. O
 reenvio do registro chega como `POST /me/device-status/stop` com `shareIds`;
 `409 DEVICE_STATUS_ACCOUNT_MISMATCH` em volume indica troca de conta no
 aparelho durante o reenvio (a intenção é mantida e reenviada pela conta certa).
+`409 DEVICE_STATUS_NOT_RESTORABLE` é esperado: a retomada automática pediu um
+compartilhamento que já não está ativo (revogado, encerrado ou trocado) e
+nada foi criado; a pessoa precisa ativar de novo pelo botão.
 
 ### 17.5 Retenção
 

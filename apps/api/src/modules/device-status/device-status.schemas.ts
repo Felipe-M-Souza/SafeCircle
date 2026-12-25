@@ -11,13 +11,25 @@ import { z } from "zod";
 
 export const chargingStateValues = ["CHARGING", "FULL", "NOT_CHARGING", "UNKNOWN"] as const;
 
-export const startDeviceStatusSchema = z.strictObject({
-  /**
-   * Troca explícita de aparelho: encerra o compartilhamento de outra origem
-   * (outro aparelho da mesma conta) e passa a aceitar só este.
-   */
-  replaceOtherSource: z.boolean().optional(),
-});
+export const startDeviceStatusSchema = z
+  .strictObject({
+    /**
+     * Troca explícita de aparelho: encerra o compartilhamento de outra origem
+     * (outro aparelho da mesma conta) e passa a aceitar só este.
+     */
+    replaceOtherSource: z.boolean().optional(),
+    /**
+     * Retomada automática: só RESTAURA este compartilhamento se ele ainda
+     * estiver ativo para a sessão e a conta atuais. Nunca cria nem troca
+     * aparelho; senão 409 DEVICE_STATUS_NOT_RESTORABLE. Criar exige pedido
+     * explícito (sem este campo).
+     */
+    restoreShareId: z.string().uuid("Compartilhamento inválido.").optional(),
+  })
+  .refine((value) => !(value.restoreShareId && value.replaceOtherSource), {
+    message: "Restaurar não troca de aparelho.",
+    path: ["restoreShareId"],
+  });
 
 export const deviceStatusSampleSchema = z.strictObject({
   shareId: z.string().uuid("Compartilhamento inválido."),

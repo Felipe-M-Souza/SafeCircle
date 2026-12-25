@@ -871,6 +871,50 @@ describe("Aparelhos, sessões e conta", () => {
     });
   });
 
+  it("(Codex P1) restauração só devolve o compartilhamento ainda ativo desta sessão; nunca cria", async () => {
+    const alertId = await createSos();
+    const shareId = await share(owner, "alerts", alertId);
+    await send(owner, "alerts", alertId, { ...sample({ shareId }), sequence: 7 });
+
+    // Ainda ativo nesta sessão: devolve o mesmo, sem criar nem auditar.
+    const auditsBefore = (await outboxRows(cleaner.sql)).length;
+    const restored = await start(owner, "alerts", alertId, { restoreShareId: shareId });
+    expect(restored.statusCode, restored.payload).toBe(200);
+    expect(restored.json()).toMatchObject({ shareId, lastSequence: 7 });
+    expect((await outboxRows(cleaner.sql)).length).toBe(auditsBefore);
+
+    // Revogado: a restauração é recusada e nada nasce.
+    expect((await stop(owner, "alerts", alertId, { shareId })).statusCode).toBe(200);
+    const refused = await start(owner, "alerts", alertId, { restoreShareId: shareId });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().code).toBe("DEVICE_STATUS_NOT_RESTORABLE");
+    expect((await rowsFor(alertId)).map((row) => row.status)).toEqual(["STOPPED"]);
+
+    // Id de outro (ou inexistente) também não cria.
+    const unknown = await start(owner, "alerts", alertId, {
+      restoreShareId: "0f0f0f0f-0000-4000-8000-000000000099",
+    });
+    expect(unknown.statusCode).toBe(409);
+    expect((await rowsFor(alertId)).filter((row) => row.status === "ACTIVE")).toEqual([]);
+
+    // Outro aparelho da mesma conta ativo: não restaura nem troca.
+    const other = await loginAgain(owner);
+    const otherShare = await share(other, "alerts", alertId);
+    const notHere = await start(owner, "alerts", alertId, { restoreShareId: otherShare });
+    expect(notHere.statusCode).toBe(409);
+    expect(notHere.json().code).toBe("DEVICE_STATUS_NOT_RESTORABLE");
+    expect((await read(other, "alerts", alertId)).json().viewer.shareId).toBe(otherShare);
+
+    // Restaurar nunca troca de aparelho; criar de novo só com pedido explícito.
+    const both = await start(owner, "alerts", alertId, {
+      restoreShareId: otherShare,
+      replaceOtherSource: true,
+    });
+    expect(both.statusCode).toBe(400);
+    const explicit = await start(owner, "alerts", alertId, { replaceOtherSource: true });
+    expect(explicit.statusCode).toBe(201);
+  });
+
   it("(17) logout encerra o compartilhamento da sessão e apaga a amostra", async () => {
     const alertId = await createSos();
     const shareId = await share(owner, "alerts", alertId);

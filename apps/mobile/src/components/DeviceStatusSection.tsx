@@ -45,6 +45,12 @@ interface Loaded {
   view: DeviceStatusView;
   /** Instante local (ms) em que a resposta chegou. */
   fetchedAtLocal: number;
+  /**
+   * Revisão do registro de revogações (desta conta, já carregado) quando a
+   * consulta COMEÇOU; nula se ainda não estava pronto. A retomada automática
+   * só confia numa leitura posterior a tudo que o registro já sabia.
+   */
+  ledgerRevisionAtFetch: number | null;
 }
 
 const TICK_MS = 1000;
@@ -71,6 +77,7 @@ function ActivityDeviceStatus({
   activityOpen,
 }: DeviceStatusSectionProps): React.JSX.Element | null {
   const { api, user } = useAuth();
+  const userId = user?.id ?? null;
   const t = strings.deviceStatus;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [hidden, setHidden] = useState(() => !isDeviceStatusSupportedHint());
@@ -93,11 +100,20 @@ function ActivityDeviceStatus({
   // Muda a cada notificação do registro (inclusive quando termina de carregar
   // ou recupera uma leitura): a retomada automática é reavaliada.
   const [ledgerRevision, setLedgerRevision] = useState(0);
+  const ledgerRevisionRef = useRef(0);
+  // Revogação (desta atividade ou do aparelho inteiro) vista nesta tela: a
+  // decisão de parar prevalece até a pessoa reabrir a atividade — confirmar a
+  // revogação (sair do registro) NÃO é consentimento novo.
+  const revocationSeen = useRef(false);
+  const refreshForResume = useRef(false);
   useEffect(() => {
     if (!isOwner) return undefined;
     const refresh = () => {
-      setRevocationPending(revocationLedger.hasActivityRevocation(kind, activityId));
-      setLedgerRevision((revision) => revision + 1);
+      const pending = revocationLedger.hasActivityRevocation(kind, activityId);
+      if (pending || revocationLedger.hasDeviceRevocation()) revocationSeen.current = true;
+      setRevocationPending(pending);
+      ledgerRevisionRef.current += 1;
+      setLedgerRevision(ledgerRevisionRef.current);
     };
     refresh();
     return revocationLedger.subscribe(refresh);
@@ -127,10 +143,15 @@ function ActivityDeviceStatus({
     lastLoadStartedAt.current = Date.now();
     if (locationRefresh.current) clearTimeout(locationRefresh.current);
     locationRefresh.current = null;
+    const ledgerRevisionAtFetch =
+      isOwner && revocationLedger.isReady() && revocationLedger.currentUserId() === userId
+        ? ledgerRevisionRef.current
+        : null;
     try {
       const view = await api.getDeviceStatus(kind, activityId);
       if (!current()) return;
-      setLoaded({ view, fetchedAtLocal: Date.now() });
+      refreshForResume.current = false;
+      setLoaded({ view, fetchedAtLocal: Date.now(), ledgerRevisionAtFetch });
       setViewerOffline(false);
       setHidden(false);
     } catch (error) {
@@ -152,7 +173,7 @@ function ActivityDeviceStatus({
       }
       setViewerOffline(true);
     }
-  }, [api, kind, activityId]);
+  }, [api, kind, activityId, isOwner, userId]);
 
   useEffect(() => {
     void load();
@@ -217,24 +238,44 @@ function ActivityDeviceStatus({
   }, []);
 
   // Mesma sessão já autorizou esta atividade (ex.: app reiniciado): retoma.
-  // Reavaliada quando o GET chega E quando o registro de revogações muda (ele
-  // pode terminar de carregar depois do GET). Uma tentativa por montagem.
+  // Retomada automática = RESTAURAR um compartilhamento que esta sessão já
+  // tinha autorizado e que o servidor ainda mantém ativo. Nunca é
+  // consentimento novo e nunca cria compartilhamento (o servidor recusa).
+  // Reavaliada quando a consulta chega e quando o registro muda; só confia
+  // numa leitura feita depois de o registro desta conta estar pronto e sem
+  // mudança desde então. Uma tentativa por montagem.
   useEffect(() => {
     if (!controller || !loaded || resumeTried.current || !activityOpen) return;
-    if (!loaded.view.viewer.shareId || !user?.id) return;
-    // O registro carregado precisa ser o DESTA conta.
-    const userId = user.id;
+    const shareId = loaded.view.viewer.shareId;
+    if (!shareId || !userId) return;
+    // Revogação vista nesta tela prevalece sobre qualquer leitura.
+    if (revocationSeen.current) return;
     const sameAccount = () => revocationLedger.currentUserId() === userId;
-    if (!sameAccount() || !controller.canAutoResume() || hasPendingDeviceRevocation()) return;
+    if (!sameAccount() || !revocationLedger.isReady()) return;
+    if (loaded.ledgerRevisionAtFetch !== ledgerRevisionRef.current) {
+      // Leitura anterior ao que o registro sabe agora: pede outra (uma por vez).
+      if (!refreshForResume.current) {
+        refreshForResume.current = true;
+        void load();
+      }
+      return;
+    }
+    if (!controller.canAutoResume() || hasPendingDeviceRevocation()) return;
     resumeTried.current = true;
+    const decidedAt = ledgerRevisionRef.current;
     // Só com o consentimento prévio ainda ligado: quem desligou "Bateria e
     // conexão" nunca vê a coleta voltar sozinha (o botão continua disponível).
     void isDeviceStatusSharingEnabled(userId).then((enabled) => {
-      if (enabled && mounted.current && sameAccount() && controller.canAutoResume()) {
-        void controller.start();
+      if (!enabled || !mounted.current || !sameAccount() || revocationSeen.current) return;
+      if (ledgerRevisionRef.current !== decidedAt) {
+        // O registro mudou enquanto lia a preferência: reavalia com leitura nova.
+        resumeTried.current = false;
+        void load();
+        return;
       }
+      if (controller.canAutoResume()) void controller.restore(shareId);
     });
-  }, [controller, loaded, activityOpen, user?.id, ledgerRevision]);
+  }, [controller, loaded, activityOpen, userId, ledgerRevision, load]);
 
   if (hidden) return null;
 

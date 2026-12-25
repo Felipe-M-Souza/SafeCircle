@@ -2,7 +2,9 @@ import { ApiError, type DeviceStatusStart } from "../../lib/api";
 import type { BatterySnapshot } from "../battery";
 import {
   DeviceStatusController,
+  getDeviceStatusController,
   resetDeviceStatusRegistry,
+  stopAllDeviceStatus,
   type DeviceStatusDeps,
 } from "../DeviceStatusController";
 import { revocationLedger, type LedgerStorage } from "../revocation-ledger";
@@ -280,5 +282,142 @@ describe("Ativação: recuperação × reativação explícita × órfãos", () 
     expect(await second).toBe(true);
     await flush();
     expect(revokedShareIds(api)).toEqual([S2]);
+  });
+});
+
+describe("Restauração nunca cria; operação antiga nunca altera a geração nova", () => {
+  beforeEach(async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date("2026-12-24T12:00:00.000Z"));
+    resetDeviceStatusRegistry();
+    revocationLedger.reset(memoryStorage());
+    await revocationLedger.bind(USER, SESSION);
+  });
+  afterEach(() => {
+    resetDeviceStatusRegistry();
+    jest.useRealTimers();
+  });
+
+  it("(Codex P2) limpeza do órfão termina DEPOIS da nova ativação explícita: não derruba a ativação nova", async () => {
+    const api = makeApi();
+    // A primeira chamada direta de revogação (a do órfão) fica pendurada.
+    let releaseOrphanStop: () => void = () => undefined;
+    api.stopDeviceStatus.mockImplementationOnce(
+      () => new Promise((resolve) => (releaseOrphanStop = () => resolve({ changed: true }))),
+    );
+    const controller = new DeviceStatusController("alert", "alert-1", api, deps());
+    const started = controller.start();
+    await flush();
+    api.pending.shift()?.resolve(S1);
+    await started;
+    await flush();
+    api.sendDeviceStatus.mockResolvedValueOnce({
+      result: "DUPLICATE",
+      receivedAt: null,
+      serverNow: new Date().toISOString(),
+    });
+    await jest.advanceTimersByTimeAsync(30_000);
+    await flush();
+    // Recuperação ainda atual recebe OUTRO compartilhamento → limpeza do órfão.
+    api.pending.shift()?.resolve(S2);
+    await flush();
+
+    // A pessoa para e reativa explicitamente enquanto a limpeza espera.
+    await controller.stop({ notifyBackend: true });
+    const restarting = controller.start();
+    await flush();
+    api.pending.shift()?.resolve(S3);
+    expect(await restarting).toBe(true);
+    await flush();
+    expect(controller.getSnapshot().state).toBe("ACTIVE");
+    const attached = controller.attachedCount();
+    expect(attached).toBeGreaterThan(0);
+
+    releaseOrphanStop(); // a limpeza antiga finalmente termina
+    await flush();
+    expect(controller.getSnapshot().state).toBe("ACTIVE");
+    expect(controller.attachedCount()).toBe(attached);
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(controller.getSnapshot().state).toBe("ACTIVE");
+  });
+
+  it("restaurar: só adota o compartilhamento pedido; servidor recusa → fica parado sem criar nem tentar de novo", async () => {
+    const api = makeApi();
+    const controller = new DeviceStatusController("alert", "alert-1", api, deps());
+    const restoring = controller.restore(S1);
+    await flush();
+    expect(api.startDeviceStatus).toHaveBeenLastCalledWith("alert", "alert-1", false, S1);
+    api.pending.shift()?.reject(new ApiError("DEVICE_STATUS_NOT_RESTORABLE", "x", 409));
+    expect(await restoring).toBe(false);
+    expect(controller.getSnapshot().state).toBe("IDLE");
+    expect(revocationLedger.list()).toEqual([]);
+    // Reconexão não transforma a restauração recusada em ativação nova.
+    await controller.resync();
+    await flush();
+    expect(api.startDeviceStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('restaurar sem rede: não fica "querendo" ativar (reconexão não cria compartilhamento)', async () => {
+    const api = makeApi();
+    const controller = new DeviceStatusController("alert", "alert-1", api, deps());
+    const restoring = controller.restore(S1);
+    await flush();
+    api.pending.shift()?.reject(new ApiError("NETWORK", "offline", 0));
+    expect(await restoring).toBe(false);
+    await controller.resync();
+    await flush();
+    expect(api.startDeviceStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("restaurar e o servidor devolver OUTRO compartilhamento (API antiga): não adota e revoga", async () => {
+    const api = makeApi();
+    const controller = new DeviceStatusController("alert", "alert-1", api, deps());
+    const restoring = controller.restore(S1);
+    await flush();
+    api.pending.shift()?.resolve(S2);
+    expect(await restoring).toBe(false);
+    await flush();
+    expect(controller.getSnapshot().state).toBe("IDLE");
+    expect(revokedShareIds(api)).toEqual([S2]);
+  });
+
+  it("recuperação (DUPLICATE) só restaura: pede o próprio compartilhamento e, se recusado, para sem criar", async () => {
+    const api = makeApi();
+    const controller = new DeviceStatusController("alert", "alert-1", api, deps());
+    const started = controller.start();
+    await flush();
+    api.pending.shift()?.resolve(S1);
+    await started;
+    await flush();
+    api.sendDeviceStatus.mockResolvedValueOnce({
+      result: "DUPLICATE",
+      receivedAt: null,
+      serverNow: new Date().toISOString(),
+    });
+    await jest.advanceTimersByTimeAsync(30_000);
+    await flush();
+    expect(api.startDeviceStatus).toHaveBeenLastCalledWith("alert", "alert-1", false, S1);
+    api.pending.shift()?.reject(new ApiError("DEVICE_STATUS_NOT_RESTORABLE", "x", 409));
+    await flush();
+    expect(controller.getSnapshot().state).toBe("STOPPED");
+    expect(api.startDeviceStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it("troca de conta com ativação pendente: a resposta não ativa nem mexe no registro da conta nova", async () => {
+    const api = makeApi();
+    const controller = getDeviceStatusController("alert", "alert-1", api, deps());
+    const starting = controller.start();
+    await flush();
+    const response = api.pending.shift() as Deferred;
+    // Logout e login com outra conta enquanto a resposta não chega.
+    await stopAllDeviceStatus({ notifyBackend: false });
+    await revocationLedger.bind("22222222-2222-4222-8222-222222222222", SESSION);
+    response.resolve(S2);
+    expect(await starting).toBe(false);
+    await flush();
+    expect(controller.getSnapshot().state).not.toBe("ACTIVE");
+    // Nada é registrado nem enviado em nome da conta nova.
+    expect(revocationLedger.list()).toEqual([]);
+    expect(revokedShareIds(api)).toEqual([]);
   });
 });

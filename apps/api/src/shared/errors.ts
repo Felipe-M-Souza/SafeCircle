@@ -64,6 +64,7 @@ export type ErrorCode =
   | "DEVICE_STATUS_NOT_ACTIVE"
   | "DEVICE_STATUS_TOO_FREQUENT"
   | "DEVICE_STATUS_ACCOUNT_MISMATCH"
+  | "DEVICE_STATUS_NOT_RESTORABLE"
   // Phase 7 — Check-in de Segurança
   | "CHECKIN_NOT_FOUND"
   | "CHECKIN_ALREADY_ACTIVE"
@@ -230,6 +231,13 @@ export const errors = {
       "DEVICE_STATUS_ACCOUNT_MISMATCH",
       409,
       "A revogação pertence a outra conta deste aparelho.",
+    ),
+  /** Restauração pedida, mas o compartilhamento não está mais ativo nesta sessão. */
+  deviceStatusNotRestorable: () =>
+    new AppError(
+      "DEVICE_STATUS_NOT_RESTORABLE",
+      409,
+      "Este compartilhamento de bateria e conexão não está mais ativo.",
     ),
   deviceStatusTooFrequent: () =>
     new AppError(

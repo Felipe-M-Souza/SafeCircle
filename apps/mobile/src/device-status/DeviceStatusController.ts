@@ -125,7 +125,7 @@ export class DeviceStatusController {
    * decide é a ativação em curso — adota um deles e revoga o resto; se falhar
    * ou for interrompida, revoga todos. Nunca sobra compartilhamento sem dono.
    */
-  private unclaimedShares = new Set<string>();
+  private unclaimedShares = new Map<string, string | null>();
   private interval: ReturnType<typeof setInterval> | null = null;
   private detachers: Array<() => void> = [];
 
@@ -177,24 +177,46 @@ export class DeviceStatusController {
   }
 
   /**
+   * Retomada automática: só RESTAURA `shareId` se ele ainda estiver ativo
+   * nesta sessão (o servidor confere). Nunca cria compartilhamento, nunca
+   * troca de aparelho e, se não der, não fica "querendo" ativar: voltar a
+   * compartilhar exige toque explícito (`start`).
+   */
+  restore(shareId: string): Promise<boolean> {
+    return this.start({ restoreShareId: shareId });
+  }
+
+  /**
    * Ativa (consentimento já dado). Nunca lança: qualquer falha vira estado.
    * `replaceOtherSource` só por ação explícita da pessoa ("usar este aparelho").
    */
-  async start(options: { replaceOtherSource?: boolean } = {}): Promise<boolean> {
+  async start(
+    options: { replaceOtherSource?: boolean; restoreShareId?: string } = {},
+  ): Promise<boolean> {
     if (this.isActive() || this.snapshot.state === "STARTING") return this.isActive();
     if (!isDeviceStatusSupportedHint(this.now())) {
       this.update({ state: "UNSUPPORTED" });
       return false;
     }
+    const restoring = options.restoreShareId !== undefined;
     this.wanted = true;
     const generation = ++this.startGeneration;
     const superseded = () => generation !== this.startGeneration;
+    // Conta dona desta tentativa: outra conta no meio invalida a resposta.
+    const owner = revocationLedger.currentUserId();
+    const otherAccount = () => revocationLedger.currentUserId() !== owner;
     this.update({ state: "STARTING", degraded: false });
     // O registro durável precisa estar carregado: pode haver revogação de antes
     // de o app ser encerrado.
     if (!revocationLedger.isReady()) {
       await revocationLedger.whenReady();
       if (superseded() || !this.wanted) return false;
+    }
+    // Restauração: uma revogação (pendente ou em voo) sempre prevalece — não
+    // reconcilia para depois restaurar.
+    if (restoring && (this.revocationInFlight || this.hasBlockingRevocation())) {
+      this.giveUpRestore();
+      return false;
     }
     // Revogação em voo: espera a resposta antes de qualquer outra coisa.
     if (this.revocationInFlight) {
@@ -217,15 +239,35 @@ export class DeviceStatusController {
     let response;
     const startSentAt = this.now();
     try {
-      response = await this.api.startDeviceStatus(
-        this.kind,
-        this.activityId,
-        options.replaceOtherSource === true,
-      );
+      response =
+        options.restoreShareId !== undefined
+          ? await this.api.startDeviceStatus(
+              this.kind,
+              this.activityId,
+              false,
+              options.restoreShareId,
+            )
+          : await this.api.startDeviceStatus(
+              this.kind,
+              this.activityId,
+              options.replaceOtherSource === true,
+            );
     } catch (error) {
       // Tentativa superada (parou ou ativou de novo): o erro dela não vale mais.
       if (superseded()) return false;
+      if (otherAccount()) {
+        this.abandonForOtherAccount();
+        return false;
+      }
       this.settleUnclaimed(null);
+      if (restoring) {
+        // Restauração recusada (revogado, encerrado, outro aparelho), sem rede
+        // ou qualquer erro: não insiste e não vira intenção de ativar.
+        const unsupported = isUnsupportedError(error);
+        if (unsupported) markDeviceStatusUnsupported(this.now());
+        this.giveUpRestore(unsupported ? "UNSUPPORTED" : "IDLE");
+        return false;
+      }
       if (isUnsupportedError(error)) {
         markDeviceStatusUnsupported(this.now());
         this.wanted = false;
@@ -243,10 +285,23 @@ export class DeviceStatusController {
       }
       return false;
     }
+    // Outra conta entrou: nada desta tentativa é adotado nem revogado em nome
+    // dela (o logout já encerrou os compartilhamentos da sessão antiga).
+    if (otherAccount()) {
+      if (!superseded()) this.abandonForOtherAccount();
+      return false;
+    }
     // Tentativa superada (a pessoa parou, talvez ativou de novo): a resposta é
     // obsoleta e quem decide o destino do compartilhamento é o estado atual.
     if (superseded() || !this.wanted) {
-      this.releaseStaleShare(response.shareId);
+      this.releaseStaleShare(response.shareId, owner);
+      return false;
+    }
+    // Restauração devolvendo OUTRO compartilhamento (API sem o modo de
+    // restauração): nunca adota um compartilhamento que não pediu.
+    if (restoring && response.shareId !== options.restoreShareId) {
+      this.giveUpRestore();
+      void this.revokeOrphan(response.shareId, owner);
       return false;
     }
 
@@ -337,6 +392,10 @@ export class DeviceStatusController {
 
     this.inFlight = true;
     const shareId = this.shareId;
+    // Mesma geração E mesmo compartilhamento: reativar pode devolver o mesmo
+    // shareId, e um envio da ativação anterior não mexe na atual.
+    const generation = this.startGeneration;
+    const current = () => this.shareId === shareId && generation === this.startGeneration;
     let retryNow = false;
     try {
       const battery = await this.readBattery().catch((): BatterySnapshot => ({
@@ -344,7 +403,7 @@ export class DeviceStatusController {
         chargingState: "UNKNOWN",
       }));
       if (reason === "change" && this.lastSent && !this.isRelevantChange(battery)) return;
-      if (!this.isActive() || this.shareId !== shareId) return;
+      if (!this.isActive() || !current()) return;
       this.lastAttemptAt = this.now();
       this.sequence += 1;
       const sentAt = this.now();
@@ -355,7 +414,7 @@ export class DeviceStatusController {
         chargingState: battery.chargingState,
         capturedAt: new Date(this.now() + this.serverOffsetMs).toISOString(),
       });
-      if (this.shareId !== shareId) return;
+      if (!current()) return;
       this.noteServerTime(result.serverNow, sentAt, this.now(), result.result === "TOO_OLD");
       if (result.result === "ACCEPTED") {
         this.lastSent = battery;
@@ -377,7 +436,7 @@ export class DeviceStatusController {
     } catch (error) {
       // Resposta atrasada de um compartilhamento que já foi trocado ou parado
       // não pode derrubar o atual.
-      if (this.shareId === shareId) await this.handleSendError(error);
+      if (current()) await this.handleSendError(error);
     } finally {
       this.inFlight = false;
     }
@@ -416,28 +475,36 @@ export class DeviceStatusController {
    */
   private async resume(): Promise<void> {
     const shareId = this.shareId;
+    if (!shareId) return;
     const generation = this.startGeneration;
+    const owner = revocationLedger.currentUserId();
+    // Revalidado DEPOIS de cada espera: geração, estado, compartilhamento e
+    // conta. Uma recuperação antiga nunca altera a ativação de agora.
+    const stillCurrent = () =>
+      generation === this.startGeneration &&
+      this.isActive() &&
+      this.shareId === shareId &&
+      revocationLedger.currentUserId() === owner;
     try {
-      const response = await this.api.startDeviceStatus(this.kind, this.activityId, false);
-      const stillCurrent =
-        generation === this.startGeneration && this.isActive() && this.shareId === shareId;
-      if (stillCurrent && response.shareId === shareId) {
-        this.sequence = Math.max(this.sequence, response.lastSequence);
+      // Só restaura o próprio compartilhamento: o servidor nunca cria outro.
+      const response = await this.api.startDeviceStatus(this.kind, this.activityId, false, shareId);
+      if (response.shareId === shareId) {
+        if (stillCurrent()) this.sequence = Math.max(this.sequence, response.lastSequence);
         return;
       }
-      if (!stillCurrent) {
-        // Obsoleta (a pessoa parou, talvez reativou): o estado atual decide.
-        this.releaseStaleShare(response.shareId);
-        return;
-      }
-      // O nosso foi encerrado no servidor e a recuperação trouxe outro: não
-      // adota (a recuperação nunca cria compartilhamento sozinha).
-      await this.revokeOrphan(response.shareId);
-      await this.stop({ notifyBackend: false });
+      // API sem o modo de restauração devolveu outro: nunca adota. Decide e
+      // para na mesma volta, sem espera entre a checagem e a parada.
+      const current = stillCurrent();
+      this.releaseStaleShare(response.shareId, owner);
+      if (current) await this.stop({ notifyBackend: false });
     } catch (error) {
-      if (generation === this.startGeneration && this.shareId === shareId) {
-        await this.handleSendError(error);
+      if (!stillCurrent()) return;
+      if (error instanceof ApiError && error.code === "DEVICE_STATUS_NOT_RESTORABLE") {
+        // O nosso foi encerrado no servidor: para (nunca cria outro).
+        await this.stop({ notifyBackend: false });
+        return;
       }
+      await this.handleSendError(error);
     }
   }
 
@@ -447,24 +514,46 @@ export class DeviceStatusController {
    * - há ativação em curso (que a pessoa quer): guarda para ela decidir;
    * - senão: ninguém vai adotá-lo, revoga.
    */
-  private releaseStaleShare(shareId: string): void {
+  private releaseStaleShare(shareId: string, owner: string | null): void {
     if (this.isActive() && this.shareId === shareId) return;
     if (this.snapshot.state === "STARTING" && this.wanted) {
-      this.unclaimedShares.add(shareId);
+      this.unclaimedShares.set(shareId, owner);
       return;
     }
-    void this.revokeOrphan(shareId);
+    void this.revokeOrphan(shareId, owner);
   }
 
   /** A ativação em curso terminou (`adopted` = o que ela adotou, se adotou). */
   private settleUnclaimed(adopted: string | null): void {
-    const orphans = [...this.unclaimedShares].filter((shareId) => shareId !== adopted);
+    const orphans = [...this.unclaimedShares].filter(([shareId]) => shareId !== adopted);
     this.unclaimedShares.clear();
-    for (const shareId of orphans) void this.revokeOrphan(shareId);
+    for (const [shareId, owner] of orphans) void this.revokeOrphan(shareId, owner);
   }
 
-  /** Revoga um compartilhamento que ninguém autorizou manter; sem rede, fica pendente. */
-  private async revokeOrphan(orphanShareId: string): Promise<void> {
+  /** Restauração que não deu certo: parada, sem intenção de ativar. */
+  private giveUpRestore(state: DeviceStatusState = "IDLE"): void {
+    this.wanted = false;
+    this.settleUnclaimed(null);
+    this.update({ state, degraded: false });
+  }
+
+  /** Outra conta entrou durante a tentativa: abandona sem tocar no registro dela. */
+  private abandonForOtherAccount(): void {
+    this.wanted = false;
+    this.unclaimedShares.clear();
+    this.update({ state: "IDLE", degraded: false });
+  }
+
+  /**
+   * Revoga um compartilhamento que ninguém autorizou manter; sem rede, fica
+   * pendente. Só em nome da conta que o recebeu (`owner`): depois de trocar
+   * de conta, nada é registrado nem enviado pela conta nova.
+   */
+  private async revokeOrphan(
+    orphanShareId: string,
+    owner: string | null = revocationLedger.currentUserId(),
+  ): Promise<void> {
+    if (!owner || revocationLedger.currentUserId() !== owner) return;
     const entry = this.shareRevocation(orphanShareId);
     await revocationLedger.add(entry);
     await attemptRevocations(this.api, [entry], { direct: true });

@@ -123,7 +123,10 @@ Iguais para `/alerts/:alertId` e `/journeys/:journeyId`.
 
 ⁷ Só da sessão de origem (outra sessão do mesmo dono → 409
 `DEVICE_STATUS_OTHER_SOURCE`/`DEVICE_STATUS_NOT_ACTIVE`; troca só com
-`replaceOtherSource`) e com a atividade aberta. Recurso desligado → 404
+`replaceOtherSource`) e com a atividade aberta. Com `restoreShareId`
+(retomada automática) só devolve esse compartilhamento se ainda estiver ativo
+para a mesma sessão e conta; senão 409 `DEVICE_STATUS_NOT_RESTORABLE` sem
+criar nada (nunca combinado com `replaceOtherSource` → 400). Recurso desligado → 404
 `DEVICE_STATUS_UNAVAILABLE` em ativar, enviar e ler (revogar segue). Bateria
 nunca sai por push, realtime, outbox, auditoria, log ou métrica.
 

@@ -170,11 +170,23 @@ fechado ou instabilidade do SafeCircle.
   Sem ativação em curso, o compartilhamento obsoleto é revogado na hora.
   Nunca sobra compartilhamento ativo que o app não use, e a recuperação nunca
   cria nem mantém um sozinha.
-- **Retomada automática:** reavaliada quando a consulta chega **e** quando o
-  registro de revogações termina de carregar (o SecureStore pode responder
-  depois do GET). Exige o registro desta conta legível, sem revogação pendente
-  nem marcador de durabilidade perdida, a preferência ligada e a mesma sessão.
-  Uma tentativa por abertura da tela.
+- **Retomada automática = restaurar, nunca criar (revisão Codex P1):** ao
+  reabrir uma atividade, o app só **restaura** um compartilhamento que esta
+  sessão já tinha e que o servidor ainda mantém ativo. Usa
+  `POST .../device-status/start` com `restoreShareId`: o servidor devolve
+  esse mesmo compartilhamento ou responde `409 DEVICE_STATUS_NOT_RESTORABLE`
+  **sem criar nada** (revogado, encerrado, trocado ou de outro aparelho). A
+  recuperação de sequência (`DUPLICATE`) usa o mesmo modo. Criar um
+  compartilhamento novo só por ação explícita (botão ou início do SOS/trajeto
+  com o consentimento prévio). Do lado do app, a restauração:
+  - só confia numa leitura feita **depois** de o registro de revogações desta
+    conta estar pronto e sem mudança desde então (senão pede leitura nova);
+  - não acontece se a tela viu qualquer revogação desta atividade ou do
+    aparelho: confirmar a revogação (sair do registro) não é consentimento;
+  - exige preferência ligada, registro legível, sem marcador de durabilidade
+    perdida e a mesma conta, antes e depois de ler a preferência;
+  - se falhar por qualquer motivo, fica parada e não vira intenção de ativar
+    (reconectar não cria compartilhamento). Uma tentativa por abertura da tela.
 - **Revogação offline (durável):** a coleta para na hora (timers e ouvintes
   removidos antes de qualquer rede). Antes de tentar a rede, a revogação é
   gravada no **registro de revogações pendentes**
@@ -360,6 +372,39 @@ recebe os intervalos na ativação e os limita a faixas seguras.
   identificador técnico autorizado e validado a cada requisição.
 - **Pedir confirmação no SOS discreto:** rejeitado pelo ADR 0018; o
   consentimento é prévio.
+
+## Invariantes de consentimento, revogação e recuperação
+
+O fluxo no app é uma máquina de estados por atividade (`IDLE` → `STARTING` →
+`ACTIVE` → `STOPPED`, mais `UNSUPPORTED` e `OTHER_SOURCE`) com uma
+**geração** que toda parada e toda ativação incrementam. Garantias (cada uma
+com teste determinístico, promessas controladas):
+
+1. **Revogação prevalece sobre autorização obsoleta.** A revogação é gravada
+   antes da rede; restauração com revogação pendente ou em voo desiste em vez
+   de reconciliar; leitura anterior à revogação não autoriza nada; e o
+   servidor recusa restaurar compartilhamento que não está mais ativo.
+2. **Operações antigas não alteram gerações novas.** Respostas de ativação,
+   recuperação e envio revalidam geração, estado, compartilhamento e conta
+   **depois** de cada espera. Compartilhamento devolvido por resposta
+   obsoleta fica "sem dono" até a ativação em curso decidir (adota um, revoga
+   o resto); sem ativação em curso, é revogado. A recuperação decide e para
+   na mesma volta, sem espera entre a checagem e a parada.
+3. **Retomada automática não é consentimento novo.** Só restaura; nunca cria.
+   Criar exige ação explícita da pessoa ou o início de uma atividade nova com
+   o consentimento prévio ligado.
+4. **Falha de armazenamento não permite retomada indevida.** Registro não
+   carregado, ilegível ou com marcador de durabilidade perdida bloqueia a
+   retomada; leitura parcial nunca é sobrescrita (ver §8).
+5. **Troca de conta invalida operações da conta anterior.** A resposta de uma
+   ativação iniciada por outra conta é abandonada sem adotar nem registrar
+   revogação em nome da conta nova; a retomada exige o registro da mesma
+   conta; o reenvio leva `ownerUserId` (409 se diferente). Os
+   compartilhamentos da sessão anterior são encerrados pelo logout
+   (`SIGNED_OUT`).
+6. **Nenhuma coleta fora de atividade autorizada.** O servidor aceita amostra
+   só de compartilhamento `ACTIVE`, da sessão de origem, com a atividade
+   aberta; o app para em qualquer recusa e a retomada exige atividade aberta.
 
 ## Consequências e limitações
 
