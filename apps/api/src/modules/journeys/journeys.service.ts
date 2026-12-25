@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, ne, or, sql } from "drizzle-orm";
 import type { Database } from "../../infrastructure/database/client.js";
 import {
   groupMemberships,
@@ -839,10 +839,19 @@ export interface JourneyGroupReconciliation {
  *    ({@link journeyOwnerInGroup}); aqui ela é desfeita como numa saída normal
  *    (cancelando com `NO_GROUPS` se não sobrar grupo);
  * 2. criar um trajeto sem associação — ele recebe o grupo em que foi criado se
- *    o dono ainda é membro dele (nunca outro grupo), ou é cancelado.
+ *    o dono ainda é membro dele (nunca outro grupo), ou é cancelado. Isso vale
+ *    também se ele já tiver sido finalizado antes da reconciliação (Codex P2):
+ *    finalizado e com o dono ainda membro, recebe o grupo de criação, para o
+ *    grupo não perder o histórico; senão fica como está. Um cancelado por
+ *    `NO_GROUPS` (compartilhamento revogado de propósito) nunca é reassociado.
+ *    Só finalizados recentes (`RECONCILE_FINISHED_WINDOW_MS`): a janela é a do
+ *    deploy, e os anteriores à 0015 já passaram pelo backfill.
  *
  * Fora dessa janela não há nada a fazer (as duas consultas voltam vazias).
  */
+/** Finalizados sem associação só são procurados nesta janela (pelo prazo, indexado). */
+const RECONCILE_FINISHED_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
 export async function reconcileJourneyGroups(
   db: Database,
   now: Date,
@@ -879,7 +888,17 @@ export async function reconcileJourneyGroups(
     .from(safeJourneys)
     .where(
       and(
-        inArray(safeJourneys.status, ["ACTIVE", "OVERDUE"]),
+        or(
+          inArray(safeJourneys.status, ["ACTIVE", "OVERDUE"]),
+          and(
+            inArray(safeJourneys.status, ["ARRIVED", "CANCELLED"]),
+            sql`${safeJourneys.cancelReason} is distinct from 'NO_GROUPS'`,
+            gte(
+              safeJourneys.expectedArrivalAt,
+              new Date(now.getTime() - RECONCILE_FINISHED_WINDOW_MS),
+            ),
+          ),
+        ),
         sql`not exists (select 1 from ${safeJourneyGroups} where ${safeJourneyGroups.journeyId} = ${safeJourneys.id})`,
       ),
     )
@@ -891,14 +910,15 @@ export async function reconcileJourneyGroups(
           id: safeJourneys.id,
           userId: safeJourneys.userId,
           groupId: safeJourneys.groupId,
+          status: safeJourneys.status,
+          cancelReason: safeJourneys.cancelReason,
           createdAt: safeJourneys.createdAt,
         })
         .from(safeJourneys)
-        .where(
-          and(eq(safeJourneys.id, orphan.id), inArray(safeJourneys.status, ["ACTIVE", "OVERDUE"])),
-        )
+        .where(eq(safeJourneys.id, orphan.id))
         .for("update");
-      if (!journey) return null;
+      if (!journey || journey.cancelReason === "NO_GROUPS") return null;
+      const inProgress = journey.status === "ACTIVE" || journey.status === "OVERDUE";
       const [existing] = await tx
         .select({ groupId: safeJourneyGroups.groupId })
         .from(safeJourneyGroups)
@@ -922,6 +942,8 @@ export async function reconcileJourneyGroups(
           .onConflictDoNothing();
         return "attached" as const;
       }
+      // Finalizado de quem já não é membro: nada a encerrar, nada a associar.
+      if (!inProgress) return null;
       await cancelWithoutGroups(tx, journey, journey.userId, null, null, now);
       return "cancelled" as const;
     });

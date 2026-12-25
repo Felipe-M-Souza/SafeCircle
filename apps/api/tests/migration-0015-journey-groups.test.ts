@@ -260,8 +260,9 @@ function dataStatementsOf0015(): string[] {
     .filter((statement) => /^(INSERT|UPDATE|WITH)\b/i.test(statement));
 }
 
-// Conexão de manutenção aberta do início ao fim: no fim da suíte completa não
-// é preciso disputar uma conexão nova para apagar o banco.
+// O banco descartável é recriado no INÍCIO de cada execução e não é apagado no
+// fim: DROP DATABASE força um checkpoint, que no fim da suíte completa pode
+// passar do limite do hook.
 let admin: postgres.Sql;
 
 beforeAll(async () => {
@@ -283,13 +284,13 @@ beforeAll(async () => {
     deviceStatus: { enabled: true },
   });
   wsUrl = await startRealtimeServer(app);
-});
+  // Cria o banco e aplica todas as migrations: mais que o limite padrão do hook.
+}, 120_000);
 
 afterAll(async () => {
   await Promise.all(clients.map((client) => client.close()));
   await app?.close();
   await sql?.end({ timeout: 5 });
-  await admin?.unsafe(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
   await admin?.end({ timeout: 5 });
 });
 

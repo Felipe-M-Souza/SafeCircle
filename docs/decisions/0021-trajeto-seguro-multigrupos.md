@@ -122,6 +122,11 @@ retenção. Os dados não são apagados por isso; a dona continua vendo tudo.
      o encerramento de GPS e bateria;
    - **criar um trajeto sem associação.** Ele recebe o grupo de criação, se o
      dono ainda for membro, e nunca outro grupo. Caso contrário, é cancelado.
+     Vale também se ele já tiver sido finalizado antes da reconciliação
+     (revisão Codex P2): com o dono ainda membro, recebe o grupo de criação e
+     o grupo não perde o histórico; sem isso, fica como está. Um cancelado
+     por `NO_GROUPS` nunca é reassociado. Só finalizados com prazo nos últimos
+     7 dias são procurados: a janela é a do deploy.
 
    Um trajeto sem grupo autorizado é cancelado antes de poder vencer, e
    ninguém é avisado de atraso. Os logs trazem só contagens.

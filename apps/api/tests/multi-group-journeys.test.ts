@@ -1055,6 +1055,56 @@ describe("Associação antiga nunca restabelece acesso", () => {
     expect((await getJourney(app, w.caio, journey.id)).statusCode).toBe(404);
   });
 
+  it("Codex P2: criado pela API anterior e finalizado antes da reconciliação — recebe o grupo de criação", async () => {
+    const w = await world();
+    const arrived = await created(w.ana, [w.A], { liveLocationEnabled: true });
+    expect((await startJourneyLocation(app, w.ana, arrived.id)).statusCode).toBe(201);
+    expect(
+      (await sendJourneyLocation(app, w.ana, arrived.id, syntheticJourneyPoint())).statusCode,
+    ).toBe(201);
+    await cleaner.sql`DELETE FROM safe_journey_groups WHERE journey_id = ${arrived.id}`;
+    expect((await journeyAction(app, w.ana, arrived.id, "arrive")).statusCode).toBe(200);
+    const cancelled = await created(w.ana, [w.B]);
+    await cleaner.sql`DELETE FROM safe_journey_groups WHERE journey_id = ${cancelled.id}`;
+    expect((await journeyAction(app, w.ana, cancelled.id, "cancel")).statusCode).toBe(200);
+    expect((await getJourney(app, w.bia, arrived.id)).statusCode).toBe(404);
+
+    await app.journeyScheduler.runOnce();
+
+    expect(await groupsOf(arrived.id)).toEqual([w.A]);
+    expect(await groupsOf(cancelled.id)).toEqual([w.B]);
+    expect((await getJourney(app, w.bia, arrived.id)).statusCode).toBe(200);
+    expect((await get(w.bia, `/journeys/${arrived.id}/live-location/history`)).statusCode).toBe(
+      200,
+    );
+    expect(await groupListIds(w.bia, w.A)).toContain(arrived.id);
+    expect(await groupListIds(w.caio, w.B)).toContain(cancelled.id);
+    // Nunca outro grupo, e nada muda no estado finalizado.
+    expect((await getJourney(app, w.ana, arrived.id)).json().status).toBe("ARRIVED");
+    expect((await getJourney(app, w.caio, arrived.id)).statusCode).toBe(404);
+  });
+
+  it("finalizado sem associação: nada é reassociado se o compartilhamento foi revogado ou a dona saiu", async () => {
+    const w = await world();
+    // Revogado de propósito: cancelado por ficar sem grupos (NO_GROUPS).
+    const revoked = await created(w.ana, [w.C]);
+    expect((await leave(w.ana, w.C)).statusCode).toBe(204);
+    expect((await getJourney(app, w.ana, revoked.id)).json().cancellationReason).toBe("NO_GROUPS");
+    await addMember(app, w.duda, w.C, w.ana);
+    // Legado finalizado de quem já não é membro do grupo de criação.
+    const legacy = await created(w.ana, [w.A]);
+    await cleaner.sql`DELETE FROM safe_journey_groups WHERE journey_id = ${legacy.id}`;
+    expect((await journeyAction(app, w.ana, legacy.id, "arrive")).statusCode).toBe(200);
+    await dropMembership(w.ana.userId, w.A);
+
+    await app.journeyScheduler.runOnce();
+
+    expect(await groupsOf(revoked.id)).toEqual([]);
+    expect(await groupsOf(legacy.id)).toEqual([]);
+    expect((await getJourney(app, w.duda, revoked.id)).statusCode).toBe(404);
+    expect((await getJourney(app, w.bia, legacy.id)).statusCode).toBe(404);
+  });
+
   it("trajeto sem associação de quem já saiu do grupo de criação: cancelado NO_GROUPS", async () => {
     const w = await world();
     const journey = await created(w.ana, [w.A], { liveLocationEnabled: true });
