@@ -1,4 +1,5 @@
 import { API_BASE_URL } from "../config";
+import { accessTokenIdentity } from "./jwt";
 import { noteServerDate } from "./server-clock";
 
 /**
@@ -45,6 +46,63 @@ export interface AccountDeletionPreview {
     pushDevices: number;
     sessions: number;
   };
+}
+
+// --- Status de bateria e conectividade (ADR 0020) ---
+export type DeviceStatusActivityKind = "alert" | "journey";
+export type DeviceChargingState = "CHARGING" | "FULL" | "NOT_CHARGING" | "UNKNOWN";
+export type DeviceStatusState = "UNAVAILABLE" | "RECENT" | "STALE" | "STOPPED";
+export type BatteryBand = "NORMAL" | "LOW" | "CRITICAL";
+
+/** Resposta da ativação: parâmetros vêm do servidor (fonte de verdade). */
+export interface DeviceStatusStart {
+  shareId: string;
+  lastSequence: number;
+  serverNow: string;
+  params: {
+    updateIntervalSeconds: number;
+    minIntervalSeconds: number;
+    staleAfterSeconds: number;
+    maxSampleAgeSeconds: number;
+  };
+}
+
+export interface DeviceStatusSampleInput {
+  shareId: string;
+  sequence: number;
+  batteryLevel: number | null;
+  chargingState: DeviceChargingState;
+  capturedAt: string;
+}
+
+export interface DeviceStatusSampleResult {
+  result: "ACCEPTED" | "DUPLICATE" | "TOO_OLD";
+  receivedAt: string | null;
+  serverNow: string;
+}
+
+export interface DeviceStatusView {
+  status: DeviceStatusState;
+  /** Em STALE é o último valor INFORMADO, nunca o nível atual comprovado. */
+  battery: {
+    level: number | null;
+    band: BatteryBand | null;
+    chargingState: DeviceChargingState;
+  } | null;
+  lastCommunicationAt: string | null;
+  lastLocationAt: string | null;
+  serverNow: string;
+  params: { staleAfterSeconds: number; lowBatteryPercent: number; criticalBatteryPercent: number };
+  viewer: {
+    isOwner: boolean;
+    shareId: string | null;
+    lastSequence: number | null;
+    otherSourceActive: boolean;
+  };
+}
+
+function deviceStatusPath(kind: DeviceStatusActivityKind, id: string): string {
+  return `${kind === "alert" ? "/alerts" : "/journeys"}/${id}/device-status`;
 }
 
 export interface TokenPair {
@@ -107,6 +165,16 @@ async function parse<T>(response: Response): Promise<T> {
   }
 
   return data as T;
+}
+
+/**
+ * O token renovado é da mesma conta do pedido original? Pedido feito sem token
+ * não tem conta a preservar.
+ */
+function sameAccount(original: string | null, renewed: string): boolean {
+  if (!original) return true;
+  const before = accessTokenIdentity(original)?.sub ?? null;
+  return before !== null && before === (accessTokenIdentity(renewed)?.sub ?? null);
 }
 
 async function doFetch<T>(path: string, init: RequestInit): Promise<T> {
@@ -434,8 +502,9 @@ export function createApiClient(bridge?: AuthBridge) {
     body?: unknown,
     options: AuthedOptions = {},
     retry = true,
+    renewedToken?: string,
   ): Promise<T> {
-    const token = bridge?.getAccessToken() ?? null;
+    const token = renewedToken ?? bridge?.getAccessToken() ?? null;
     try {
       return await doFetch<T>(path, {
         method,
@@ -448,8 +517,10 @@ export function createApiClient(bridge?: AuthBridge) {
     } catch (error) {
       if (error instanceof ApiError && error.status === 401 && retry && bridge) {
         const refreshed = await bridge.refreshAccessToken();
-        if (refreshed) {
-          return authed<T>(method, path, body, options, false);
+        // Só repete pela MESMA conta, com o token renovado: se outra conta
+        // entrou enquanto renovava, o pedido antigo nunca sai em nome dela.
+        if (refreshed && sameAccount(token, refreshed)) {
+          return authed<T>(method, path, body, options, false, refreshed);
         }
       }
       throw error;
@@ -670,6 +741,66 @@ export function createApiClient(bridge?: AuthBridge) {
     },
     getJourneyLiveLocationHistory(journeyId: string): Promise<LiveLocationHistory> {
       return authed<LiveLocationHistory>("GET", `/journeys/${journeyId}/live-location/history`);
+    },
+
+    // --- Status de bateria e conectividade (ADR 0020) ---
+    /**
+     * Ativa. Com `restoreShareId`, só RESTAURA esse compartilhamento se ainda
+     * estiver ativo nesta sessão (retomada automática) — nunca cria; senão 409
+     * `DEVICE_STATUS_NOT_RESTORABLE`.
+     */
+    startDeviceStatus(
+      kind: DeviceStatusActivityKind,
+      id: string,
+      replaceOtherSource = false,
+      restoreShareId?: string,
+    ): Promise<DeviceStatusStart> {
+      return authed<DeviceStatusStart>(
+        "POST",
+        `${deviceStatusPath(kind, id)}/start`,
+        restoreShareId !== undefined
+          ? { restoreShareId }
+          : replaceOtherSource
+            ? { replaceOtherSource: true }
+            : {},
+      );
+    },
+    sendDeviceStatus(
+      kind: DeviceStatusActivityKind,
+      id: string,
+      input: DeviceStatusSampleInput,
+    ): Promise<DeviceStatusSampleResult> {
+      return authed<DeviceStatusSampleResult>("PUT", deviceStatusPath(kind, id), input);
+    },
+    stopDeviceStatus(
+      kind: DeviceStatusActivityKind,
+      id: string,
+      shareId?: string,
+    ): Promise<{ changed: boolean }> {
+      return authed<{ changed: boolean }>(
+        "POST",
+        `${deviceStatusPath(kind, id)}/stop`,
+        shareId ? { shareId } : {},
+      );
+    },
+    /** Revoga todos os compartilhamentos cuja origem é esta sessão (este aparelho). */
+    stopDeviceStatusForThisDevice(
+      input: { sourceSessionId?: string; startedBefore?: string; ownerUserId?: string } = {},
+    ): Promise<{ stopped: number }> {
+      return authed<{ stopped: number }>("POST", "/me/device-status/stop", input);
+    },
+    /**
+     * Revogação por compartilhamento (reenvio do registro durável): desfecho
+     * autoritativo por item, sem depender de acesso ao grupo.
+     */
+    revokeDeviceStatusShares(input: { shareIds: string[]; ownerUserId: string }): Promise<{
+      stopped: number;
+      results: Array<{ shareId: string; outcome: "STOPPED" | "ALREADY_INACTIVE" | "NOT_FOUND" }>;
+    }> {
+      return authed("POST", "/me/device-status/stop", input);
+    },
+    getDeviceStatus(kind: DeviceStatusActivityKind, id: string): Promise<DeviceStatusView> {
+      return authed<DeviceStatusView>("GET", deviceStatusPath(kind, id));
     },
 
     // --- Locais Seguros (v1) ---

@@ -24,6 +24,7 @@ import { DeleteAccountScreen } from "./account/DeleteAccountScreen";
 import { SafePlacesScreen } from "./safe-places/SafePlacesScreen";
 import { SafePlaceFormScreen } from "./safe-places/SafePlaceFormScreen";
 import { DiscreetSosSettingsScreen } from "./discreet-sos/DiscreetSosSettingsScreen";
+import { DeviceStatusSettingsScreen } from "./device-status/DeviceStatusSettingsScreen";
 
 function screenFor(target: PendingTarget): Screen {
   if (target.kind === "alert") return { name: "alertDetails", alertId: target.alertId };
@@ -128,6 +129,8 @@ export function AuthenticatedApp(): React.JSX.Element {
       return <DeleteAccountScreen nav={nav} />;
     case "discreetSosSettings":
       return <DiscreetSosSettingsScreen nav={nav} />;
+    case "deviceStatusSettings":
+      return <DeviceStatusSettingsScreen nav={nav} />;
     case "home":
     default:
       return <AuthenticatedHomeScreen nav={nav} />;

@@ -107,6 +107,29 @@ de outra pessoa: um ADMIN não cancela o pedido de ajuda de um membro.
 **Creator-only write, member-only read.** Coordenadas nunca saem por push,
 realtime, outbox, auditoria, log ou métrica — só por estes GETs, para membros.
 
+## Status de bateria e conectividade (ADR 0020)
+
+Iguais para `/alerts/:alertId` e `/journeys/:journeyId`.
+
+| Ação                              | anon | creator | admin | member | external |
+| --------------------------------- | ---- | ------- | ----- | ------ | -------- |
+| `POST .../device-status/start`    | 401  | ✅⁷     | 403   | 403    | 404      |
+| `PUT .../device-status` (amostra) | 401  | ✅⁷     | 403   | 403    | 404      |
+| `POST .../device-status/stop`     | 401  | ✅      | 403   | 403    | 404      |
+| `GET .../device-status`           | 401  | ✅      | ✅    | ✅     | 404      |
+| `POST /me/device-status/stop`     | 401  | ✅⁸     | —     | —      | —        |
+
+⁸ Revoga só compartilhamentos do **próprio usuário**: por padrão os da sessão atual; com `sourceSessionId` (revogação persistida e reenviada depois de um novo login), os daquela sessão, também do próprio usuário. `startedBefore` limita aos iniciados até o instante da revogação. Com `shareIds` (até 50), revoga exatamente esses compartilhamentos do próprio usuário, sem depender de acesso ao grupo nem do recurso ligado, e responde por item `STOPPED`/`ALREADY_INACTIVE`/`NOT_FOUND` (compartilhamento de outra pessoa é indistinguível de inexistente). `ownerUserId` diferente do autenticado → 409 `DEVICE_STATUS_ACCOUNT_MISMATCH`. Corpo estrito.
+
+⁷ Só da sessão de origem (outra sessão do mesmo dono → 409
+`DEVICE_STATUS_OTHER_SOURCE`/`DEVICE_STATUS_NOT_ACTIVE`; troca só com
+`replaceOtherSource`) e com a atividade aberta. Com `restoreShareId`
+(retomada automática) só devolve esse compartilhamento se ainda estiver ativo
+para a mesma sessão e conta; senão 409 `DEVICE_STATUS_NOT_RESTORABLE` sem
+criar nada (nunca combinado com `replaceOtherSource` → 400). Recurso desligado → 404
+`DEVICE_STATUS_UNAVAILABLE` em ativar, enviar e ler (revogar segue). Bateria
+nunca sai por push, realtime, outbox, auditoria, log ou métrica.
+
 ## Check-ins
 
 | Ação                               | anon | creator | admin | member | external        |
@@ -178,6 +201,8 @@ ação de plantão com acesso ao servidor.
 | Marcar check-in/trajeto `OVERDUE`                           | Scheduler (15 s)                      |
 | Enviar push, publicar realtime, gravar audit                | Worker da outbox                      |
 | Encerrar sessão de localização ao encerrar o alerta/trajeto | Transição do domínio                  |
+| Encerrar status do aparelho (fim, saída do grupo, logout)   | Transição do domínio / revogação      |
+| Encerrar status do aparelho desligado/órfão; apagar > 24 h  | Varredura (subida e a cada 1 min)     |
 | Revogar sessão excedente (limite de 10)                     | Login/registro do próprio usuário     |
 | Revogar sessão por reuso de refresh                         | `POST /auth/refresh` com token antigo |
 

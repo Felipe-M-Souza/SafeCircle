@@ -5,11 +5,10 @@ import { StyleSheet } from "react-native";
 import { useHardwareBack } from "./src/navigation/useHardwareBack";
 import { colors } from "./src/theme/colors";
 import { AuthProvider, useAuth } from "./src/auth/AuthContext";
+import { beforeSignOut } from "./src/auth/before-sign-out";
 import { ErrorBoundary } from "./src/components/ErrorBoundary";
-import type { ApiClient } from "./src/lib/api";
 import { LiveLocationLifecycle } from "./src/live-location/LiveLocationLifecycle";
-import { stopAllLiveLocation } from "./src/live-location/LiveLocationController";
-import { unregisterCurrentDevice } from "./src/notifications/device-registration";
+import { DeviceStatusLifecycle } from "./src/device-status/DeviceStatusLifecycle";
 import { NotificationsProvider } from "./src/notifications/NotificationsProvider";
 import { RealtimeProvider } from "./src/realtime/RealtimeProvider";
 import { AuthenticatedApp } from "./src/screens/AuthenticatedApp";
@@ -51,16 +50,6 @@ function Root(): React.JSX.Element {
   );
 }
 
-/**
- * Antes de encerrar a sessão (ainda autenticado), em best-effort:
- * para o compartilhamento de localização ao vivo (Phase 6) e desativa o push
- * device (Phase 4). Nenhuma falha impede o logout.
- */
-async function beforeSignOut(api: ApiClient): Promise<void> {
-  await stopAllLiveLocation({ notifyBackend: true });
-  await unregisterCurrentDevice(api);
-}
-
 export default function App(): React.JSX.Element {
   // O boundary envolve tudo: uma falha de render em qualquer tela cai na
   // mensagem segura, com código de suporte, em vez de tela branca (Phase 9).
@@ -71,6 +60,7 @@ export default function App(): React.JSX.Element {
           <NotificationsProvider>
             <RealtimeProvider>
               <LiveLocationLifecycle />
+              <DeviceStatusLifecycle />
               <StatusBar style="light" />
               {/* Android edge-to-edge: status bar e barra de navegação não cobrem o conteúdo. */}
               <SafeAreaView style={styles.safeArea} edges={["top", "bottom", "left", "right"]}>

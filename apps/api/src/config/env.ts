@@ -183,6 +183,11 @@ const envSchema = z
       emptyToUndefined,
       z.coerce.number().int().min(1_000).max(60_000).default(5_000),
     ),
+
+    // Status de Bateria e Conectividade v1 (ADR 0020). DESLIGADO por padrão.
+    // Os limites (bateria baixa/crítica, intervalos, retenção) são constantes
+    // validadas em modules/device-status/device-status.config.ts.
+    ACTIVITY_DEVICE_STATUS_ENABLED: booleanFlag("false"),
   })
   .superRefine((value, ctx) => {
     const issue = (path: string, message: string) =>
@@ -268,6 +273,10 @@ export interface SosEscalationConfig {
   pollIntervalMs: number;
 }
 
+export interface ActivityDeviceStatusConfig {
+  enabled: boolean;
+}
+
 export interface Config {
   nodeEnv: "development" | "test" | "production";
   port: number;
@@ -316,6 +325,8 @@ export interface Config {
   outboxLeaseMs: number;
   /** Escalonamento automático de SOS (ADR 0019). */
   sosEscalation: SosEscalationConfig;
+  /** Status de bateria e conectividade (ADR 0020). */
+  activityDeviceStatus: ActivityDeviceStatusConfig;
 }
 
 let cachedConfig: Config | null = null;
@@ -391,6 +402,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Config {
         parseEscalationSteps(env.SOS_ESCALATION_STEPS_SECONDS) ??
         DEFAULT_SOS_ESCALATION_STEPS_SECONDS,
       pollIntervalMs: env.SOS_ESCALATION_POLL_INTERVAL_MS,
+    },
+    activityDeviceStatus: {
+      enabled: env.ACTIVITY_DEVICE_STATUS_ENABLED,
     },
   };
 

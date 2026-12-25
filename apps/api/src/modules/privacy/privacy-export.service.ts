@@ -17,6 +17,10 @@ import {
   users,
 } from "../../infrastructure/database/schema.js";
 import { errors } from "../../shared/errors.js";
+import {
+  exportDeviceStatusForUser,
+  type DeviceStatusExportRow,
+} from "../device-status/device-status.service.js";
 
 /**
  * Exportação dos próprios dados (Phase 11).
@@ -120,6 +124,12 @@ export interface PrivacyExport {
     isActive: boolean;
     createdAt: string;
   }>;
+  /**
+   * Status de bateria e conectividade (ADR 0020): um registro por
+   * compartilhamento, com a última amostra quando ainda existe. Não há
+   * histórico a exportar — o servidor não guarda.
+   */
+  deviceStatusShares: DeviceStatusExportRow[];
 }
 
 const iso = (value: Date | null | undefined): string | null => value?.toISOString() ?? null;
@@ -413,6 +423,7 @@ export async function buildPrivacyExport(
       isActive: row.isActive,
       createdAt: isoRequired(row.createdAt),
     })),
+    deviceStatusShares: (await exportDeviceStatusForUser(db, userId)).slice(0, LIST_LIMIT),
   };
 }
 

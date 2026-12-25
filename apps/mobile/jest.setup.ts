@@ -29,6 +29,14 @@ jest.mock("expo-location", () => ({
   hasStartedLocationUpdatesAsync: jest.fn(async () => false),
 }));
 
+// ADR 0020 — bateria: nenhum teste lê a bateria real do computador.
+jest.mock("expo-battery", () => ({
+  BatteryState: { UNKNOWN: 0, UNPLUGGED: 1, CHARGING: 2, FULL: 3, NOT_CHARGING: 4 },
+  getBatteryLevelAsync: jest.fn(async () => 0.78),
+  getBatteryStateAsync: jest.fn(async () => 1),
+  addBatteryStateListener: jest.fn(() => ({ remove: jest.fn() })),
+}));
+
 // Phase 13 — TaskManager: a task é registrada em memória, nunca no SO.
 jest.mock("expo-task-manager", () => {
   const tasks = new Map<string, unknown>();

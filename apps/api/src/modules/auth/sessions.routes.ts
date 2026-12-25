@@ -3,6 +3,7 @@ import { REALTIME_CLOSE_CODES } from "../../infrastructure/realtime/realtime-hub
 import { isValidRequestId } from "../../observability/request-context.js";
 import { errors } from "../../shared/errors.js";
 import { listSessions, revokeOtherSessions, revokeSession } from "./sessions.service.js";
+import { stopDeviceStatusForSessions } from "../device-status/device-status.service.js";
 
 /**
  * Sessões do usuário autenticado (Phase 11).
@@ -21,12 +22,17 @@ export async function sessionsRoutes(app: FastifyInstance): Promise<void> {
   const requestIdOf = (request: FastifyRequest): string | null =>
     typeof request.id === "string" ? request.id : null;
 
-  const closeRealtime = (sessionId: string) =>
+  const closeRealtime = (sessionId: string) => {
     app.realtimeHub.closeBySession(
       sessionId,
       REALTIME_CLOSE_CODES.SESSION_REVOKED,
       "SESSION_REVOKED",
     );
+    // ADR 0020: sessão revogada não é mais origem de status do aparelho.
+    app.background.run("device_status_signed_out", () =>
+      stopDeviceStatusForSessions(app.db, [sessionId]),
+    );
+  };
 
   app.get("/me/sessions", async (request) => {
     return listSessions(app.db, request.auth.userId, request.auth.sessionId);

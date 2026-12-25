@@ -55,6 +55,41 @@ fechado** da Play Console. Nada aqui é publicação em produção.
 | Atividade no app → **Outras ações**                       | Sim      | Não           | Não     | Obrigatório  | Funcionalidade do app; Prevenção de fraudes, segurança e compliance | Alertas, check-ins e trajetos que a pessoa cria; auditoria interna só com ids (180 d, anonimizada após exclusão da conta)                                                                                                                                                                         |
 | Dispositivo ou outros IDs → **IDs do dispositivo**        | Sim      | Não           | Não     | Opcional     | Funcionalidade do app                                               | UUID de instalação **gerado pelo app** (não é ID de hardware nem de publicidade) e token de push da Expo, só se a pessoa permitir notificações                                                                                                                                                    |
 
+### Status de bateria e conectividade (ADR 0020) — avaliação
+
+Recurso **desligado** no servidor e sem build distribuído. As linhas abaixo
+valem só quando ele for ligado num build publicado; até lá a ficha atual não
+muda. Classificação feita pela definição oficial (Central de Ajuda do Play
+Console, "Provide information for Google Play's Data safety section",
+consultada em 2026-12-24): o tipo **Diagnóstico** (categoria "Informações e
+desempenho do app") é descrito como "Information about the performance of your
+app. For example battery life, loading time, latency, framerate, or any
+technical diagnostics.".
+
+| Categoria → tipo da Play                          | Coletado            | Compartilhado | Efêmero | Obrigatório? | Finalidade (termos da Play) | O que é, de fato, e retenção                                                                                                                                                                       |
+| ------------------------------------------------- | ------------------- | ------------- | ------- | ------------ | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Informações e desempenho do app → **Diagnóstico** | Sim (quando ligado) | Não           | Não     | Opcional     | Funcionalidade do app       | Nível de bateria (0–100 ou não informado) e se está carregando, durante SOS ou Trajeto Seguro, com consentimento. Só a **última** amostra; apagada ao encerrar, revogar ou após 24 h sem renovação |
+| (horário da última comunicação)                   | —                   | —             | —       | —            | —                           | É metadado gerado **no servidor** ao receber a amostra; não é dado lido do aparelho. Entra na mesma linha acima                                                                                    |
+
+- **Coleta:** o dado sai do aparelho (a definição de "Collect" é transmitir
+  para fora do aparelho), então é coletado. Não é efêmero: fica guardado até o
+  fim da atividade ou 24 h.
+- **Compartilhamento:** não. Ver pelos membros do grupo que a pessoa escolheu é
+  funcionalidade iniciada por ela; Railway é prestador de serviço.
+- **Acesso:** membros atuais do grupo da atividade, só enquanto ela está
+  aberta; o titular na exportação.
+- **Exclusão:** encerrar/revogar apaga na hora; registro sem amostra some em 30
+  dias ou com a conta.
+- **Não** é "Dispositivo ou outros IDs": nenhum IMEI, MAC, número de série ou
+  ID de publicidade é lido. O `shareId` é gerado no servidor e vinculado à
+  atividade, e a origem é a sessão de login.
+- **Permissões:** nenhuma nova (`expo-battery` não declara permissão).
+- **Apple App Privacy:** mesma natureza ("Diagnostics → Other Diagnostic
+  Data"), vinculado à conta, não usado para rastreamento. Confirmar no
+  preenchimento.
+
+`PENDING — não preencher na Play Console até o recurso ser ligado num build publicado e esta classificação ser revisada por quem responde pelo formulário.`
+
 **Não coletados pelo código do SafeCircle:** mensagens, fotos e vídeos, áudio,
 arquivos e documentos, agenda, contatos, saúde e condicionamento físico,
 informações financeiras, histórico de navegação, apps instalados,

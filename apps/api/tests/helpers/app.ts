@@ -24,6 +24,8 @@ export interface TestAppOptions {
   outboxWorkerAutoStart?: boolean;
   /** ADR 0019: liga o escalonamento e injeta relógio (padrão: config do ambiente). */
   sosEscalation?: BuildAppOptions["sosEscalation"];
+  /** ADR 0020: liga o status do aparelho e injeta relógio (padrão: config do ambiente). */
+  deviceStatus?: BuildAppOptions["deviceStatus"];
 }
 
 /**
@@ -48,6 +50,9 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<Fasti
     // Os testes controlam o escalonamento via app.sosEscalationScheduler.runOnce().
     sosEscalationSchedulerAutoStart: false,
     sosEscalation: options.sosEscalation,
+    // Os testes controlam a varredura via app.deviceStatusScheduler.runOnce().
+    deviceStatusSchedulerAutoStart: false,
+    deviceStatus: options.deviceStatus,
   });
   await app.ready();
   return app;

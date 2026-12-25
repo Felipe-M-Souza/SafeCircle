@@ -37,6 +37,10 @@ export interface RealtimeEventDataMap {
   JOURNEY_DESTINATION_AREA_ENTERED: { journeyId: string; groupId: string; userId: string };
   // Escalonamento de SOS (ADR 0019): só IDs. Clientes antigos ignoram o tipo.
   ALERT_ESCALATION_UPDATED: { alertId: string; groupId: string };
+  // Status de bateria e conectividade (ADR 0020): só IDs — nunca percentual,
+  // horário ou estado. Exatamente um de alertId/journeyId. Clientes antigos
+  // ignoram o tipo.
+  ACTIVITY_DEVICE_STATUS_UPDATED: { alertId?: string; journeyId?: string; groupId: string };
 }
 
 export type RealtimeEventType = keyof RealtimeEventDataMap;

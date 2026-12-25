@@ -11,6 +11,7 @@ import { useServerNow } from "../../lib/server-clock";
 import { formatTime } from "../../lib/time";
 import { colors } from "../../theme/colors";
 import type { Nav } from "../../navigation/types";
+import { autoStartDeviceStatus } from "../../device-status/auto-start";
 
 const DURATION_OPTIONS = [30, 60, 120] as const;
 const CUSTOM = "custom";
@@ -44,7 +45,7 @@ interface CreateIntent {
  * devolvido pela API.
  */
 export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
-  const { api } = useAuth();
+  const { api, user } = useAuth();
   const t = strings.journeys;
   // Só para a ESTIMATIVA exibida; o prazo real é calculado pelo servidor.
   const now = useServerNow(1000);
@@ -151,6 +152,8 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
         intent.key,
       );
       intentRef.current = null;
+      // ADR 0020: com o consentimento prévio, compartilha a bateria. Sem aguardar.
+      autoStartDeviceStatus(api, user?.id, "journey", journey.id);
       nav.replace({ name: "journeyDetails", journeyId: journey.id });
     } catch (e) {
       // Erro de rede (ou desconhecido): o pedido pode ter chegado — mantém a

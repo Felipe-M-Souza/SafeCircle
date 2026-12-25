@@ -6,6 +6,7 @@ import { authRateLimit, refreshRateLimit } from "../../plugins/rate-limit.js";
 import { AppError, errors } from "../../shared/errors.js";
 import { loginSchema, logoutSchema, refreshSchema, registerSchema } from "./auth.schemas.js";
 import { LoginThrottle } from "./login-throttle.js";
+import { stopDeviceStatusForSessions } from "../device-status/device-status.service.js";
 import {
   loginUser,
   logout,
@@ -35,12 +36,18 @@ export async function authRoutes(app: FastifyInstance, options: AuthRoutesOption
     log: request.log,
     // Sessão revogada por segurança derruba o WebSocket dela na hora: um
     // token roubado não continua ouvindo eventos do grupo.
-    onSessionRevoked: (sessionId) =>
+    onSessionRevoked: (sessionId) => {
       app.realtimeHub.closeBySession(
         sessionId,
         REALTIME_CLOSE_CODES.SESSION_REVOKED,
         "SESSION_REVOKED",
-      ),
+      );
+      // ADR 0020: a origem do status do aparelho deixou de existir. Depois da
+      // resposta; a varredura periódica cobre uma falha aqui.
+      app.background.run("device_status_signed_out", () =>
+        stopDeviceStatusForSessions(app.db, [sessionId]),
+      );
+    },
   });
 
   app.post("/auth/register", { config: authLimit }, async (request, reply) => {

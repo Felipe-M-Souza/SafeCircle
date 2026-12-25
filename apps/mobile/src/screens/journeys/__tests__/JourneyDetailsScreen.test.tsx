@@ -1,6 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { AuthContext } from "../../../auth/AuthContext";
 import { ApiError, type SafeJourney } from "../../../lib/api";
+import {
+  getDeviceStatusController,
+  resetDeviceStatusRegistry,
+} from "../../../device-status/DeviceStatusController";
+import { revocationLedger } from "../../../device-status/revocation-ledger";
 import { DEADLINE_RESYNC_DELAYS_MS } from "../../../lib/deadline-resync";
 import { resetLiveLocationRegistry } from "../../../live-location/LiveLocationController";
 import { RealtimeContext } from "../../../realtime/RealtimeProvider";
@@ -340,5 +345,56 @@ describe("JourneyDetailsScreen", () => {
       ).toBeOnTheScreen();
       expect(api.getJourney).toHaveBeenCalledTimes(2);
     });
+  });
+});
+
+describe("JourneyDetailsScreen — bateria e conexão ao encerrar o trajeto (ADR 0020)", () => {
+  beforeEach(async () => {
+    resetDeviceStatusRegistry();
+    await revocationLedger.bind(testUser.id, null);
+  });
+  afterEach(() => {
+    resetDeviceStatusRegistry();
+  });
+
+  it("CHEGUEI EM SEGURANÇA para a bateria na hora, sem esperar o evento do realtime", async () => {
+    const api = createMockApi({
+      getJourney: jest.fn(async () => journey()),
+      arriveJourney: jest.fn(async () =>
+        journey({ status: "ARRIVED", arrivedAt: NOW.toISOString() }),
+      ),
+      startDeviceStatus: jest.fn(async () => ({
+        shareId: "0f0f0f0f-0000-4000-8000-000000000001",
+        lastSequence: 0,
+        serverNow: NOW.toISOString(),
+        params: {
+          updateIntervalSeconds: 30,
+          minIntervalSeconds: 10,
+          staleAfterSeconds: 120,
+          maxSampleAgeSeconds: 60,
+        },
+      })),
+      sendDeviceStatus: jest.fn(async () => ({
+        result: "ACCEPTED" as const,
+        receivedAt: null,
+        serverNow: new Date().toISOString(),
+      })),
+    });
+    const controller = getDeviceStatusController("journey", "journey-1", api, {
+      addTick: () => () => undefined,
+      watchCharging: () => ({ remove: () => undefined }),
+      addAppStateListener: () => ({ remove: () => undefined }),
+      isForeground: () => false,
+    });
+    await controller.start();
+    expect(controller.isActive()).toBe(true);
+
+    await renderWithAuth(<JourneyDetailsScreen nav={createMockNav()} journeyId="journey-1" />, {
+      api,
+    });
+    expect(controller.isActive()).toBe(true);
+    await fireEvent.press(await screen.findByText("CHEGUEI EM SEGURANÇA"));
+    await waitFor(() => expect(controller.getSnapshot().state).toBe("STOPPED"));
+    expect(api.stopDeviceStatus).not.toHaveBeenCalled();
   });
 });

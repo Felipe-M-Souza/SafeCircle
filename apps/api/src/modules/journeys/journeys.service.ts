@@ -18,6 +18,7 @@ import { hashRequestPayload } from "../../shared/idempotency.js";
 import { findMembershipRole, requireMembership } from "../groups/authorization.js";
 import { loadOwnedSafePlace } from "../safe-places/safe-places.service.js";
 import { stopActiveJourneySession } from "./journey-live-location.service.js";
+import { stopDeviceStatusForActivity } from "../device-status/device-status.service.js";
 import {
   JOURNEY_MAX_DURATION_MS,
   JOURNEY_MIN_DURATION_MS,
@@ -419,6 +420,12 @@ export async function arriveJourney(
       .returning({ id: safeJourneys.id });
     if (updated.length === 0) return false;
     await stopActiveJourneySession(tx, journeyId, now);
+    // ADR 0020: trajeto encerrado encerra o status do aparelho e apaga a amostra.
+    await stopDeviceStatusForActivity(
+      tx,
+      { kind: "journey", id: journeyId },
+      { actorUserId: userId, requestId: options.requestId ?? null, now },
+    );
     // Phase 10: efeitos no MESMO COMMIT da transição.
     await enqueueJourneyTransitionEffects(tx, {
       journeyId,
@@ -464,6 +471,12 @@ export async function cancelJourney(
       .returning({ id: safeJourneys.id });
     if (updated.length === 0) return false;
     await stopActiveJourneySession(tx, journeyId, now);
+    // ADR 0020: trajeto encerrado encerra o status do aparelho e apaga a amostra.
+    await stopDeviceStatusForActivity(
+      tx,
+      { kind: "journey", id: journeyId },
+      { actorUserId: userId, requestId: options.requestId ?? null, now },
+    );
     // Phase 10: efeitos no MESMO COMMIT da transição.
     await enqueueJourneyTransitionEffects(tx, {
       journeyId,

@@ -738,6 +738,99 @@ export const safePlaces = pgTable(
 );
 
 // ------------------------------------------------------------------
+// Status de Bateria e Conectividade v1 (ADR 0020)
+// ------------------------------------------------------------------
+
+export const deviceStatusShareStatus = pgEnum("device_status_share_status", ["ACTIVE", "STOPPED"]);
+
+/** Por que um compartilhamento terminou (conjunto fechado; vira rótulo de métrica). */
+export const deviceStatusStopReason = pgEnum("device_status_stop_reason", [
+  "STOPPED_BY_USER",
+  "ACTIVITY_ENDED",
+  "REPLACED",
+  "SIGNED_OUT",
+  "ACCESS_LOST",
+  "DISABLED",
+]);
+
+export const deviceChargingState = pgEnum("device_charging_state", [
+  "CHARGING",
+  "FULL",
+  "NOT_CHARGING",
+  "UNKNOWN",
+]);
+
+/**
+ * Compartilhamento de bateria e última comunicação de UMA atividade (SOS ou
+ * Trajeto Seguro), com consentimento do dono.
+ *
+ * - Guarda só a **última amostra**: cada envio sobrescreve a anterior, não há
+ *   histórico. Encerrar, revogar ou expirar apaga a amostra (colunas nulas).
+ * - `id` é o identificador opaco do compartilhamento que o app usa para enviar.
+ *   A origem é a sessão de login que ativou (`source_session_id`): outro
+ *   aparelho da mesma conta não escreve aqui sem trocar a origem de forma
+ *   explícita (que encerra esta linha como REPLACED e cria outra).
+ * - `last_sequence` cresce a cada amostra aceita: replay ou amostra fora de
+ *   ordem nunca sobrescreve um estado mais novo. `last_received_at` é o
+ *   relógio do servidor, nunca o do aparelho.
+ * - Nenhum identificador de hardware, rede, operadora ou IP.
+ */
+export const activityDeviceStatus = pgTable(
+  "activity_device_status",
+  {
+    id: uuid("id")
+      .primaryKey()
+      .default(sql`gen_random_uuid()`),
+    alertId: uuid("alert_id").references(() => emergencyAlerts.id, { onDelete: "cascade" }),
+    journeyId: uuid("journey_id").references(() => safeJourneys.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // Sessão removida pela retenção: a origem deixa de existir e nada mais escreve.
+    sourceSessionId: uuid("source_session_id").references(() => authSessions.id, {
+      onDelete: "set null",
+    }),
+    status: deviceStatusShareStatus("status").notNull().default("ACTIVE"),
+    stopReason: deviceStatusStopReason("stop_reason"),
+    batteryLevel: integer("battery_level"),
+    chargingState: deviceChargingState("charging_state"),
+    lastSequence: integer("last_sequence").notNull().default(0),
+    sampleCapturedAt: timestamp("sample_captured_at", { withTimezone: true }),
+    lastReceivedAt: timestamp("last_received_at", { withTimezone: true }),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    stoppedAt: timestamp("stopped_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    // Um compartilhamento ACTIVE por atividade.
+    uniqueIndex("activity_device_status_active_alert_unique")
+      .on(table.alertId)
+      .where(sql`${table.status} = 'ACTIVE' and ${table.alertId} is not null`),
+    uniqueIndex("activity_device_status_active_journey_unique")
+      .on(table.journeyId)
+      .where(sql`${table.status} = 'ACTIVE' and ${table.journeyId} is not null`),
+    index("activity_device_status_alert_id_idx").on(table.alertId),
+    index("activity_device_status_journey_id_idx").on(table.journeyId),
+    index("activity_device_status_user_id_idx").on(table.userId),
+    index("activity_device_status_source_session_idx").on(table.sourceSessionId),
+    // Varredura de amostras vencidas (retenção de 24 h).
+    index("activity_device_status_active_received_idx")
+      .on(table.lastReceivedAt)
+      .where(sql`${table.status} = 'ACTIVE'`),
+    check(
+      "activity_device_status_one_activity",
+      sql`num_nonnulls(${table.alertId}, ${table.journeyId}) = 1`,
+    ),
+    check(
+      "activity_device_status_battery_range",
+      sql`${table.batteryLevel} is null or ${table.batteryLevel} between 0 and 100`,
+    ),
+    check("activity_device_status_sequence_positive", sql`${table.lastSequence} >= 0`),
+  ],
+);
+
+// ------------------------------------------------------------------
 // Phase 9 — Observabilidade e Confiabilidade
 // ------------------------------------------------------------------
 

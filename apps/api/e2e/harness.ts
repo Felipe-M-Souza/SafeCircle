@@ -70,6 +70,7 @@ export const ALL_TABLES = [
   "alert_location_updates",
   "alert_location_sessions",
   "alert_escalation_steps",
+  "activity_device_status",
   "alert_acknowledgements",
   "push_devices",
   "alert_locations",

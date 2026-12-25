@@ -5,6 +5,7 @@ import { useAuth } from "../auth/AuthContext";
 import { CheckinsHomeSection } from "../components/CheckinsHomeSection";
 import { DiscreetSosTrigger, type DiscreetSendResult } from "../components/DiscreetSosTrigger";
 import { isDiscreetSosEnabled } from "../discreet-sos/discreet-sos-settings";
+import { autoStartDeviceStatus } from "../device-status/auto-start";
 import { JourneysHomeSection } from "../components/JourneysHomeSection";
 import { HoldToActivateButton } from "../components/HoldToActivateButton";
 import { NotificationsCard } from "../components/NotificationsCard";
@@ -165,6 +166,9 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
         onLocated?.();
         const alert = await api.createAlert(payload, idempotencyKey);
         pendingIntentRef.current = null;
+        // ADR 0020: só DEPOIS da confirmação do servidor, sem aguardar e sem
+        // nenhuma tela — vale igual para o SOS normal e o discreto.
+        autoStartDeviceStatus(api, user?.id, "alert", alert.id);
         return alert;
       } catch (error) {
         // Resposta definitiva do servidor: a próxima ativação é uma nova intenção.
@@ -174,7 +178,7 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
         throw error;
       }
     },
-    [api],
+    [api, user?.id],
   );
 
   const handleActivate = useCallback(async () => {
@@ -407,6 +411,16 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
           testID="home-discreet-sos-settings"
         >
           <Text style={styles.rowText}>{t.discreetSos}</Text>
+        </Pressable>
+
+        <Pressable
+          style={styles.row}
+          onPress={() => nav.navigate({ name: "deviceStatusSettings" })}
+          accessibilityRole="button"
+          disabled={busy}
+          testID="home-device-status-settings"
+        >
+          <Text style={styles.rowText}>{t.deviceStatus}</Text>
         </Pressable>
 
         <Pressable

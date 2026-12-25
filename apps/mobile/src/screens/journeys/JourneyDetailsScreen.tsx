@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "../../auth/AuthContext";
 import { JourneyLiveLocationSection } from "../../components/JourneyLiveLocationSection";
+import { DeviceStatusSection } from "../../components/DeviceStatusSection";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { Screen } from "../../components/Screen";
+import { findDeviceStatusController } from "../../device-status/DeviceStatusController";
 import { getJourneyLiveLocationController } from "../../live-location/LiveLocationController";
 import { strings, translateApiError } from "../../i18n/pt-BR";
 import { type SafeJourney } from "../../lib/api";
@@ -91,6 +93,8 @@ export function JourneyDetailsScreen({
       // O backend já encerrou a sessão ao vivo na mesma transação; o watcher
       // local para imediatamente (nunca continuar enviando depois).
       void getJourneyLiveLocationController(journeyId, api).stop({ notifyBackend: false });
+      // ADR 0020: idem para a bateria — sem esperar o evento do realtime.
+      void findDeviceStatusController("journey", journeyId)?.stop({ notifyBackend: false });
     } catch (e) {
       await load();
       setError(translateApiError(e, strings.common.genericError));
@@ -192,6 +196,13 @@ export function JourneyDetailsScreen({
       </View>
 
       <JourneyLiveLocationSection journey={journey} isOwner={isOwner} />
+
+      <DeviceStatusSection
+        kind="journey"
+        activityId={journey.id}
+        isOwner={isOwner}
+        activityOpen={isActive || isOverdue}
+      />
 
       {isOwner && (isActive || isOverdue) ? (
         <View style={styles.actions}>

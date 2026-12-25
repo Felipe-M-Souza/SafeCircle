@@ -22,7 +22,8 @@ export type Screen =
   // Phase 12 — Exclusão de conta
   | { name: "deleteAccount" }
   // SOS discreto v1 (ADR 0018)
-  | { name: "discreetSosSettings" };
+  | { name: "discreetSosSettings" }
+  | { name: "deviceStatusSettings" };
 
 export interface Nav {
   navigate: (screen: Screen) => void;
