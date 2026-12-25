@@ -505,8 +505,10 @@ export async function getJourney(
 export async function listGroupJourneys(
   db: Database,
   userId: string,
-  groupId: string,
+  rawGroupId: string,
 ): Promise<JourneyView[]> {
+  // O grupo exibido é comparado com ids do banco (minúsculas): normaliza a URL.
+  const groupId = rawGroupId.toLowerCase();
   await requireMembership(db, groupId, userId);
   const rows = await baseQuery(db)
     .innerJoin(
@@ -682,10 +684,12 @@ export async function removeJourneyGroup(
   db: Database,
   userId: string,
   journeyId: string,
-  groupId: string,
+  rawGroupId: string,
   now: Date = new Date(),
   options: DomainActionOptions = {},
 ): Promise<JourneyTransitionResult> {
+  // O banco devolve uuids em minúsculas; a URL pode vir em maiúsculas.
+  const groupId = rawGroupId.toLowerCase();
   await loadOwned(db, userId, journeyId);
   const changed = await db.transaction(async (tx) => {
     // Trava o trajeto: remoções concorrentes nunca tiram os dois últimos grupos.
@@ -735,15 +739,16 @@ export async function detachJourneysOnMembershipLoss(
 ): Promise<void> {
   const now = input.now ?? new Date();
   const requestId = input.requestId ?? null;
+  // Codex P2: a rota de grupos preserva a caixa do uuid da URL; o banco
+  // devolve minúsculas. Sem normalizar, "sobrou outro grupo" seria verdade
+  // para o próprio grupo e o trajeto ficaria ACTIVE sem ninguém autorizado.
+  const groupId = input.groupId.toLowerCase();
   const journeys = await tx
     .select({ id: safeJourneys.id, groupId: safeJourneys.groupId })
     .from(safeJourneys)
     .innerJoin(
       safeJourneyGroups,
-      and(
-        eq(safeJourneyGroups.journeyId, safeJourneys.id),
-        eq(safeJourneyGroups.groupId, input.groupId),
-      ),
+      and(eq(safeJourneyGroups.journeyId, safeJourneys.id), eq(safeJourneyGroups.groupId, groupId)),
     )
     .where(
       and(
@@ -753,11 +758,11 @@ export async function detachJourneysOnMembershipLoss(
     )
     .for("update", { of: safeJourneys });
   for (const journey of journeys) {
-    const remaining = (await journeyGroupIds(tx, journey.id)).filter((id) => id !== input.groupId);
-    await detachGroup(tx, journey, input.groupId, remaining, now);
+    const remaining = (await journeyGroupIds(tx, journey.id)).filter((id) => id !== groupId);
+    await detachGroup(tx, journey, groupId, remaining, now);
     await enqueueJourneyGroupRemovedEffects(tx, {
       journeyId: journey.id,
-      groupId: input.groupId,
+      groupId,
       ownerUserId: input.userId,
       actorUserId: input.actorUserId,
       source: "membership_lost",

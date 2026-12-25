@@ -429,6 +429,9 @@ describe("Home: trajeto encerrado no servidor", () => {
       listMyJourneys: jest.fn(async (status?: string) =>
         open && status === "ACTIVE" ? [journey({ liveLocationEnabled: true })] : [],
       ),
+      getJourney: jest.fn(async () =>
+        journey({ status: "CANCELLED", cancelledAt: NOW.toISOString() }),
+      ),
     });
     const live = getJourneyLiveLocationController("journey-1", api);
     const liveStop = jest.spyOn(live, "stop");
@@ -453,5 +456,69 @@ describe("Home: trajeto encerrado no servidor", () => {
       }),
     );
     await waitFor(() => expect(liveStop).toHaveBeenCalledWith({ notifyBackend: false }));
+  });
+});
+
+describe("Home: Codex P2 — trajeto ausente das listas só para o GPS se estiver encerrado", () => {
+  async function renderRace(current: SafeJourney | ApiError) {
+    let open = true;
+    const api = createMockApi({
+      // Corrida ACTIVE→OVERDUE entre as duas consultas: some das duas.
+      listMyJourneys: jest.fn(async (status?: string) =>
+        open && status === "ACTIVE" ? [journey({ liveLocationEnabled: true })] : [],
+      ),
+      getJourney: jest.fn(async () => {
+        if (current instanceof ApiError) throw current;
+        return current;
+      }),
+    });
+    const live = getJourneyLiveLocationController("journey-1", api);
+    const liveStop = jest.spyOn(live, "stop");
+    const realtime = createMockRealtime();
+    await render(
+      <AuthContext.Provider value={createAuthValue(api)}>
+        <RealtimeContext.Provider value={realtime}>
+          <JourneysHomeSection nav={createMockNav()} />
+        </RealtimeContext.Provider>
+      </AuthContext.Provider>,
+    );
+    expect(await screen.findByText("Trajeto em andamento")).toBeOnTheScreen();
+    open = false;
+    await act(async () =>
+      realtime.emit({
+        version: 1,
+        type: "JOURNEY_OVERDUE",
+        eventId: "e3",
+        occurredAt: NOW.toISOString(),
+        data: { journeyId: "journey-1", groupId: "group-1", userId: testUser.id },
+      }),
+    );
+    await waitFor(() => expect(api.getJourney).toHaveBeenCalledWith("journey-1"));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    return liveStop;
+  }
+
+  it("ainda OVERDUE no servidor: o GPS continua", async () => {
+    const liveStop = await renderRace(journey({ status: "OVERDUE", liveLocationEnabled: true }));
+    expect(liveStop).not.toHaveBeenCalled();
+  });
+
+  it("falha de rede ao confirmar: o GPS continua (na dúvida, não para)", async () => {
+    const liveStop = await renderRace(new ApiError("NETWORK", "offline", 0));
+    expect(liveStop).not.toHaveBeenCalled();
+  });
+
+  it("confirmado CANCELLED, ou inacessível (404): o GPS para", async () => {
+    const cancelled = await renderRace(
+      journey({ status: "CANCELLED", cancellationReason: "NO_GROUPS" }),
+    );
+    await waitFor(() => expect(cancelled).toHaveBeenCalledWith({ notifyBackend: false }));
+  });
+
+  it("inacessível (404): o GPS para", async () => {
+    const gone = await renderRace(new ApiError("JOURNEY_NOT_FOUND", "x", 404));
+    await waitFor(() => expect(gone).toHaveBeenCalledWith({ notifyBackend: false }));
   });
 });

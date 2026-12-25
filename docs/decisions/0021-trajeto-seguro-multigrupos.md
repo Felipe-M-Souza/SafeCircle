@@ -175,7 +175,11 @@ OVERDUE):
   grupo restante): o trajeto é **cancelado** (`cancel_reason = NO_GROUPS`) na
   mesma transação. A sessão de localização é encerrada e o status do aparelho é
   encerrado e apagado. Não sobra nada ativo que ninguém esteja autorizado a ver.
-  A dona vê o motivo no app, que para o GPS e a bateria locais na hora.
+  A dona vê o motivo no app, que para o GPS e a bateria locais assim que o
+  servidor **confirma** o fim (ARRIVED/CANCELLED ou 404). Sumir das listas de
+  em andamento não basta: a passagem ACTIVE→OVERDUE entre as duas consultas da
+  Home também faz o trajeto sumir (revisão Codex P2). Na dúvida, como num erro
+  de rede, o app mantém a coleta.
 
 ### Perda de participação
 
@@ -183,6 +187,11 @@ Na mesma transação de `leaveGroup` e `removeMember`, os trajetos **em
 andamento** da pessoa compartilhados com o grupo deixam de sê-lo
 (`membership_lost`). Se era o último grupo, o trajeto é cancelado como descrito
 acima. Os trajetos finalizados não mudam: o histórico segue como no ADR 0009.
+
+O id do grupo vindo da URL é normalizado para minúsculas antes de comparar com
+os ids do banco, na saída, na remoção individual e na lista do grupo (revisão
+Codex P2). Sem isso, um uuid em maiúsculas faria o próprio grupo contar como
+"outro grupo restante" e deixaria o trajeto ACTIVE sem ninguém autorizado.
 
 Antes deste ADR, um trajeto em andamento continuava visível para o grupo de que
 a dona tinha saído, e o scheduler avisava esse grupo no vencimento. Isso deixa

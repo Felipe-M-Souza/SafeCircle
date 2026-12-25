@@ -637,6 +637,34 @@ describe("Saída, expulsão e exclusão de grupos", () => {
     expect((await create(w.ana, [w.B])).statusCode).toBe(201);
   });
 
+  it("Codex P2: UUID do grupo em maiúsculas na URL — saída e remoção tratam como o mesmo grupo", async () => {
+    const w = await world();
+    // Único grupo: sair com o id em maiúsculas cancela (NO_GROUPS), como em minúsculas.
+    const single = await created(w.ana, [w.C], { liveLocationEnabled: true });
+    expect((await startJourneyLocation(app, w.ana, single.id)).statusCode).toBe(201);
+    expect((await leave(w.ana, w.C.toUpperCase())).statusCode).toBe(204);
+    const cancelled = (await getJourney(app, w.ana, single.id)).json();
+    expect(cancelled).toMatchObject({ status: "CANCELLED", cancellationReason: "NO_GROUPS" });
+    expect((await get(w.ana, `/journeys/${single.id}/live-location`)).json().status).toBe(
+      "STOPPED",
+    );
+    // Remoção individual com o id em maiúsculas tira o grupo (não é "não está no trajeto").
+    const shared = await created(w.ana, [w.A, w.B]);
+    const removed = await removeGroup(w.ana, shared.id, w.A.toUpperCase());
+    expect(removed.statusCode).toBe(200);
+    expect(await groupsOf(shared.id)).toEqual([w.B]);
+    expect(await primaryOf(shared.id)).toBe(w.B);
+    // Lista do grupo com o id em maiúsculas: mesmo resultado, com o grupo da lista.
+    const list = await get(w.bia, `/groups/${w.A.toUpperCase()}/journeys`);
+    expect(list.json().map((j: { id: string }) => j.id)).not.toContain(shared.id);
+    const listB = await get(w.caio, `/groups/${w.B.toUpperCase()}/journeys`);
+    expect(listB.json()[0]).toMatchObject({ id: shared.id, groupId: w.B });
+    // E o último grupo, em maiúsculas, continua protegido.
+    const last = await removeGroup(w.ana, shared.id, w.B.toUpperCase());
+    expect(last.statusCode).toBe(409);
+    expect(last.json().code).toBe("JOURNEY_LAST_GROUP");
+  });
+
   it("apagar um grupo (gatilho) não destrói um trajeto ainda compartilhado com outro", async () => {
     const w = await world();
     const shared = await created(w.ana, [w.A, w.B]);

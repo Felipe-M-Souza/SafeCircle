@@ -4,7 +4,7 @@ import { useAuth } from "../auth/AuthContext";
 import { findDeviceStatusController } from "../device-status/DeviceStatusController";
 import { findJourneyLiveLocationController } from "../live-location/LiveLocationController";
 import { strings, translateApiError } from "../i18n/pt-BR";
-import { type SafeJourney } from "../lib/api";
+import { ApiError, type ApiClient, type SafeJourney } from "../lib/api";
 import { useDeadlineResync } from "../lib/deadline-resync";
 import { useServerNow } from "../lib/server-clock";
 import { formatTime, secondsUntil } from "../lib/time";
@@ -24,6 +24,22 @@ import { PrimaryButton } from "./PrimaryButton";
  * cada evento realtime de trajeto, a cada (re)conexão e ao voltar ao primeiro
  * plano.
  */
+/**
+ * Para GPS e bateria locais de um trajeto só se o servidor confirmar que ele
+ * terminou (ARRIVED/CANCELLED) ou que não é mais acessível (404). Erro de rede
+ * ou qualquer outra dúvida: mantém — parar um trajeto ainda aberto seria pior.
+ */
+async function stopIfFinished(api: ApiClient, journeyId: string): Promise<void> {
+  try {
+    const current = await api.getJourney(journeyId);
+    if (current.status === "ACTIVE" || current.status === "OVERDUE") return;
+  } catch (e) {
+    if (!(e instanceof ApiError && e.code === "JOURNEY_NOT_FOUND")) return;
+  }
+  void findJourneyLiveLocationController(journeyId)?.stop({ notifyBackend: false });
+  void findDeviceStatusController("journey", journeyId)?.stop({ notifyBackend: false });
+}
+
 export function JourneysHomeSection({ nav }: { nav: Nav }): React.JSX.Element {
   const { api } = useAuth();
   const t = strings.journeys;
@@ -45,11 +61,12 @@ export function JourneysHomeSection({ nav }: { nav: Nav }): React.JSX.Element {
       const next = [...active, ...overdue];
       // Encerrado no servidor sem passar por este aparelho (outro aparelho, ou
       // cancelado por ficar sem grupos — ADR 0021): GPS e bateria locais param
-      // na hora, sem esperar o próximo envio ser recusado.
+      // sem esperar o próximo envio ser recusado. Sumir das duas listas NÃO
+      // basta (Codex P2): a passagem ACTIVE→OVERDUE entre as duas consultas
+      // também some. Só para depois de o servidor confirmar o fim.
       for (const id of openIdsRef.current) {
         if (next.some((journey) => journey.id === id)) continue;
-        void findJourneyLiveLocationController(id)?.stop({ notifyBackend: false });
-        void findDeviceStatusController("journey", id)?.stop({ notifyBackend: false });
+        void stopIfFinished(api, id);
       }
       openIdsRef.current = new Set(next.map((journey) => journey.id));
       setJourneys(next);
