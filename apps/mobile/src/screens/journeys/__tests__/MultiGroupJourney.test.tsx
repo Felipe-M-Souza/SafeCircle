@@ -375,6 +375,53 @@ describe("Detalhe do trajeto com vários grupos", () => {
     expect(screen.queryByText("Amigos")).not.toBeOnTheScreen();
   });
 
+  it("Codex P2: resposta antiga que chega depois do 404 não devolve o trajeto revogado", async () => {
+    const viewer = journey({
+      user: { id: "user-2", name: "Maria" },
+      groupId: "group-2",
+      groupName: "Amigos",
+      groups: [{ id: "group-2", name: "Amigos" }],
+    });
+    let releaseStale: (value: SafeJourney) => void = () => undefined;
+    const api = createMockApi({
+      getJourney: jest
+        .fn()
+        .mockResolvedValueOnce(viewer)
+        // Leitura lenta, começada ANTES de o grupo ser tirado.
+        .mockImplementationOnce(
+          () => new Promise<SafeJourney>((resolve) => (releaseStale = resolve)),
+        )
+        .mockRejectedValue(new ApiError("JOURNEY_NOT_FOUND", "x", 404)),
+    });
+    const realtime = createMockRealtime();
+    await render(
+      <AuthContext.Provider value={createAuthValue(api)}>
+        <RealtimeContext.Provider value={realtime}>
+          <JourneyDetailsScreen nav={createMockNav()} journeyId="journey-1" />
+        </RealtimeContext.Provider>
+      </AuthContext.Provider>,
+    );
+    expect(await screen.findByText("Casa")).toBeOnTheScreen();
+    const emit = (type: "JOURNEY_OVERDUE" | "JOURNEY_GROUP_REMOVED", eventId: string) =>
+      act(async () =>
+        realtime.emit({
+          version: 1,
+          type,
+          eventId,
+          occurredAt: NOW.toISOString(),
+          data: { journeyId: "journey-1", groupId: "group-2", userId: "user-2" },
+        }),
+      );
+    await emit("JOURNEY_OVERDUE", "e-slow");
+    await emit("JOURNEY_GROUP_REMOVED", "e-removed");
+    const revoked =
+      "Este trajeto não está disponível para você. Ele pode ter deixado de ser compartilhado com o seu grupo.";
+    expect(await screen.findByText(revoked)).toBeOnTheScreen();
+    await act(async () => releaseStale(viewer));
+    expect(screen.getByText(revoked)).toBeOnTheScreen();
+    expect(screen.queryByText("Casa")).not.toBeOnTheScreen();
+  });
+
   it("cancelado por ficar sem grupos (NO_GROUPS): explica e para GPS e bateria deste aparelho", async () => {
     const api = createMockApi({
       getJourney: jest.fn(async () =>

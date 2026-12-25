@@ -180,6 +180,9 @@ OVERDUE):
   em andamento não basta: a passagem ACTIVE→OVERDUE entre as duas consultas da
   Home também faz o trajeto sumir (revisão Codex P2). Na dúvida, como num erro
   de rede, o app mantém a coleta.
+- **Quem perde o acesso:** a tela do trajeto aplica só a resposta mais recente
+  (geração de leitura). Uma leitura lenta iniciada antes de o grupo ser tirado
+  nunca devolve o trajeto depois do 404 (revisão Codex P2).
 
 ### Perda de participação
 

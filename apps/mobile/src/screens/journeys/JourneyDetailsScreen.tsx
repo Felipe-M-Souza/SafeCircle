@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "../../auth/AuthContext";
 import { JourneyLiveLocationSection } from "../../components/JourneyLiveLocationSection";
@@ -53,11 +53,20 @@ export function JourneyDetailsScreen({
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [confirmingRemoval, setConfirmingRemoval] = useState<JourneyGroupRef | null>(null);
 
+  // Geração da leitura (Codex P2): só a resposta mais recente vale. Uma leitura
+  // lenta que começou antes de o grupo ser tirado nunca devolve à tela um
+  // trajeto já revogado — nem sobrescreve o resultado de uma ação do dono.
+  const generationRef = useRef(0);
+
   const load = useCallback(async () => {
+    const generation = ++generationRef.current;
     try {
-      setJourney(await api.getJourney(journeyId));
+      const next = await api.getJourney(journeyId);
+      if (generation !== generationRef.current) return;
+      setJourney(next);
       setError(null);
     } catch (e) {
+      if (generation !== generationRef.current) return;
       if (e instanceof ApiError && e.code === "JOURNEY_NOT_FOUND") {
         // Inexistente ou não mais compartilhado com um grupo desta pessoa:
         // nada do que estava na tela continua aparecendo.
@@ -115,6 +124,7 @@ export function JourneyDetailsScreen({
     setError(null);
     try {
       const next = await action();
+      generationRef.current += 1;
       setJourney(next);
       setFeedback(message);
       // O backend já encerrou a sessão ao vivo na mesma transação; o watcher
@@ -135,7 +145,9 @@ export function JourneyDetailsScreen({
     setBusy(true);
     setError(null);
     try {
-      setJourney(await api.removeJourneyGroup(journeyId, group.id));
+      const next = await api.removeJourneyGroup(journeyId, group.id);
+      generationRef.current += 1;
+      setJourney(next);
       setFeedback(t.stopSharingFeedback(group.name));
     } catch (e) {
       await load();
