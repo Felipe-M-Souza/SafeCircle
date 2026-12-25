@@ -26,6 +26,7 @@ import {
   type RealtimeTestClient,
 } from "./helpers/realtime.js";
 import { FakePushProvider } from "../src/infrastructure/push/fake-push-provider.js";
+import { reconcileJourneyGroups } from "../src/modules/journeys/journeys.service.js";
 import type { RealtimeEvent } from "../src/infrastructure/realtime/events.js";
 
 /**
@@ -1082,6 +1083,52 @@ describe("Associação antiga nunca restabelece acesso", () => {
     // Nunca outro grupo, e nada muda no estado finalizado.
     expect((await getJourney(app, w.ana, arrived.id)).json().status).toBe("ARRIVED");
     expect((await getJourney(app, w.caio, arrived.id)).statusCode).toBe(404);
+  });
+
+  it("Codex P2: dona sai do grupo depois de finalizar — quem está com a tela aberta é avisado (realtime)", async () => {
+    const w = await world();
+    const journey = await created(w.ana, [w.A], { liveLocationEnabled: true });
+    expect((await journeyAction(app, w.ana, journey.id, "arrive")).statusCode).toBe(200);
+    await drainOutbox(app);
+    const bia = await connect(w.bia);
+    const caio = await connect(w.caio);
+
+    expect((await leave(w.ana, w.A)).statusCode).toBe(204);
+    await drainOutbox(app);
+
+    const removed = await bia.waitForEvent(ofType("JOURNEY_GROUP_REMOVED", journey.id));
+    expect(removed.data).toMatchObject({ journeyId: journey.id, groupId: w.A });
+    await caio.expectNoEvent(ofType("JOURNEY_GROUP_REMOVED", journey.id));
+    // A recarga disparada pelo evento já não vê o trajeto; nada é apagado.
+    expect((await getJourney(app, w.bia, journey.id)).statusCode).toBe(404);
+    expect(await groupsOf(journey.id)).toEqual([w.A]);
+    // Só realtime: a auditoria de "grupo tirado" não muda o histórico finalizado.
+    expect(
+      await count(
+        cleaner.sql`SELECT count(*)::int AS count FROM audit_events
+          WHERE event_type = 'JOURNEY_GROUP_REMOVED' AND target_id = ${journey.id}`,
+      ),
+    ).toBe(0);
+  });
+
+  it("Codex P2: finalizados sem conserto não ocupam o lote da reconciliação", async () => {
+    const w = await world();
+    // 3 legados finalizados de quem já saiu do grupo de criação (sem conserto)…
+    for (let i = 0; i < 3; i += 1) {
+      const legacy = await created(w.eva, [w.B]);
+      await cleaner.sql`DELETE FROM safe_journey_groups WHERE journey_id = ${legacy.id}`;
+      expect((await journeyAction(app, w.eva, legacy.id, "arrive")).statusCode).toBe(200);
+    }
+    await dropMembership(w.eva.userId, w.B);
+    // …e um trajeto ATIVO sem associação, criado depois (o reparável).
+    const active = await created(w.ana, [w.A]);
+    await cleaner.sql`DELETE FROM safe_journey_groups WHERE journey_id = ${active.id}`;
+
+    // Lote de 2: antes, os 3 finalizados sem conserto ocupavam todas as vagas.
+    await reconcileJourneyGroups(app.db, new Date(), 2);
+
+    expect(await groupsOf(active.id)).toEqual([w.A]);
+    expect((await getJourney(app, w.bia, active.id)).statusCode).toBe(200);
   });
 
   it("finalizado sem associação: nada é reassociado se o compartilhamento foi revogado ou a dona saiu", async () => {

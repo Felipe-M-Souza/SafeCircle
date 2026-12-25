@@ -108,6 +108,11 @@ A regra vale também para trajetos **finalizados**: quem saiu de um grupo deixa
 de ser visto por ele, inclusive no histórico e na última localização dentro da
 retenção. Os dados não são apagados por isso; a dona continua vendo tudo.
 
+Como a associação histórica fica, a saída (ou remoção) da dona dispara, só em
+realtime e sem auditoria, `JOURNEY_GROUP_REMOVED` para os finalizados mais
+recentes dela naquele grupo: os 50 que a lista do grupo mostra. O detalhe e a
+lista abertos recarregam e passam a receber 404 (revisão Codex P2).
+
 **Defesa em camadas:**
 
 1. **Na migration:** o backfill e a limpeza descritos acima.
@@ -126,7 +131,9 @@ retenção. Os dados não são apagados por isso; a dona continua vendo tudo.
      (revisão Codex P2): com o dono ainda membro, recebe o grupo de criação e
      o grupo não perde o histórico; sem isso, fica como está. Um cancelado
      por `NO_GROUPS` nunca é reassociado. Só finalizados com prazo nos últimos
-     7 dias são procurados: a janela é a do deploy.
+     7 dias são procurados: a janela é a do deploy. Só entram na consulta os
+     que têm conserto, com o dono ainda no grupo de criação. Os demais nunca
+     mudam e não ocupam o lote de quem precisa de reparo (revisão Codex P2).
 
    Um trajeto sem grupo autorizado é cancelado antes de poder vencer, e
    ninguém é avisado de atraso. Os logs trazem só contagens.
@@ -359,6 +366,9 @@ tirar um grupo, a associação é apagada: não guardamos quem via.
   migration, o GPS da dona continua ativo no aparelho até o próximo envio,
   recusado pelo servidor, ou até a volta ao primeiro plano. Nenhum ponto é
   aceito nem mostrado a ninguém nesse intervalo.
+- **Finalizado antigo aberto por link:** fora dos 50 mais recentes do grupo,
+  a tela aberta de quem perdeu o acesso só se atualiza na próxima recarga, ao
+  reconectar ou voltar ao app. A API já responde 404.
 - **Volta ao grupo durante o deploy:** se a dona sair (pela API anterior) e
   voltar ao grupo por convite antes do primeiro ciclo de reconciliação, a
   associação antiga volta a valer, porque ela é de novo membro atual. Exige as

@@ -536,6 +536,25 @@ export async function enqueueJourneyGroupRemovedEffects(
   });
 }
 
+/**
+ * O grupo deixou de ver um trajeto FINALIZADO porque a dona saiu (ou foi
+ * removida) dele: a associação histórica fica, mas o acesso acaba. Só realtime
+ * (mesmo evento e destinatários de {@link enqueueJourneyGroupRemovedEffects}),
+ * para as telas abertas recarregarem e receberem 404; sem auditoria.
+ */
+export async function enqueueJourneyGroupAccessEndedRealtime(
+  tx: Transaction,
+  input: { journeyId: string; groupId: string; ownerUserId: string; requestId?: string | null },
+): Promise<void> {
+  await enqueueRealtime(tx, "REALTIME_JOURNEY_GROUP_REMOVED", {
+    aggregateType: "JOURNEY",
+    aggregateId: input.journeyId,
+    groupId: input.groupId,
+    requestId: input.requestId,
+    payload: { journeyId: input.journeyId, groupId: input.groupId, userId: input.ownerUserId },
+  });
+}
+
 export async function enqueueJourneyOverdueEffects(
   tx: Transaction,
   input: { journeyId: string; groupId: string; ownerUserId: string },

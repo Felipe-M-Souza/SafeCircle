@@ -11,6 +11,7 @@ import {
 } from "../../infrastructure/database/schema.js";
 import {
   enqueueJourneyCreatedEffects,
+  enqueueJourneyGroupAccessEndedRealtime,
   enqueueJourneyGroupRemovedEffects,
   enqueueJourneyOverdueEffects,
   enqueueJourneyTransitionEffects,
@@ -779,6 +780,34 @@ export async function detachJourneysOnMembershipLoss(
     if (remaining.length > 0) continue;
     await cancelWithoutGroups(tx, journey, input.userId, input.actorUserId, requestId, now);
   }
+
+  // Finalizados: a associação fica (histórico), mas o grupo deixa de vê-los
+  // na hora (journeyOwnerInGroup). Quem está com o detalhe ou a lista aberta
+  // precisa saber (revisão Codex P2): só realtime, sem auditoria de "grupo
+  // tirado". Os mais recentes — os que a lista do grupo mostra.
+  const finished = await tx
+    .select({ id: safeJourneys.id })
+    .from(safeJourneys)
+    .innerJoin(
+      safeJourneyGroups,
+      and(eq(safeJourneyGroups.journeyId, safeJourneys.id), eq(safeJourneyGroups.groupId, groupId)),
+    )
+    .where(
+      and(
+        eq(safeJourneys.userId, input.userId),
+        inArray(safeJourneys.status, ["ARRIVED", "CANCELLED"]),
+      ),
+    )
+    .orderBy(desc(safeJourneys.createdAt))
+    .limit(GROUP_JOURNEYS_LIMIT);
+  for (const journey of finished) {
+    await enqueueJourneyGroupAccessEndedRealtime(tx, {
+      journeyId: journey.id,
+      groupId,
+      ownerUserId: input.userId,
+      requestId,
+    });
+  }
 }
 
 /**
@@ -897,6 +926,9 @@ export async function reconcileJourneyGroups(
               safeJourneys.expectedArrivalAt,
               new Date(now.getTime() - RECONCILE_FINISHED_WINDOW_MS),
             ),
+            // Só os que têm conserto (dono ainda no grupo de criação): os
+            // demais nunca mudam e não podem ocupar o lote (revisão Codex P2).
+            sql`exists (select 1 from ${groupMemberships} where ${groupMemberships.groupId} = ${safeJourneys.groupId} and ${groupMemberships.userId} = ${safeJourneys.userId})`,
           ),
         ),
         sql`not exists (select 1 from ${safeJourneyGroups} where ${safeJourneyGroups.journeyId} = ${safeJourneys.id})`,
