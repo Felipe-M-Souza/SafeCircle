@@ -59,6 +59,12 @@ export class ProfilePhotoStore {
   /** O servidor já respondeu sobre o recurso para a conta atual? */
   private capabilitiesKnown = false;
   private epoch = 0;
+  /**
+   * Muda a cada mudança de participação em grupos (`invalidateAll`). Uma
+   * resposta 200/304 de um pedido autorizado ANTES disso não reconfirma nada:
+   * a foto continua precisando de uma checagem nova (Codex P2).
+   */
+  private accessEpoch = 0;
   private readonly entries = new Map<string, Entry>();
   /**
    * Geração por pessoa: muda quando a própria pessoa troca/remove a foto.
@@ -196,6 +202,7 @@ export class ProfilePhotoStore {
 
   /** Participação em grupos mudou: tudo precisa ser reconfirmado. */
   invalidateAll(): void {
+    this.accessEpoch += 1;
     for (const entry of this.entries.values()) {
       entry.confirmedAt = Math.min(entry.confirmedAt, this.now() - SOFT_TTL_MS - 1);
       entry.retryAt = 0;
@@ -308,6 +315,7 @@ export class ProfilePhotoStore {
     const before = this.entries.get(userId);
     const known = before?.kind === "photo" ? before.version : null;
     const generation = this.generations.get(userId) ?? 0;
+    const access = this.accessEpoch;
     try {
       const result = await api.downloadProfilePhoto(userId, known, controller.signal);
       // Resposta de outra conta (ou de antes de um logout): descartada.
@@ -315,6 +323,10 @@ export class ProfilePhotoStore {
       // A própria pessoa trocou/removeu a foto enquanto isto vinha: descartada.
       if (generation !== (this.generations.get(userId) ?? 0)) return;
       const now = this.now();
+      // Autorizado antes de uma mudança de grupo: 200/304 não valem como
+      // reconfirmação (um 404 vale: tirar a foto é sempre seguro).
+      const authorizedBefore = access !== this.accessEpoch;
+      if (authorizedBefore && (result.status === 200 || result.status === 304)) return;
       if (result.status === 200 && "dataUri" in result) {
         this.set(userId, {
           kind: "photo",
@@ -343,7 +355,12 @@ export class ProfilePhotoStore {
       this.markFailure(userId, this.now());
     } finally {
       this.controllers.delete(controller);
-      if (epoch === this.epoch) this.inflight.delete(userId);
+      if (epoch === this.epoch) {
+        this.inflight.delete(userId);
+        // Houve mudança de grupo durante o pedido: checar de novo agora, com
+        // a participação atual, para quem está na tela.
+        if (access !== this.accessEpoch && this.listeners.has(userId)) this.ensure(userId);
+      }
     }
   }
 

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "../../auth/AuthContext";
 import { ProfilePhotoEditor } from "../../components/ProfilePhotoEditor";
@@ -15,7 +15,10 @@ import type { Nav } from "../../navigation/types";
  * Home; a foto pode ser enviada a qualquer momento em "Meu perfil".
  */
 export function ProfilePhotoOnboardingScreen({ nav }: { nav: Nav }): React.JSX.Element {
-  const { dismissProfileSetup } = useAuth();
+  const { dismissProfileSetup, api } = useAuth();
+  // Normalmente null (conta nova). Se um envio chegou ao servidor mas a
+  // resposta se perdeu, o 412 recarrega a versão real e o retry se recupera.
+  const [version, setVersion] = useState<string | null>(null);
   const t = strings.profilePhoto;
   const enabled = useProfilePhotosEnabled();
 
@@ -32,10 +35,17 @@ export function ProfilePhotoOnboardingScreen({ nav }: { nav: Nav }): React.JSX.E
       <Text style={styles.body}>{t.onboardingBody}</Text>
       <View style={styles.card}>
         <ProfilePhotoEditor
-          currentVersion={null}
+          currentVersion={version}
           uploadsEnabled={enabled}
           onChanged={(summary) => {
             if (summary) finish();
+            else setVersion(null);
+          }}
+          onStale={() => {
+            api.me().then(
+              (me) => setVersion(me.profilePhoto?.version ?? null),
+              () => undefined,
+            );
           }}
         />
       </View>

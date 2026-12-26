@@ -195,6 +195,39 @@ describe("ProfilePhotoStore (ADR 0022)", () => {
     expect(store.get("bia")).toBeNull();
   });
 
+  it("resposta de pedido autorizado ANTES da mudança de grupo não reconfirma; checa de novo (Codex P2)", async () => {
+    const { store, api, pending, signIn, advance } = setup();
+    signIn();
+    store.subscribe("bia", jest.fn());
+    store.ensure("bia");
+    pending[0]!.resolve({ status: 200, dataUri: uri("bia"), version: "a".repeat(22) });
+    await flush();
+    advance(SOFT_TTL_MS + 1);
+    store.ensure("bia"); // revalidação periódica em andamento…
+    expect(api.downloadProfilePhoto).toHaveBeenCalledTimes(2);
+    store.invalidateAll(); // …quando a participação muda
+    expect(api.downloadProfilePhoto).toHaveBeenCalledTimes(2); // um pedido por vez
+    pending[1]!.resolve({ status: 304 }); // resposta antiga: não vale
+    await flush();
+    // Uma checagem nova sai na hora, com a participação atual.
+    expect(api.downloadProfilePhoto).toHaveBeenCalledTimes(3);
+    pending[2]!.resolve({ status: 404 });
+    await flush();
+    expect(store.get("bia")).toBeNull();
+  });
+
+  it("200 antigo depois da mudança de grupo também não substitui a reconfirmação", async () => {
+    const { store, api, pending, signIn } = setup();
+    signIn();
+    store.subscribe("bia", jest.fn());
+    store.ensure("bia");
+    store.invalidateAll();
+    pending[0]!.resolve({ status: 200, dataUri: uri("antes"), version: "a".repeat(22) });
+    await flush();
+    expect(store.get("bia")).toBeNull();
+    expect(api.downloadProfilePhoto).toHaveBeenCalledTimes(2);
+  });
+
   it("dica null (sem foto) evita o pedido; versão nova da dica revalida", async () => {
     const { store, api, pending, signIn } = setup();
     signIn();
