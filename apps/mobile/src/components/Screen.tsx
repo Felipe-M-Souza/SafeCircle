@@ -1,6 +1,7 @@
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { colors } from "../theme/colors";
 import { strings } from "../i18n/pt-BR";
+import { KeyboardAwareScrollView } from "./KeyboardAwareScrollView";
 
 interface ScreenProps {
   title: string;
@@ -9,6 +10,11 @@ interface ScreenProps {
   /** Quando informado, habilita "puxar para atualizar". */
   onRefresh?: () => void;
   refreshing?: boolean;
+  /**
+   * Telas com campos perto do fim: reserva o espaço do teclado e mantém o
+   * campo focado visível. Opcional, para não mudar as outras telas.
+   */
+  avoidKeyboard?: boolean;
   children: React.ReactNode;
 }
 
@@ -18,8 +24,10 @@ export function Screen({
   headerRight,
   onRefresh,
   refreshing = false,
+  avoidKeyboard = false,
   children,
 }: ScreenProps): React.JSX.Element {
+  const Scroll = avoidKeyboard ? KeyboardAwareScrollView : ScrollView;
   return (
     <View style={styles.root}>
       <View style={styles.header}>
@@ -32,7 +40,7 @@ export function Screen({
         )}
         {headerRight ?? <View />}
       </View>
-      <ScrollView
+      <Scroll
         contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="handled"
         refreshControl={
@@ -47,7 +55,7 @@ export function Screen({
       >
         <Text style={styles.title}>{title}</Text>
         {children}
-      </ScrollView>
+      </Scroll>
     </View>
   );
 }

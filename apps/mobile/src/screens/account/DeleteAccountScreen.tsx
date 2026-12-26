@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 import { useAuth } from "../../auth/AuthContext";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { Screen } from "../../components/Screen";
-import { TextField } from "../../components/TextField";
+import { PasswordField } from "../../components/PasswordField";
 import { strings, translateApiError } from "../../i18n/pt-BR";
 import { ApiError, type AccountDeletionPreview } from "../../lib/api";
 import { colors } from "../../theme/colors";
@@ -157,7 +157,7 @@ export function DeleteAccountScreen({ nav }: { nav: Nav }): React.JSX.Element {
     return (
       <>
         <Text style={styles.body}>{t.passwordPrompt}</Text>
-        <TextField
+        <PasswordField
           label={t.passwordLabel}
           value={password}
           onChangeText={(value) => {
@@ -165,9 +165,10 @@ export function DeleteAccountScreen({ nav }: { nav: Nav }): React.JSX.Element {
             setPasswordError(null);
           }}
           error={passwordError ?? undefined}
-          secureTextEntry
           autoComplete="current-password"
           textContentType="password"
+          // "Concluir" só fecha o teclado: continuar é um toque deliberado.
+          returnKeyType="done"
           testID="delete-account-password"
         />
         <PrimaryButton
@@ -218,7 +219,7 @@ export function DeleteAccountScreen({ nav }: { nav: Nav }): React.JSX.Element {
   }
 
   return (
-    <Screen title={t.title} onBack={() => nav.goBack()}>
+    <Screen title={t.title} onBack={() => nav.goBack()} avoidKeyboard>
       <Text style={styles.title}>{t.title}</Text>
       <Text style={styles.permanent}>{t.permanent}</Text>
       <Text style={styles.body}>{t.consequences}</Text>

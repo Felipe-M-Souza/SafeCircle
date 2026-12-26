@@ -40,6 +40,13 @@ export const ptBR = {
     hasAccountQuestion: "Já possui uma conta?",
     goToLogin: "Entrar",
     submitting: "Criando conta...",
+    passwordsMatch: "As senhas coincidem.",
+    passwordsDiffer: "As senhas ainda não coincidem.",
+  },
+  passwordField: {
+    show: "Mostrar senha",
+    hide: "Ocultar senha",
+    hint: (field: string) => `Campo ${field}`,
   },
   authenticatedHome: {
     greeting: (name: string) => `Olá, ${name}.`,
