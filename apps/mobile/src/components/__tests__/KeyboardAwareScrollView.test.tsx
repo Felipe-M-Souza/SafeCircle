@@ -35,6 +35,7 @@ describe.each(["android", "ios"] as const)("KeyboardAwareScrollView (%s)", (os) 
   let handlers: Record<string, Handler>;
   let scrollTo: jest.Mock;
   let boxes: Record<string, WindowBox>;
+  let boxesMeasure: Parameters<typeof setMeasureForTests>[0] & {};
 
   const originalOS = Platform.OS;
   beforeAll(() => {
@@ -62,13 +63,14 @@ describe.each(["android", "ios"] as const)("KeyboardAwareScrollView (%s)", (os) 
     });
     // Tela de 800 de altura; a área ocupa tudo; o campo está perto do fim.
     boxes = { area: { top: 0, bottom: 800 }, "confirm-field": { top: 640, bottom: 720 } };
-    setMeasureForTests(async (target) => {
+    boxesMeasure = async (target) => {
       const id = (target as { props?: { testID?: string } } | null)?.props?.testID;
       const box = id ? boxes[id] : undefined;
       if (!box) return null;
       if (id === "area") return box;
       return { top: box.top - scrollY, bottom: box.bottom - scrollY };
-    });
+    };
+    setMeasureForTests(boxesMeasure);
   });
 
   afterEach(() => {
@@ -127,6 +129,31 @@ describe.each(["android", "ios"] as const)("KeyboardAwareScrollView (%s)", (os) 
     await fireEvent(screen.getByTestId("area-scroll"), "contentSizeChange", 400, 1200);
     await act(async () => undefined);
     expect(scrollTo).toHaveBeenLastCalledWith({ y: firstY + 40, animated: false });
+  });
+
+  it("pedidos simultâneos de revelar não aplicam a mesma correção duas vezes (Codex P2)", async () => {
+    await renderForm();
+    await show(450);
+    await frame();
+    scrollTo.mockClear();
+    // Medidas lentas: os dois pedidos chegam antes de qualquer resposta.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const slow = boxesMeasure;
+    setMeasureForTests(async (target) => {
+      await gate;
+      return slow(target);
+    });
+    await fireEvent(screen.getByTestId("confirm"), "focus");
+    await fireEvent(screen.getByTestId("area-scroll"), "contentSizeChange", 400, 1200);
+    await act(async () => release());
+    await act(async () => undefined);
+    // Uma correção só (720 - (450 - margem)); a segunda rodada mede de novo e
+    // vê o campo já visível.
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 720 - (450 - REVEAL_MARGIN), animated: false });
   });
 
   it("conteúdo que muda com o teclado fechado não rola", async () => {

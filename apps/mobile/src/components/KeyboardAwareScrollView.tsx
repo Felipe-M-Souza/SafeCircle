@@ -148,14 +148,17 @@ export function KeyboardAwareScrollView({
   const [inset, setInset] = useState(0);
 
   /** Rola até o campo focado ficar inteiro acima do teclado. */
-  const reveal = useCallback(async () => {
+  const revealOnce = useCallback(async () => {
     const field = focusedRef.current;
     if (!field) return;
+    const startOffset = offsetRef.current;
     const [box, container] = await Promise.all([
       measure(field),
       measure(containerRef.current as unknown as Measurable),
     ]);
     if (!box || !container || focusedRef.current !== field) return;
+    // A rolagem mudou enquanto medíamos: a medida está velha, não corrige.
+    if (offsetRef.current !== startOffset) return;
     const viewport = { top: container.top, bottom: container.bottom - insetRef.current };
     const delta = scrollDeltaToReveal(box, viewport);
     if (delta === 0) return;
@@ -165,6 +168,28 @@ export function KeyboardAwareScrollView({
     offsetRef.current = y;
     scrollRef.current?.scrollTo({ y, animated: false });
   }, []);
+
+  // Um pedido por vez (Codex P2): layout, conteúdo e teclado podem pedir ao
+  // mesmo tempo; pedidos que chegam durante uma medida viram UMA nova rodada,
+  // feita depois, com medidas da posição já corrigida. Assim a mesma
+  // correção nunca é aplicada duas vezes.
+  const revealingRef = useRef(false);
+  const revealAgainRef = useRef(false);
+  const reveal = useCallback(async () => {
+    if (revealingRef.current) {
+      revealAgainRef.current = true;
+      return;
+    }
+    revealingRef.current = true;
+    try {
+      do {
+        revealAgainRef.current = false;
+        await revealOnce();
+      } while (revealAgainRef.current);
+    } finally {
+      revealingRef.current = false;
+    }
+  }, [revealOnce]);
 
   const applyKeyboard = useCallback(
     async (keyboardTop: number | null) => {
