@@ -104,6 +104,11 @@ function errorCodeOf(text: unknown): string | undefined {
 export const xhrPhotoTransport: PhotoTransport = {
   download({ url, headers, signal }) {
     return new Promise<DownloadResult>((resolve, reject) => {
+      // Já cancelado (ex.: durante a renovação do token): nada é enviado.
+      if (signal?.aborted) {
+        reject(new PhotoTransportError("aborted"));
+        return;
+      }
       const xhr = new XMLHttpRequest();
       const unwire = wireAbort(xhr, signal, reject);
       xhr.open("GET", url);
@@ -141,6 +146,12 @@ export const xhrPhotoTransport: PhotoTransport = {
 
   upload({ url, headers, body, onProgress, signal }) {
     return new Promise<UploadResult>((resolve, reject) => {
+      // Já cancelado (ex.: durante a renovação do token): o envio NÃO sai —
+      // senão uma troca cancelada ainda alteraria a foto no servidor.
+      if (signal?.aborted) {
+        reject(new PhotoTransportError("aborted"));
+        return;
+      }
       const xhr = new XMLHttpRequest();
       const unwire = wireAbort(xhr, signal, reject);
       xhr.open("PUT", url);

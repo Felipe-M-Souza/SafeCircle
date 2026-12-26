@@ -177,6 +177,24 @@ describe("ProfilePhotoStore (ADR 0022)", () => {
     expect(api.downloadProfilePhoto).toHaveBeenCalledTimes(2);
   });
 
+  it("mudança de grupo reconfirma JÁ quem está na tela (Codex P2), sem esperar o ciclo", async () => {
+    const { store, api, pending, signIn } = setup();
+    signIn();
+    store.ensure("bia");
+    store.ensure("caio");
+    pending[0]!.resolve({ status: 200, dataUri: uri("bia"), version: "a".repeat(22) });
+    pending[1]!.resolve({ status: 200, dataUri: uri("caio"), version: "c".repeat(22) });
+    await flush();
+    store.subscribe("bia", jest.fn()); // só Bia está na tela
+    store.invalidateAll();
+    // Sem nenhum ensure() manual: o pedido de Bia sai na hora; o de Caio não.
+    expect(api.downloadProfilePhoto).toHaveBeenCalledTimes(3);
+    expect(api.downloadProfilePhoto.mock.calls[2]![0]).toBe("bia");
+    pending[2]!.resolve({ status: 404 });
+    await flush();
+    expect(store.get("bia")).toBeNull();
+  });
+
   it("dica null (sem foto) evita o pedido; versão nova da dica revalida", async () => {
     const { store, api, pending, signIn } = setup();
     signIn();

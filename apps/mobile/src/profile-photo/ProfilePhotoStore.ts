@@ -201,6 +201,11 @@ export class ProfilePhotoStore {
       entry.retryAt = 0;
     }
     for (const key of [...this.entries.keys()]) this.notify(key);
+    // Quem está na tela agora é reconfirmado JÁ (não no próximo ciclo de 2 min):
+    // um 404 tira a foto assim que o servidor responder.
+    for (const key of [...this.listeners.keys()]) {
+      if (key !== CAPABILITIES_KEY && this.entries.has(key)) this.ensure(key);
+    }
   }
 
   /** A própria pessoa acabou de enviar: mostra a nova sem baixar de novo. */

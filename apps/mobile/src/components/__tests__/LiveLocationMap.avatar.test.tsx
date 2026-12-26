@@ -107,8 +107,8 @@ describe("LiveLocationMap — marcador com avatar", () => {
     await act(async () => undefined);
     expect(screen.getByTestId("live-location-marker-avatar-image")).toBeOnTheScreen();
     await act(async () => {
-      profilePhotoStore.invalidateAll(); // ex.: GROUP_MEMBERSHIP_CHANGED
-      profilePhotoStore.ensure("bia");
+      // ex.: GROUP_MEMBERSHIP_CHANGED — sem ensure() manual (Codex P2).
+      profilePhotoStore.invalidateAll();
     });
     expect(screen.getByTestId("live-location-marker-avatar-initials")).toBeOnTheScreen();
   });
