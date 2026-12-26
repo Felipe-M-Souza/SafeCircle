@@ -95,3 +95,20 @@ export function realtimeHandshakeRateLimit(profile: RateLimitProfile): RateLimit
 export function privacyExportRateLimit(profile: RateLimitProfile): RateLimitConfig {
   return pick(profile, { max: 5, timeWindow: "1 hour" });
 }
+
+/**
+ * Enviar/remover foto de perfil (ADR 0022): cada envio custa CPU (decodificar
+ * e reencodificar). Uso legítimo é raro; o teto contém abuso, e o
+ * `ProcessingGate` limita quantas imagens são processadas ao mesmo tempo.
+ */
+export function profilePhotoWriteRateLimit(profile: RateLimitProfile): RateLimitConfig {
+  return pick(profile, { max: 10, timeWindow: "1 minute", exponentialBackoff: true });
+}
+
+/**
+ * Ler fotos de perfil: telas de grupo e mapas pedem algumas por vez, sempre
+ * com cache em memória no app; o teto barra varredura em massa.
+ */
+export function profilePhotoReadRateLimit(profile: RateLimitProfile): RateLimitConfig {
+  return pick(profile, { max: 120, timeWindow: "1 minute" });
+}

@@ -94,6 +94,8 @@ describe("GET /me/account-deletion (prévia)", () => {
         checkins: 0,
         journeys: 0,
         safePlaces: 0,
+        // ADR 0022: a foto de perfil também vai junto (aqui não há foto).
+        profilePhoto: false,
         pushDevices: 1,
         sessions: 1,
       },

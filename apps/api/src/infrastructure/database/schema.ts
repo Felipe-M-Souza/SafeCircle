@@ -2,6 +2,7 @@ import { relations, sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  customType,
   doublePrecision,
   index,
   integer,
@@ -998,7 +999,60 @@ export const outboxEvents = pgTable(
   ],
 );
 
-export const usersRelations = relations(users, ({ many }) => ({
+// ------------------------------------------------------------------
+// Foto de perfil v1 (ADR 0022)
+// ------------------------------------------------------------------
+
+/** `bytea` do PostgreSQL ↔ `Buffer` do Node (o Drizzle não tem tipo nativo). */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType: () => "bytea",
+});
+
+/**
+ * Foto de perfil OPCIONAL: no máximo uma por pessoa, sempre a versão
+ * normalizada pelo servidor (JPEG quadrado, sem EXIF). Fica fora de `users`
+ * para que nenhuma consulta de usuário arraste bytes de imagem, e cai junto
+ * com a conta (FK ON DELETE CASCADE). `version` é um token aleatório trocado a
+ * cada upload: vira o ETag e invalida caches sem revelar horário nem conteúdo.
+ */
+export const userProfilePhotos = pgTable(
+  "user_profile_photos",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    content: bytea("content").notNull(),
+    mediaType: text("media_type").notNull(),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    byteSize: integer("byte_size").notNull(),
+    version: text("version").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    // Defesa em profundidade: o serviço repete estes limites (ADR 0022).
+    check("user_profile_photos_media_type", sql`${table.mediaType} = 'image/jpeg'`),
+    check(
+      "user_profile_photos_dimensions",
+      sql`${table.width} between 1 and 1024 and ${table.height} between 1 and 1024`,
+    ),
+    check(
+      "user_profile_photos_byte_size",
+      sql`${table.byteSize} between 1 and 131072 and ${table.byteSize} = octet_length(${table.content})`,
+    ),
+    check(
+      "user_profile_photos_version_length",
+      sql`char_length(${table.version}) between 16 and 64`,
+    ),
+  ],
+);
+
+export const userProfilePhotosRelations = relations(userProfilePhotos, ({ one }) => ({
+  user: one(users, { fields: [userProfilePhotos.userId], references: [users.id] }),
+}));
+
+export const usersRelations = relations(users, ({ one, many }) => ({
   sessions: many(authSessions),
   memberships: many(groupMemberships),
   alerts: many(emergencyAlerts),
@@ -1008,6 +1062,7 @@ export const usersRelations = relations(users, ({ many }) => ({
   safetyCheckins: many(safetyCheckins),
   safeJourneys: many(safeJourneys),
   safePlaces: many(safePlaces),
+  profilePhoto: one(userProfilePhotos),
 }));
 
 export const safePlacesRelations = relations(safePlaces, ({ one }) => ({

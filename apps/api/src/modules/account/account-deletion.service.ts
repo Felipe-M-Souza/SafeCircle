@@ -20,6 +20,7 @@ import type { Transaction } from "../../outbox/outbox.service.js";
 import { errors } from "../../shared/errors.js";
 import { verifyPassword } from "../auth/password.js";
 import { countSafePlaces } from "../safe-places/safe-places.service.js";
+import { getProfilePhotoSummary } from "../profile-photos/profile-photos.service.js";
 
 /**
  * Exclusão de conta (Phase 12) — o RELEASE BLOCKER da Phase 11.
@@ -43,6 +44,8 @@ import { countSafePlaces } from "../safe-places/safe-places.service.js";
  * - confirmações da pessoa em alertas de outros: apagadas;
  * - convites enviados pela pessoa e convites para o e-mail dela: apagados;
  * - sessões, histórico de refresh e push devices: apagados (cascade);
+ * - foto de perfil: apagada (cascade, ADR 0022) — a linha some no mesmo
+ *   commit; cópias em backups do provedor seguem a retenção documentada;
  * - auditoria: fica pelo prazo de retenção, com `actor_user_id` nulo
  *   (SET NULL) e sem PII na metadata — não reidentificável;
  * - outbox: eventos PENDING que citam a pessoa são tolerados pelos handlers
@@ -71,6 +74,8 @@ export interface DeletionImpact {
   journeys: number;
   /** Locais Seguros apagados junto (ADR 0017; FK ON DELETE CASCADE). */
   safePlaces: number;
+  /** Foto de perfil apagada junto (ADR 0022; FK ON DELETE CASCADE). */
+  profilePhoto: boolean;
   pushDevices: number;
   sessions: number;
 }
@@ -175,6 +180,7 @@ export async function getAccountDeletionPreview(
       checkins: await countWhere(db, safetyCheckins, eq(safetyCheckins.userId, userId)),
       journeys: await countWhere(db, safeJourneys, eq(safeJourneys.userId, userId)),
       safePlaces: await countSafePlaces(db, userId),
+      profilePhoto: (await getProfilePhotoSummary(db, userId)) !== null,
       pushDevices: await countWhere(db, pushDevices, eq(pushDevices.userId, userId)),
       sessions: Number(sessions?.total ?? 0),
     },

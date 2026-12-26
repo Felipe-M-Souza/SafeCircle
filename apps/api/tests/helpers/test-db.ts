@@ -64,7 +64,7 @@ export function createCleaner(): {
   return {
     sql,
     truncate: async () => {
-      await sql`TRUNCATE TABLE activity_device_status, outbox_events, audit_events, journey_location_updates, journey_location_sessions, safe_journey_groups, safe_journeys, safe_places, safety_checkins, alert_location_updates, alert_location_sessions, alert_escalation_steps, alert_acknowledgements, push_devices, alert_locations, emergency_alerts, idempotency_keys, group_invitations, group_memberships, trusted_groups, auth_refresh_token_history, auth_sessions, users RESTART IDENTITY CASCADE`;
+      await sql`TRUNCATE TABLE user_profile_photos, activity_device_status, outbox_events, audit_events, journey_location_updates, journey_location_sessions, safe_journey_groups, safe_journeys, safe_places, safety_checkins, alert_location_updates, alert_location_sessions, alert_escalation_steps, alert_acknowledgements, push_devices, alert_locations, emergency_alerts, idempotency_keys, group_invitations, group_memberships, trusted_groups, auth_refresh_token_history, auth_sessions, users RESTART IDENTITY CASCADE`;
     },
     close: async () => {
       await sql.end({ timeout: 5 });

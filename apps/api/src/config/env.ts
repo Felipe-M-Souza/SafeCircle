@@ -193,6 +193,11 @@ const envSchema = z
     // controla CRIAR um trajeto com mais de um grupo. Ler, remover um grupo e
     // a entrega por grupos valem sempre (todo trajeto tem ao menos um grupo).
     MULTI_GROUP_JOURNEYS_ENABLED: booleanFlag("false"),
+
+    // Foto de perfil v1 (ADR 0022). DESLIGADA por padrão: controla ENVIAR uma
+    // foto nova e LER fotos. Remover a própria foto vale sempre, e desligar
+    // nunca apaga nada (a foto continua na exportação de dados).
+    PROFILE_PHOTOS_ENABLED: booleanFlag("false"),
   })
   .superRefine((value, ctx) => {
     const issue = (path: string, message: string) =>
@@ -334,6 +339,8 @@ export interface Config {
   activityDeviceStatus: ActivityDeviceStatusConfig;
   /** Trajeto Seguro Multigrupos (ADR 0021). */
   multiGroupJourneys: { enabled: boolean };
+  /** Foto de perfil (ADR 0022). */
+  profilePhotos: { enabled: boolean };
 }
 
 let cachedConfig: Config | null = null;
@@ -415,6 +422,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Config {
     },
     multiGroupJourneys: {
       enabled: env.MULTI_GROUP_JOURNEYS_ENABLED,
+    },
+    profilePhotos: {
+      enabled: env.PROFILE_PHOTOS_ENABLED,
     },
   };
 

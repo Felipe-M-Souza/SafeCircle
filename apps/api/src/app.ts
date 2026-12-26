@@ -27,6 +27,8 @@ import { journeysRoutes } from "./modules/journeys/journeys.routes.js";
 import { safePlacesRoutes } from "./modules/safe-places/safe-places.routes.js";
 import { journeySchedulerPlugin } from "./plugins/journey-scheduler.js";
 import { privacyRoutes } from "./modules/privacy/privacy.routes.js";
+import { profilePhotosRoutes } from "./modules/profile-photos/profile-photos.routes.js";
+import type { ProcessingGate } from "./modules/profile-photos/image-processing.js";
 import { outboxPlugin } from "./plugins/outbox.js";
 import { sosEscalationSchedulerPlugin } from "./plugins/sos-escalation-scheduler.js";
 import type { ActivityDeviceStatusConfig, SosEscalationConfig } from "./config/env.js";
@@ -94,6 +96,8 @@ export interface BuildAppOptions {
   deviceStatusSchedulerAutoStart?: boolean;
   /** Trajeto multigrupos (ADR 0021): sobrescreve MULTI_GROUP_JOURNEYS_ENABLED (testes). */
   multiGroupJourneys?: { enabled?: boolean };
+  /** Foto de perfil (ADR 0022): sobrescreve PROFILE_PHOTOS_ENABLED e o limite de concorrência (testes). */
+  profilePhotos?: { enabled?: boolean; gate?: ProcessingGate };
   /** Sobrescreve METRICS_ENABLED (Phase 9; usado pelos testes). */
   metricsEnabled?: boolean;
   /** Sobrescreve METRICS_TOKEN (Phase 9; usado pelos testes). */
@@ -271,6 +275,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     await app.register(accountRoutes, { appConfig: config, loginThrottle });
     await app.register(usersRoutes, { appConfig: config });
     await app.register(privacyRoutes, { appConfig: config });
+    await app.register(profilePhotosRoutes, {
+      appConfig: config,
+      enabled: options.profilePhotos?.enabled,
+      gate: options.profilePhotos?.gate,
+    });
     await app.register(groupsRoutes, { appConfig: config });
     await app.register(meInvitationsRoutes);
     // Registrado antes das rotas de alerta: a criação lê `app.sosEscalation`.

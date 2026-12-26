@@ -60,6 +60,7 @@ export async function ensureDatabase(url: string): Promise<void> {
 }
 
 export const ALL_TABLES = [
+  "user_profile_photos",
   "outbox_events",
   "audit_events",
   "journey_location_updates",

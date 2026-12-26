@@ -10,6 +10,7 @@ import { FakePushProvider } from "../src/infrastructure/push/fake-push-provider.
 import { fakeExpoToken } from "./helpers/push.js";
 import { createCheckin, expireCheckin } from "./helpers/checkins.js";
 import { createJourney, expireJourney } from "./helpers/journeys.js";
+import { corruptJpeg, jpegWithGpsExif, SVG } from "./helpers/images.js";
 
 /**
  * Redaction (Phase 9): o logger real é ligado e a saída capturada em memória.
@@ -29,6 +30,7 @@ beforeAll(async () => {
     pushProvider: new FakePushProvider(),
     checkinSchedulerAutoStart: false,
     journeySchedulerAutoStart: false,
+    profilePhotos: { enabled: true },
   });
   // Captura tudo que o Pino escreveria.
   const stream = app.log as unknown as { [key: symbol]: unknown };
@@ -190,6 +192,48 @@ describe("Redaction de logs", () => {
     expect(entry?.groupId).toBe(groupId);
     const text = loggedText();
     for (const forbidden of ["Rua Secreta", "Nome Muito Pessoal", owner.email]) {
+      expect(text).not.toContain(forbidden);
+    }
+  });
+
+  it("foto de perfil: nem bytes, nem Base64, nem EXIF no log (sucesso e falha)", async () => {
+    const user = await registerUser(app);
+    const photo = await jpegWithGpsExif();
+    const headers = { ...authHeaders(user), "content-type": "image/jpeg" };
+    const ok = await app.inject({
+      method: "PUT",
+      url: "/me/profile-photo",
+      headers: { ...headers, "if-none-match": "*" },
+      payload: photo,
+    });
+    expect(ok.statusCode).toBe(200);
+    const version = ok.json().profilePhoto.version as string;
+    for (const bad of [SVG, corruptJpeg()]) {
+      await app.inject({
+        method: "PUT",
+        url: "/me/profile-photo",
+        headers: { ...headers, "if-match": `"${version}"` },
+        payload: bad,
+      });
+    }
+    await app.inject({
+      method: "GET",
+      url: `/users/${user.userId}/profile-photo`,
+      headers: authHeaders(user),
+    });
+    await drainOutbox(app);
+
+    const text = loggedText();
+    expect(text).toContain("profile_photo_updated");
+    for (const forbidden of [
+      photo.toString("base64").slice(0, 40),
+      "/9j/", // início de qualquer JPEG em Base64
+      "SyntheticCam",
+      "Pessoa Sintetica",
+      "GPSLatitude",
+      "<svg",
+      user.accessToken,
+    ]) {
       expect(text).not.toContain(forbidden);
     }
   });

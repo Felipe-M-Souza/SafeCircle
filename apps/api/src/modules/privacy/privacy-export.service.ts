@@ -22,6 +22,7 @@ import {
   exportDeviceStatusForUser,
   type DeviceStatusExportRow,
 } from "../device-status/device-status.service.js";
+import { exportProfilePhoto } from "../profile-photos/profile-photos.service.js";
 
 /**
  * Exportação dos próprios dados (Phase 11).
@@ -133,6 +134,22 @@ export interface PrivacyExport {
    * histórico a exportar — o servidor não guarda.
    */
   deviceStatusShares: DeviceStatusExportRow[];
+  /**
+   * Foto de perfil (ADR 0022): a versão normalizada que o servidor guarda
+   * (JPEG, sem EXIF), em Base64 — o único lugar da API em que a imagem vai
+   * dentro de JSON, porque a exportação precisa ser um arquivo único e
+   * autocontido. `null` = sem foto. Campo aditivo: leitores antigos ignoram.
+   */
+  profilePhoto: {
+    mediaType: string;
+    width: number;
+    height: number;
+    byteSize: number;
+    createdAt: string;
+    updatedAt: string;
+    encoding: "base64";
+    data: string;
+  } | null;
 }
 
 const iso = (value: Date | null | undefined): string | null => value?.toISOString() ?? null;
@@ -450,6 +467,7 @@ export async function buildPrivacyExport(
       createdAt: isoRequired(row.createdAt),
     })),
     deviceStatusShares: (await exportDeviceStatusForUser(db, userId)).slice(0, LIST_LIMIT),
+    profilePhoto: await exportProfilePhoto(db, userId),
   };
 }
 

@@ -3,6 +3,7 @@ import type { Database } from "../../infrastructure/database/client.js";
 import {
   groupMemberships,
   trustedGroups,
+  userProfilePhotos,
   users,
   type GroupRole,
 } from "../../infrastructure/database/schema.js";
@@ -30,6 +31,12 @@ export interface GroupMemberView {
   name: string;
   role: GroupRole;
   joinedAt: string;
+  /**
+   * Foto de perfil (ADR 0022): só a VERSÃO, para o app saber se há foto e
+   * invalidar o cache. A imagem sai em rota própria, autorizada a cada leitura.
+   * Ausente em respostas que não listam membros.
+   */
+  profilePhotoVersion?: string | null;
 }
 
 async function countMembers(db: Database, groupId: string): Promise<number> {
@@ -163,9 +170,11 @@ export async function listMembers(
       name: users.name,
       role: groupMemberships.role,
       joinedAt: groupMemberships.createdAt,
+      profilePhotoVersion: userProfilePhotos.version,
     })
     .from(groupMemberships)
     .innerJoin(users, eq(users.id, groupMemberships.userId))
+    .leftJoin(userProfilePhotos, eq(userProfilePhotos.userId, groupMemberships.userId))
     .where(eq(groupMemberships.groupId, groupId));
 
   return rows.map((row) => ({
@@ -173,6 +182,7 @@ export async function listMembers(
     name: row.name,
     role: row.role,
     joinedAt: row.joinedAt.toISOString(),
+    profilePhotoVersion: row.profilePhotoVersion ?? null,
   }));
 }
 
