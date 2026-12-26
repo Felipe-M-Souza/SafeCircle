@@ -1,5 +1,6 @@
 import { act, render, screen } from "@testing-library/react-native";
 import { LiveLocationMap } from "../LiveLocationMap.native";
+import { MAX_REDRAW_MS } from "../AvatarMarker";
 import { profilePhotoStore } from "../../profile-photo/ProfilePhotoStore";
 import type { DownloadResult } from "../../profile-photo/photo-transport";
 import { layoutLiveLocationMap } from "../../test-utils/liveLocationMap";
@@ -89,6 +90,30 @@ describe("LiveLocationMap — marcador com avatar", () => {
       expect(screen.getByTestId("live-location-marker")).toHaveProp("tracksViewChanges", true);
       await act(async () => {
         jest.advanceTimersByTime(200);
+      });
+      expect(screen.getByTestId("live-location-marker")).toHaveProp("tracksViewChanges", false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("mudar só o estado (desatualizado) redesenha por tempo limitado e para (Codex P2)", async () => {
+    jest.useFakeTimers();
+    try {
+      enable(async () => ({ status: 404 })); // iniciais: sem onLoad de imagem
+      const view = await render(
+        <LiveLocationMap latest={at(0)} trail={[at(0)]} stale={false} person={bia} />,
+      );
+      await layoutLiveLocationMap();
+      await act(async () => {
+        jest.advanceTimersByTime(MAX_REDRAW_MS + 100);
+      });
+      expect(screen.getByTestId("live-location-marker")).toHaveProp("tracksViewChanges", false);
+
+      await view.rerender(<LiveLocationMap latest={at(0)} trail={[at(0)]} stale person={bia} />);
+      expect(screen.getByTestId("live-location-marker")).toHaveProp("tracksViewChanges", true);
+      await act(async () => {
+        jest.advanceTimersByTime(MAX_REDRAW_MS + 100);
       });
       expect(screen.getByTestId("live-location-marker")).toHaveProp("tracksViewChanges", false);
     } finally {

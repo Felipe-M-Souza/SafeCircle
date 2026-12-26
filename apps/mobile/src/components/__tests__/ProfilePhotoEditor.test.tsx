@@ -1,3 +1,4 @@
+import { useState } from "react";
 import * as ImagePicker from "expo-image-picker";
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { ProfilePhotoEditor } from "../ProfilePhotoEditor";
@@ -6,6 +7,14 @@ import { profilePhotoStore } from "../../profile-photo/ProfilePhotoStore";
 import { createMockApi, renderWithAuth, testUser } from "../../test-utils/renderWithAuth";
 
 const picker = jest.mocked(ImagePicker);
+
+/** A tela (ProfileScreen) recarrega a versão depois de um 412: simulado aqui. */
+let setHostVersion: (version: string) => void = () => undefined;
+function VersionHost({ initial }: { initial: string }): React.JSX.Element {
+  const [version, setVersion] = useState(initial);
+  setHostVersion = setVersion;
+  return <ProfilePhotoEditor currentVersion={version} uploadsEnabled onStale={jest.fn()} />;
+}
 const VERSION = "versaoAtual0000000001";
 
 function pickedFromGallery() {
@@ -157,6 +166,46 @@ describe("ProfilePhotoEditor (ADR 0022)", () => {
     await fireEvent.press(screen.getByTestId("profile-photo-gallery"));
     await fireEvent.press(screen.getByTestId("profile-photo-confirm"));
     expect(onStale).toHaveBeenCalled();
+  });
+
+  it("conflito → versão recarregada → Tentar novamente usa a versão NOVA (Codex P2)", async () => {
+    pickedFromGallery();
+    const api = createMockApi();
+    api.uploadProfilePhoto
+      .mockRejectedValueOnce(new ApiError("PROFILE_PHOTO_CONFLICT", "x", 412))
+      .mockResolvedValueOnce({
+        version: "depoisDoRetry00000001",
+        updatedAt: "2026-12-26T12:00:00Z",
+      });
+    profilePhotoStore.configure(testUser.id, api);
+    profilePhotoStore.setEnabled(testUser.id, true);
+    const NEW = "versaoNovaOutroAparelho1";
+    await renderWithAuth(<VersionHost initial={VERSION} />, { api });
+    await fireEvent.press(screen.getByTestId("profile-photo-gallery"));
+    await fireEvent.press(screen.getByTestId("profile-photo-confirm"));
+    expect(screen.getByTestId("profile-photo-error")).toBeOnTheScreen();
+    // A tela recarregou a versão atual (onStale → /me).
+    await act(async () => setHostVersion(NEW));
+    await fireEvent.press(screen.getByTestId("profile-photo-retry"));
+    expect(api.uploadProfilePhoto).toHaveBeenLastCalledWith(
+      expect.any(Uint8Array),
+      { replace: NEW },
+      expect.anything(),
+    );
+  });
+
+  it("remover: o retry também usa a versão mais recente", async () => {
+    const api = createMockApi();
+    api.deleteProfilePhoto.mockRejectedValueOnce(new ApiError("PROFILE_PHOTO_CONFLICT", "x", 412));
+    profilePhotoStore.configure(testUser.id, api);
+    profilePhotoStore.setEnabled(testUser.id, true);
+    const NEW = "versaoNovaOutroAparelho1";
+    await renderWithAuth(<VersionHost initial={VERSION} />, { api });
+    await fireEvent.press(screen.getByTestId("profile-photo-remove"));
+    await fireEvent.press(screen.getByTestId("profile-photo-remove-confirm"));
+    await act(async () => setHostVersion(NEW));
+    await fireEvent.press(screen.getByTestId("profile-photo-retry"));
+    expect(api.deleteProfilePhoto).toHaveBeenLastCalledWith(NEW);
   });
 
   it("cancelar a prévia descarta a foto escolhida sem enviar", async () => {

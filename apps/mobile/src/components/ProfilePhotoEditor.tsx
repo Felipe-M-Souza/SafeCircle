@@ -65,6 +65,10 @@ export function ProfilePhotoEditor({
 
   const accountId = user?.id ?? null;
   const hasPhoto = typeof currentVersion === "string";
+  // Versão mais recente, lida no MOMENTO do pedido: um "Tentar novamente"
+  // guardado antes de recarregar a versão (412) usa a nova, não a do erro.
+  const versionRef = useRef(currentVersion);
+  versionRef.current = currentVersion;
   const busy =
     state.kind === "preparing" || state.kind === "uploading" || state.kind === "removing";
 
@@ -110,7 +114,7 @@ export function ProfilePhotoEditor({
     try {
       const summary = await api.uploadProfilePhoto(
         base64ToBytes(base64),
-        hasPhoto ? { replace: currentVersion as string } : "create",
+        typeof versionRef.current === "string" ? { replace: versionRef.current } : "create",
         {
           signal: controller.signal,
           onProgress: (fraction) => {
@@ -148,7 +152,7 @@ export function ProfilePhotoEditor({
     setState({ kind: "removing" });
     const startedFor = accountId;
     try {
-      await api.deleteProfilePhoto(currentVersion ?? null);
+      await api.deleteProfilePhoto(versionRef.current ?? null);
       if (!stillCurrent(startedFor)) return;
       profilePhotoStore.removeOwn(startedFor);
       setState({ kind: "idle" });

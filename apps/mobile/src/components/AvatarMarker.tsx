@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Marker } from "react-native-maps";
 import { colors } from "../theme/colors";
@@ -19,6 +19,9 @@ interface AvatarMarkerProps {
 }
 
 export const AVATAR_MARKER_SIZE = 44;
+/** Prazo máximo de redesenho por mudança visual (nunca fica ligado para sempre). */
+export const MAX_REDRAW_MS = 1_000;
+const RENDERED_GRACE_MS = 50;
 const BORDER = 3;
 
 /**
@@ -42,16 +45,34 @@ export const AvatarMarker = memo(function AvatarMarker({
 }: AvatarMarkerProps): React.JSX.Element {
   const photo = useProfilePhoto(person.userId);
   const [tracking, setTracking] = useState(true);
+  const stopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Conteúdo visual mudou → redesenha o bitmap até o próximo "desenhado".
-  useEffect(() => {
+  /** Redesenha o bitmap por `ms` e PARA — sempre com prazo (Codex P2). */
+  const redrawFor = useCallback((ms: number) => {
+    if (stopTimer.current) clearTimeout(stopTimer.current);
     setTracking(true);
-  }, [photo, stale]);
-
-  const onRendered = useCallback(() => {
-    // Um quadro extra para o bitmap capturar a imagem já decodificada.
-    setTimeout(() => setTracking(false), 50);
+    stopTimer.current = setTimeout(() => {
+      stopTimer.current = null;
+      setTracking(false);
+    }, ms);
   }, []);
+
+  // Conteúdo visual mudou (foto ou borda de estado): redesenha com prazo
+  // máximo. Só a borda mudar não dispara `onRendered`, por isso o prazo.
+  useEffect(() => {
+    redrawFor(MAX_REDRAW_MS);
+  }, [photo, stale, redrawFor]);
+
+  useEffect(
+    () => () => {
+      if (stopTimer.current) clearTimeout(stopTimer.current);
+    },
+    [],
+  );
+
+  // Imagem/iniciais desenhadas: um quadro extra para o bitmap capturar e para.
+  // Se a imagem chegar depois do prazo, isto religa por um instante.
+  const onRendered = useCallback(() => redrawFor(RENDERED_GRACE_MS), [redrawFor]);
 
   return (
     <Marker
