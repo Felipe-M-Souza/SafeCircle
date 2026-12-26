@@ -9,13 +9,13 @@ Release: 0.1.0-rc.1 · Commit: ver `rc-evidence.md` · Data: ____________ · Res
 
 ## Gates automáticos
 
-| #   | Item                                                                                                          | Comando / evidência   | OK  |
-| --- | ------------------------------------------------------------------------------------------------------------- | --------------------- | --- |
-| 1   | `pnpm release:check` verde (lint, format, typecheck, testes, build, audit, db, migrations, blockers, E2E API) | `rc-evidence.md`      |     |
-| 2   | CI da branch verde (validate + E2E API + blockers)                                                            | GitHub Actions        |     |
-| 3   | CodeQL verde no PR                                                                                            | Aba Security          |     |
-| 4   | `pnpm release:blockers`: BLOCKER = 0, HIGH sem decisão = 0                                                    | `release-blockers.md` |     |
-| 5   | `pnpm smoke:api` verde contra o ambiente alvo                                                                 | saída do comando      |     |
+| #   | Item                                                                                                                           | Comando / evidência   | OK  |
+| --- | ------------------------------------------------------------------------------------------------------------------------------ | --------------------- | --- |
+| 1   | `pnpm release:check` verde (lint, format, typecheck, testes, build, audit, db, migrations, cobertura do CI, blockers, E2E API) | `rc-evidence.md`      |     |
+| 2   | CI da branch verde: cobre todas as etapas do release:check (`pnpm ci:coverage`)                                                | GitHub Actions        |     |
+| 3   | CodeQL verde no PR                                                                                                             | Aba Security          |     |
+| 4   | `pnpm release:blockers`: BLOCKER = 0, HIGH sem decisão = 0                                                                     | `release-blockers.md` |     |
+| 5   | `pnpm smoke:api` verde contra o ambiente alvo                                                                                  | saída do comando      |     |
 
 ## Migrations e banco
 

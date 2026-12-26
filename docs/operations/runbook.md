@@ -620,12 +620,42 @@ RELEASE BLOCKER por este motivo.
 ### 15.10 Release Candidate e E2E
 
 ```bash
-pnpm release:check        # lint, format, typecheck, testes, build, audit, db, migrations, blockers, E2E
+pnpm release:check        # lint, format, typecheck, testes, build, audit, db, migrations, cobertura do CI, blockers, E2E
 pnpm release:blockers     # bug bar: falha com BLOCKER em aberto ou HIGH sem decisão
 pnpm e2e:api              # sobe a API real sobre banco descartável e roda 21 cenários
 pnpm smoke:api            # 9 etapas contra uma API em execução (SMOKE_API_URL)
+pnpm db:migrations:check  # journal, .sql e snapshots coerentes; schema.ts sem migration pendente
+pnpm ci:coverage          # falha se alguma etapa do release:check não rodar no CI
 pnpm e2e:reset && pnpm e2e:seed   # ambiente E2E zerado + contas sintéticas
 ```
+
+**Cobertura do CI (issue #67).** Toda etapa obrigatória do `release:check`
+roda também no workflow `.github/workflows/ci.yml`; a lista única fica em
+`scripts/release-steps.mjs`, e `pnpm ci:coverage` (um passo do próprio CI)
+reprova o workflow se faltar alguma, ou se houver `continue-on-error`,
+`|| true` ou passo condicional. A comprovação local deixa de ser exigida
+para o merge.
+
+| Etapa                      | Onde roda no CI                            |
+| -------------------------- | ------------------------------------------ |
+| instalação com lockfile    | `pnpm install --frozen-lockfile`           |
+| lint, format, typecheck    | `pnpm validate`                            |
+| testes API + mobile, build | `pnpm validate`                            |
+| auditoria (high/critical)  | `pnpm security:audit`                      |
+| journal, snapshots, schema | `pnpm db:migrations:check`                 |
+| drizzle-kit check          | `pnpm db:drizzle-check`                    |
+| migrations em banco limpo  | `pnpm --filter @safecircle/api db:migrate` |
+| db:check                   | `pnpm db:check`                            |
+| E2E da API                 | `pnpm e2e:api`                             |
+| bloqueadores de release    | `pnpm release:blockers`                    |
+| cobertura do CI            | `pnpm ci:coverage`                         |
+
+`db:migrations:check` não usa banco nem escreve no repositório: roda
+`drizzle-kit generate` numa cópia temporária das migrations e reprova se ele
+gerar algo ou não confirmar "nada a gerar" (inclusive quando pararia numa
+pergunta de rename). Se reprovar por schema: `pnpm --filter @safecircle/api
+db:generate` localmente, revisar e versionar a migration. Nunca editar uma
+migration já aplicada para "passar" na verificação.
 
 Depois de cada deploy/RC: `SMOKE_API_URL=https://<host> pnpm smoke:api`. Ele
 cria e apaga uma conta sintética (`smoke.*@safecircle.test`) — não deixa

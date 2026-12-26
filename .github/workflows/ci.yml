@@ -55,8 +55,23 @@ jobs:
       - name: Instalar dependências
         run: pnpm install --frozen-lockfile
 
+      # Issue #67: toda etapa obrigatória do `pnpm release:check`
+      # (scripts/release-steps.mjs) tem que rodar aqui. Este passo falha se o
+      # workflow deixar alguma de fora.
+      - name: Cobertura do CI (etapas do release:check)
+        run: pnpm ci:coverage
+
       - name: Auditoria de dependências (high/critical)
         run: pnpm security:audit
+
+      # Sem banco e sem escrever no repositório: journal, .sql e snapshots
+      # coerentes, e schema.ts sem alteração que exija migration nova
+      # (drizzle-kit generate numa cópia temporária).
+      - name: Migrations — journal, snapshots e schema sem migration
+        run: pnpm db:migrations:check
+
+      - name: Migrations consistentes (drizzle-kit check)
+        run: pnpm db:drizzle-check
 
       - name: Aplicar migrations (banco limpo)
         run: pnpm --filter @safecircle/api db:migrate
