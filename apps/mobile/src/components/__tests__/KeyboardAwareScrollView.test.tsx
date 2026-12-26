@@ -116,6 +116,27 @@ describe.each(["android", "ios"] as const)("KeyboardAwareScrollView (%s)", (os) 
     expect(scrollTo).toHaveBeenCalledTimes(calls);
   });
 
+  it("campo focado que cresce (aviso novo abaixo dele) é revelado de novo (Codex P2)", async () => {
+    await renderForm();
+    await fireEvent(screen.getByTestId("confirm"), "focus");
+    await show(450);
+    await frame();
+    const firstY = scrollTo.mock.calls.at(-1)![0].y as number;
+    // Digitar faz aparecer "As senhas…": o campo ganha 40 de altura.
+    boxes["confirm-field"] = { top: 640, bottom: 760 };
+    await fireEvent(screen.getByTestId("area-scroll"), "contentSizeChange", 400, 1200);
+    await act(async () => undefined);
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: firstY + 40, animated: false });
+  });
+
+  it("conteúdo que muda com o teclado fechado não rola", async () => {
+    await renderForm();
+    await fireEvent(screen.getByTestId("confirm"), "focus");
+    await fireEvent(screen.getByTestId("area-scroll"), "contentSizeChange", 400, 1200);
+    await act(async () => undefined);
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
   it("teclado fechado: nenhum espaço vazio sobra", async () => {
     await renderForm();
     await show(450);

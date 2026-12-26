@@ -133,6 +133,7 @@ export function KeyboardAwareScrollView({
   testID = "keyboard-aware",
   children,
   onScroll,
+  onContentSizeChange,
   scrollEventThrottle,
   keyboardShouldPersistTaps = "handled",
   ...scrollProps
@@ -230,6 +231,16 @@ export function KeyboardAwareScrollView({
     [onScroll],
   );
 
+  // O conteúdo cresceu (ex.: apareceu "As senhas…" ou um erro abaixo do campo
+  // focado): revela de novo para nada novo ficar atrás do teclado (Codex P2).
+  const handleContentSizeChange = useCallback(
+    (width: number, height: number) => {
+      if (keyboardTopRef.current !== null) void reveal();
+      onContentSizeChange?.(width, height);
+    },
+    [reveal, onContentSizeChange],
+  );
+
   const handleLayout = useCallback(
     (_event: LayoutChangeEvent) => {
       if (keyboardTopRef.current !== null) void reveal();
@@ -251,6 +262,7 @@ export function KeyboardAwareScrollView({
           onScroll={handleScroll}
           scrollEventThrottle={scrollEventThrottle ?? 16}
           onLayout={handleLayout}
+          onContentSizeChange={handleContentSizeChange}
           testID={`${testID}-scroll`}
         >
           {children}
