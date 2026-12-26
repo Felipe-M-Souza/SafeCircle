@@ -12,6 +12,7 @@ import type { RealtimeEvent } from "../../realtime/events";
 import { useRealtimeEvents } from "../../realtime/RealtimeProvider";
 import { colors } from "../../theme/colors";
 import type { Nav } from "../../navigation/types";
+import { PersonName } from "../../components/PersonName";
 
 /**
  * Detalhe do check-in (Phase 7).
@@ -143,7 +144,14 @@ export function CheckinDetailsScreen({
       ) : null}
 
       <View style={styles.rows}>
-        <Row label={t.user} value={checkin.user.name} />
+        <View style={styles.row}>
+          <Text style={styles.rowLabel}>{t.user}</Text>
+          <PersonName
+            userId={checkin.user.id}
+            name={checkin.user.name}
+            textStyle={styles.rowValue}
+          />
+        </View>
         <Row label={t.group} value={checkin.groupName} />
         <Row label={t.createdAt} value={formatTime(checkin.createdAt)} />
         <Row label={t.dueAt} value={formatTime(checkin.dueAt)} />

@@ -47,6 +47,19 @@ export function createMockApi(overrides: Partial<ApiClient> = {}): jest.Mocked<A
       },
     })),
     deleteAccount: jest.fn(async () => undefined),
+    // Foto de perfil (ADR 0022): desligada por padrão nos testes (só iniciais).
+    getProfilePhotoCapabilities: jest.fn(async () => ({
+      enabled: false,
+      maxUploadBytes: 5 * 1024 * 1024,
+      outputSize: 256,
+      acceptedTypes: ["image/jpeg", "image/png", "image/webp"],
+    })),
+    deleteProfilePhoto: jest.fn(async () => undefined),
+    downloadProfilePhoto: jest.fn(async () => ({ status: 404 })),
+    uploadProfilePhoto: jest.fn(async () => ({
+      version: "versaoSintetica000001",
+      updatedAt: "2026-12-26T12:00:00.000Z",
+    })),
     createInvitation: jest.fn(),
     listGroupInvitations: jest.fn(),
     revokeInvitation: jest.fn(),
@@ -233,6 +246,8 @@ export function createAuthValue(
     signIn: jest.fn(),
     signUp: jest.fn(),
     signOut: jest.fn(),
+    profileSetupPending: false,
+    dismissProfileSetup: jest.fn(),
     ...overrides,
   };
 }

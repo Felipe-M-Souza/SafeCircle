@@ -9,6 +9,7 @@ import { isCheckinEvent, type RealtimeEvent } from "../../realtime/events";
 import { useRealtimeEvents } from "../../realtime/RealtimeProvider";
 import { colors } from "../../theme/colors";
 import type { Nav } from "../../navigation/types";
+import { PersonName } from "../../components/PersonName";
 
 /** Check-ins recentes do grupo (Phase 7) — somente membros atuais; sem histórico ilimitado. */
 export function GroupCheckinsScreen({
@@ -76,7 +77,12 @@ export function GroupCheckinsScreen({
             onPress={() => nav.navigate({ name: "checkinDetails", checkinId: checkin.id })}
             accessibilityRole="button"
           >
-            <Text style={styles.name}>{checkin.user.name}</Text>
+            <PersonName
+              userId={checkin.user.id}
+              name={checkin.user.name}
+              size={32}
+              textStyle={styles.name}
+            />
             <Text style={checkin.status === "OVERDUE" ? styles.overdue : styles.meta}>
               {t.statusLabels[checkin.status] ?? checkin.status}
             </Text>

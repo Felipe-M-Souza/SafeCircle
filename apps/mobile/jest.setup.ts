@@ -163,8 +163,20 @@ jest.mock("react-native-maps", () => {
     );
   });
   const stub = (name: string) => {
-    const Component = (props: MockProps) =>
-      React.createElement(View, { testID: props.testID ?? name }, props.children);
+    // Foto de perfil (ADR 0022): props do marcador visíveis aos testes
+    // (`tracksViewChanges`, `coordinate`, `title`, `pinColor`).
+    const Component = (props: MockProps & Record<string, unknown>) =>
+      React.createElement(
+        View,
+        {
+          testID: props.testID ?? name,
+          tracksViewChanges: props.tracksViewChanges,
+          coordinate: props.coordinate,
+          title: props.title,
+          pinColor: props.pinColor,
+        } as object,
+        props.children,
+      );
     Component.displayName = name;
     return Component;
   };
@@ -183,6 +195,28 @@ jest.mock("react-native-maps", () => {
     },
   };
 });
+
+// Foto de perfil (ADR 0022): seletor e manipulador nativos falsos. Por padrão
+// a pessoa cancela; os testes trocam o retorno com `mockResolvedValueOnce`.
+jest.mock("expo-image-picker", () => ({
+  requestCameraPermissionsAsync: jest.fn(async () => ({
+    granted: true,
+    canAskAgain: true,
+    status: "granted",
+  })),
+  launchCameraAsync: jest.fn(async () => ({ canceled: true, assets: null })),
+  launchImageLibraryAsync: jest.fn(async () => ({ canceled: true, assets: null })),
+}));
+jest.mock("expo-image-manipulator", () => ({
+  SaveFormat: { JPEG: "jpeg", PNG: "png", WEBP: "webp" },
+  manipulateAsync: jest.fn(async () => ({
+    uri: "file:///cache/manipulada.jpg",
+    width: 512,
+    height: 512,
+    // "/9j/" = início de um JPEG em Base64 (sintético; não é uma foto real).
+    base64: "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8U",
+  })),
+}));
 
 // Área segura: sem insets nos testes; SafeAreaView vira um View.
 jest.mock("react-native-safe-area-context", () => {

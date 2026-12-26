@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { strings } from "../i18n/pt-BR";
 import type { EmergencyAlert } from "../lib/api";
@@ -37,6 +37,13 @@ export function LiveLocationSection({
   const t = strings.liveLocation;
   const isActiveAlert = alert.status === "ACTIVE";
   const view = useLiveLocationView(alert.id, true);
+  // Quem disparou: a tela do alerta já mostra essa pessoa (ADR 0022).
+  const creatorId = alert.createdBy?.id;
+  const creatorName = alert.createdBy?.name;
+  const person = useMemo(
+    () => (creatorId && creatorName ? { userId: creatorId, name: creatorName } : null),
+    [creatorId, creatorName],
+  );
   const sharing = useLiveLocationSharing(alert.id, isCreator);
   const now = useNow();
   const [consenting, setConsenting] = useState(false);
@@ -192,7 +199,12 @@ export function LiveLocationSection({
               {statusLabel()}
             </Text>
           ) : null}
-          <LiveLocationMap latest={latest} trail={view.history?.points ?? []} stale={stale} />
+          <LiveLocationMap
+            latest={latest}
+            trail={view.history?.points ?? []}
+            stale={stale}
+            person={person}
+          />
           {latest ? (
             <>
               <Text style={stale ? styles.staleText : styles.muted}>

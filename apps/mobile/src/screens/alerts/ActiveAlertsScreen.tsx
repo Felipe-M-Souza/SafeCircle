@@ -9,6 +9,7 @@ import { isAlertEvent, type RealtimeEvent } from "../../realtime/events";
 import { useRealtime, useRealtimeEvents } from "../../realtime/RealtimeProvider";
 import { colors } from "../../theme/colors";
 import type { Nav } from "../../navigation/types";
+import { PersonName } from "../../components/PersonName";
 
 /**
  * Alertas ativos dos grupos do usuário (Phase 3/5).
@@ -81,7 +82,14 @@ export function ActiveAlertsScreen({ nav }: { nav: Nav }): React.JSX.Element {
       ) : (
         alerts.map((alert) => (
           <View key={alert.id} style={styles.item}>
-            <Text style={styles.name}>🚨 {alert.createdBy.name}</Text>
+            <PersonName
+              userId={alert.createdBy.id}
+              name={alert.createdBy.name}
+              size={32}
+              textStyle={styles.name}
+            >
+              🚨 {alert.createdBy.name}
+            </PersonName>
             <Text style={styles.meta}>{alert.groupName}</Text>
             <Text style={styles.meta}>{t.activatedAgo(minutesSince(alert.activatedAt))}</Text>
             {alert.activationMode === "DISCREET" ? (

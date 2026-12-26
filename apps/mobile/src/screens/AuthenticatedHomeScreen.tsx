@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { BrandLogo } from "../components/BrandLogo";
+import { Avatar } from "../components/Avatar";
 import { useAuth } from "../auth/AuthContext";
 import { CheckinsHomeSection } from "../components/CheckinsHomeSection";
 import { DiscreetSosTrigger, type DiscreetSendResult } from "../components/DiscreetSosTrigger";
@@ -368,7 +369,17 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
     >
       <View style={styles.card}>
         <BrandLogo />
-        <Text style={styles.greeting}>{t.greeting(user?.name ?? "")}</Text>
+        <Pressable
+          style={styles.greetingRow}
+          onPress={() => nav.navigate({ name: "profile" })}
+          accessibilityRole="button"
+          accessibilityHint={t.myProfile}
+          disabled={busy}
+          testID="home-profile-avatar"
+        >
+          <Avatar userId={user?.id} name={user?.name ?? ""} size={40} />
+          <Text style={[styles.greeting, styles.greetingText]}>{t.greeting(user?.name ?? "")}</Text>
+        </Pressable>
 
         {renderSosArea()}
         {loadError ? <Text style={styles.error}>{loadError}</Text> : null}
@@ -392,6 +403,16 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
           disabled={busy}
         >
           <Text style={styles.rowText}>{t.myGroups}</Text>
+        </Pressable>
+
+        <Pressable
+          style={styles.row}
+          onPress={() => nav.navigate({ name: "profile" })}
+          accessibilityRole="button"
+          disabled={busy}
+          testID="home-profile"
+        >
+          <Text style={styles.rowText}>{t.myProfile}</Text>
         </Pressable>
 
         <Pressable
@@ -490,6 +511,8 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   greeting: { color: colors.primaryText, fontSize: 22, fontWeight: "700" },
+  greetingRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  greetingText: { flexShrink: 1 },
   sectionLabel: { color: colors.mutedText, fontSize: 13, fontWeight: "700", marginTop: 4 },
   groupRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   groupChip: {

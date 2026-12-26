@@ -9,6 +9,7 @@ import { beforeSignOut } from "./src/auth/before-sign-out";
 import { ErrorBoundary } from "./src/components/ErrorBoundary";
 import { LiveLocationLifecycle } from "./src/live-location/LiveLocationLifecycle";
 import { DeviceStatusLifecycle } from "./src/device-status/DeviceStatusLifecycle";
+import { ProfilePhotoLifecycle } from "./src/profile-photo/ProfilePhotoLifecycle";
 import { NotificationsProvider } from "./src/notifications/NotificationsProvider";
 import { RealtimeProvider } from "./src/realtime/RealtimeProvider";
 import { AuthenticatedApp } from "./src/screens/AuthenticatedApp";
@@ -61,6 +62,7 @@ export default function App(): React.JSX.Element {
             <RealtimeProvider>
               <LiveLocationLifecycle />
               <DeviceStatusLifecycle />
+              <ProfilePhotoLifecycle />
               <StatusBar style="light" />
               {/* Android edge-to-edge: status bar e barra de navegação não cobrem o conteúdo. */}
               <SafeAreaView style={styles.safeArea} edges={["top", "bottom", "left", "right"]}>

@@ -14,11 +14,14 @@ import type { LiveLocationPoint } from "../lib/api";
 import { logMapEvent } from "../lib/map-diagnostics";
 import { externalMapUrl, isNativeMapAvailable } from "../lib/maps";
 import { colors } from "../theme/colors";
+import { AvatarMarker, type MapPerson } from "./AvatarMarker";
 
 interface LiveLocationMapProps {
   latest: LiveLocationPoint | null;
   trail: LiveLocationPoint[];
   stale: boolean;
+  /** Pessoa já autorizada nesta tela: marcador com avatar (ADR 0022). */
+  person?: MapPerson | null;
 }
 
 const DEFAULT_DELTA = 0.005;
@@ -45,7 +48,12 @@ const FOLLOW_ANIMATION_MS = 300;
  * aparelho, 2026-09-16); nesse caso mostra um cartão com a opção de abrir a
  * posição no app de mapas do sistema, sem montar o MapView.
  */
-export function LiveLocationMap({ latest, trail, stale }: LiveLocationMapProps): React.JSX.Element {
+export function LiveLocationMap({
+  latest,
+  trail,
+  stale,
+  person = null,
+}: LiveLocationMapProps): React.JSX.Element {
   if (!latest) {
     return (
       <View style={styles.placeholder} testID="live-location-map-empty">
@@ -71,7 +79,7 @@ export function LiveLocationMap({ latest, trail, stale }: LiveLocationMapProps):
     );
   }
 
-  return <NativeMapHost latest={latest} trail={trail} stale={stale} />;
+  return <NativeMapHost latest={latest} trail={trail} stale={stale} person={person} />;
 }
 
 /** Sem `onMapLoaded` (tiles desenhados) nesse prazo, o mapa é considerado vazio. */
@@ -83,6 +91,7 @@ interface NativeMapProps {
   latest: LiveLocationPoint;
   trail: LiveLocationPoint[];
   stale: boolean;
+  person: MapPerson | null;
 }
 
 /**
@@ -119,7 +128,7 @@ export function supportsTileLoadedSignal(): boolean {
   return Platform.OS === "android";
 }
 
-function NativeMapHost({ latest, trail, stale }: NativeMapProps): React.JSX.Element {
+function NativeMapHost({ latest, trail, stale, person }: NativeMapProps): React.JSX.Element {
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const [generation, setGeneration] = useState(0);
   const [loaded, setLoaded] = useState(false);
@@ -204,6 +213,7 @@ function NativeMapHost({ latest, trail, stale }: NativeMapProps): React.JSX.Elem
           latest={latest}
           trail={trail}
           stale={stale}
+          person={person}
           onMounted={() => {
             mountedAtRef.current = Date.now();
             logMapEvent("map_mounted", { generation });
@@ -230,6 +240,7 @@ function NativeMap({
   latest,
   trail,
   stale,
+  person,
   onMounted,
   onReady,
   onLoaded,
@@ -298,11 +309,22 @@ function NativeMap({
             fillColor={stale ? "rgba(148,163,184,0.15)" : "rgba(59,130,246,0.15)"}
           />
         ) : null}
-        <Marker
-          testID="live-location-marker"
-          coordinate={{ latitude: latest.latitude, longitude: latest.longitude }}
-          pinColor={stale ? "gray" : "red"}
-        />
+        {person ? (
+          // Mesmo `key` a cada ponto novo: o marcador só se move (ADR 0022).
+          <AvatarMarker
+            key={person.userId}
+            person={person}
+            latitude={latest.latitude}
+            longitude={latest.longitude}
+            stale={stale}
+          />
+        ) : (
+          <Marker
+            testID="live-location-marker"
+            coordinate={{ latitude: latest.latitude, longitude: latest.longitude }}
+            pinColor={stale ? "gray" : "red"}
+          />
+        )}
       </MapView>
       {!following ? (
         <Pressable

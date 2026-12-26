@@ -19,6 +19,7 @@ import { isJourneyEvent, type RealtimeEvent } from "../../realtime/events";
 import { useRealtimeEvents } from "../../realtime/RealtimeProvider";
 import { colors } from "../../theme/colors";
 import type { Nav } from "../../navigation/types";
+import { PersonName } from "../../components/PersonName";
 
 /**
  * Detalhe do trajeto (Phase 8).
@@ -240,7 +241,14 @@ export function JourneyDetailsScreen({
       ) : null}
 
       <View style={styles.rows}>
-        <Row label={t.user} value={journey.user.name} />
+        <View style={styles.row}>
+          <Text style={styles.rowLabel}>{t.user}</Text>
+          <PersonName
+            userId={journey.user.id}
+            name={journey.user.name}
+            textStyle={styles.rowValue}
+          />
+        </View>
         <Row
           label={groups.length > 1 ? t.groupsRow : t.group}
           value={groups.map((group) => group.name).join(", ")}

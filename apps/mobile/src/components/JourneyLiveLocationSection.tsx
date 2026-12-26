@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { strings } from "../i18n/pt-BR";
 import type { SafeJourney } from "../lib/api";
@@ -37,6 +37,13 @@ export function JourneyLiveLocationSection({
   const trackable = journey.status === "ACTIVE" || journey.status === "OVERDUE";
   const enabled = journey.liveLocationEnabled;
   const view = useJourneyLiveLocationView(journey.id, enabled);
+  // Quem está no trajeto: a tela do trajeto já mostra essa pessoa (ADR 0022).
+  const ownerId = journey.user?.id;
+  const ownerName = journey.user?.name;
+  const person = useMemo(
+    () => (ownerId && ownerName ? { userId: ownerId, name: ownerName } : null),
+    [ownerId, ownerName],
+  );
   const sharing = useJourneyLiveLocationSharing(journey.id, isOwner && enabled);
   const now = useNow();
   const [confirmingStop, setConfirmingStop] = useState(false);
@@ -179,7 +186,12 @@ export function JourneyLiveLocationSection({
               {statusLabel()}
             </Text>
           ) : null}
-          <LiveLocationMap latest={latest} trail={view.history?.points ?? []} stale={stale} />
+          <LiveLocationMap
+            latest={latest}
+            trail={view.history?.points ?? []}
+            stale={stale}
+            person={person}
+          />
           {latest ? (
             <>
               <Text style={stale ? styles.staleText : styles.muted}>
