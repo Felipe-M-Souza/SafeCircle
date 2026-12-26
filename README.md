@@ -4,7 +4,25 @@
 
 ## Como executar localmente
 
-Pré-requisitos: Node.js 22, `pnpm` (via `corepack enable`) e PostgreSQL.
+Pré-requisitos: Node.js 22 (22.13.0 ou superior), `pnpm` 10.33.3 (via
+`corepack enable`) e PostgreSQL.
+
+| Node.js                | Situação                                                                                       |
+| ---------------------- | ---------------------------------------------------------------------------------------------- |
+| **22 LTS** (≥ 22.13.0) | **recomendado**: é o da CI, da imagem Docker da API e do `.nvmrc`; testado em 22.13.0 e 22.x |
+| 24 (≥ 24.3.0)          | testado em 24.13.1 (desenvolvimento local)                                                     |
+| 20, 23, 24.0–24.2, 25  | **não suportado**: dependências atuais recusam (React Native/Metro, Vitest, Testing Library)   |
+
+O `engines.node` do `package.json` (`^22.13.0 || ^24.3.0 || >=26.0.0`) é a
+interseção do que as dependências instaladas declaram, não uma promessa de
+suporte: versões acima de 24 não foram testadas. Fora da faixa, o `pnpm`
+avisa (`Unsupported engine`), mas não bloqueia a instalação.
+
+Com exatamente o Node 22.13.0, o `corepack` que vem com ele não reconhece a
+chave de assinatura atual do registro npm e falha ao baixar o `pnpm`
+(`Cannot find matching keyid`). Atualize-o antes: `npm install -g
+corepack@latest`.
+
 Em Cloud Agents, o ambiente já provê tudo (ver `.cursor/environment.json`).
 
 ```bash
