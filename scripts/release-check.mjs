@@ -4,9 +4,10 @@
  *
  * Roda, em sequência e sem esconder falhas, o que um RC precisa provar:
  * lint, formatação, typecheck, testes (API + mobile), build, auditoria de
- * dependências, conectividade e consistência do banco, bloqueadores de release
- * e a suíte E2E da API (que sobe um processo real da API sobre um banco
- * descartável). Não constrói binário mobile: isso depende de credenciais EAS.
+ * dependências, conectividade e consistência do banco (drizzle-kit check,
+ * journal, snapshots e schema sem migration), a cobertura do CI, os
+ * bloqueadores de release e a suíte E2E da API (que sobe um processo real da
+ * API sobre um banco descartável). Não constrói binário mobile: isso depende de credenciais EAS.
  *
  * Opções:
  *   --skip-e2e        pula a suíte E2E (ex.: sem PostgreSQL disponível)
@@ -16,6 +17,7 @@
  * Exit code ≠ 0 se qualquer etapa falhar; o resumo nomeia todas.
  */
 import { spawnSync } from "node:child_process";
+import { RELEASE_STEPS } from "./release-steps.mjs";
 
 const args = new Set(process.argv.slice(2));
 const skipE2e = args.has("--skip-e2e");
@@ -24,27 +26,19 @@ const eolAuto = args.has("--eol-auto");
 
 const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 
-/** @type {Array<{name: string, cmd: string[], skip?: boolean}>} */
-const steps = [
-  { name: "lint", cmd: [pnpm, "run", "lint"] },
-  {
-    name: "format:check",
-    cmd: eolAuto
+/**
+ * As etapas vêm de `scripts/release-steps.mjs`, a mesma lista que
+ * `pnpm ci:coverage` confronta com o workflow do CI.
+ * @type {Array<{name: string, cmd: string[], skip?: boolean}>}
+ */
+const steps = RELEASE_STEPS.map((step) => ({
+  name: step.name,
+  cmd:
+    step.script === "format:check" && eolAuto
       ? [pnpm, "exec", "prettier", "--check", ".", "--end-of-line", "auto"]
-      : [pnpm, "run", "format:check"],
-  },
-  { name: "typecheck", cmd: [pnpm, "run", "typecheck"] },
-  { name: "test (API + mobile)", cmd: [pnpm, "run", "test"], skip: skipTests },
-  { name: "build", cmd: [pnpm, "run", "build"] },
-  { name: "security:audit", cmd: [pnpm, "run", "security:audit"] },
-  { name: "db:check", cmd: [pnpm, "run", "db:check"] },
-  {
-    name: "migrations consistentes (drizzle-kit check)",
-    cmd: [pnpm, "--filter", "@safecircle/api", "exec", "drizzle-kit", "check"],
-  },
-  { name: "release:blockers", cmd: [pnpm, "run", "release:blockers"] },
-  { name: "e2e:api", cmd: [pnpm, "run", "e2e:api"], skip: skipE2e },
-];
+      : [pnpm, "run", step.script],
+  skip: (step.skippable === "tests" && skipTests) || (step.skippable === "e2e" && skipE2e),
+}));
 
 const results = [];
 const startedAt = Date.now();
