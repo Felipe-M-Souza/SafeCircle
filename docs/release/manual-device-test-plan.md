@@ -825,6 +825,84 @@ Aparelhos:
 | 1     | Grupo com 10 membros com foto: abrir e rolar a lista | Rolagem fluida; no máximo 3 downloads simultâneos                           | NOT EXECUTED |
 | 2     | SOS ativo por 15 min com o mapa aberto               | Sem aumento contínuo de memória; bateria parecida com a de antes do recurso | NOT EXECUTED |
 
+## 25. Formulários de autenticação: teclado e mostrar/ocultar senha
+
+Correção da usabilidade dos formulários de Entrar, Criar conta e da confirmação
+de senha em Excluir conta. **Nenhum destes roteiros foi executado.** A correção
+do teclado sobreposto só pode ser declarada validada depois de rodar em
+aparelho ou emulador Android.
+
+Causa raiz (para orientar quem testa): no Expo SDK 57 o Android roda em
+edge-to-edge, e nesse modo o `adjustResize` não encolhe mais a janela quando o
+teclado abre. As telas só compensavam o teclado no iOS. Agora a área do
+formulário mede onde o teclado começa e reserva só a parte coberta, sem número
+fixo por aparelho.
+
+Pré-requisitos:
+
+- build gerado a partir do PR desta correção (nenhuma flag nova; nenhum
+  recurso do servidor muda);
+- conta de teste; nunca usar senha real em gravação de tela.
+
+Variações a repetir em cada roteiro marcado com \*:
+
+- **V1** Samsung S26 com Teclado Samsung;
+- **V2** o mesmo aparelho com Gboard;
+- **V3** tela pequena (≤ 5,5" ou emulador 720×1280);
+- **V4** fonte e tamanho de exibição no máximo (Configurações → Tela);
+- **V5** navegação por gestos e por 3 botões.
+
+### AUTH-KEYBOARD-ANDROID-01 — sequência de campos\*
+
+| Passo | Ação                                              | Esperado                                                               | AF           |
+| ----- | ------------------------------------------------- | ---------------------------------------------------------------------- | ------------ |
+| 1     | Criar conta → tocar em Nome                       | Teclado mostra "Próximo" (seta)                                        | NOT EXECUTED |
+| 2     | "Próximo" em Nome, E-mail e Senha                 | Foco vai para E-mail, Senha e Confirmar senha; o teclado **não** fecha | NOT EXECUTED |
+| 3     | Em Confirmar senha, tecla "Concluir" (✓)          | Teclado fecha; a conta **não** é criada sozinha                        | NOT EXECUTED |
+| 4     | Tocar direto em qualquer campo, em qualquer ordem | O campo tocado recebe o foco                                           | NOT EXECUTED |
+| 5     | Entrar → "Próximo" no E-mail; "Concluir" na Senha | Foco vai para Senha; depois o teclado fecha **sem** entrar             | NOT EXECUTED |
+
+### AUTH-KEYBOARD-ANDROID-02 — teclado não cobre os campos\*
+
+| Passo | Ação                                                          | Esperado                                                                        | AF           |
+| ----- | ------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------------ |
+| 1     | Criar conta → tocar em Senha                                  | Senha fica inteira **acima** do teclado (rótulo, campo e o que é digitado)      | NOT EXECUTED |
+| 2     | Tocar em Confirmar senha e digitar                            | Confirmar senha e o aviso "As senhas…" ficam visíveis acima do teclado          | NOT EXECUTED |
+| 3     | Com o teclado aberto, rolar até o fim                         | Mensagens de validação e o botão "Criar conta" alcançáveis                      | NOT EXECUTED |
+| 4     | Fechar o teclado (gesto/Voltar)                               | O formulário volta ao normal, **sem** faixa vazia embaixo                       | NOT EXECUTED |
+| 5     | Com o teclado fechado, Voltar do Android                      | Comportamento de antes (sai da tela/app como hoje)                              | NOT EXECUTED |
+| 6     | Ativar/desativar a barra de sugestões do teclado e repetir 2  | O campo continua visível com a nova altura do teclado                           | NOT EXECUTED |
+| 7     | Excluir conta → etapa de senha                                | Campo de senha e "Continuar" visíveis acima do teclado                          | NOT EXECUTED |
+| 8     | Abrir outras telas com campos (criar grupo, convite, trajeto) | Mesmo comportamento de antes desta correção (nenhuma mudança global de teclado) | NOT EXECUTED |
+
+### AUTH-KEYBOARD-ANDROID-03 — mostrar e ocultar senha\*
+
+| Passo | Ação                                          | Esperado                                                                                 | AF           |
+| ----- | --------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------ |
+| 1     | Abrir Criar conta                             | Senha e Confirmar senha ocultas; ícone de olho riscado em cada uma                       | NOT EXECUTED |
+| 2     | Digitar e tocar no olho da Senha              | Senha aparece; Confirmar senha continua oculta; ícone muda; teclado **continua aberto**  | NOT EXECUTED |
+| 3     | Mover o cursor para o meio e alternar de novo | Texto preservado; foco no mesmo campo; cursor no mesmo lugar (quando o teclado permitir) | NOT EXECUTED |
+| 4     | TalkBack ligado: focar no ícone               | Lê "Mostrar senha"/"Ocultar senha", botão, e o campo a que se refere                     | NOT EXECUTED |
+| 5     | Repetir em Entrar e em Excluir conta          | Mesmo comportamento                                                                      | NOT EXECUTED |
+
+### AUTH-KEYBOARD-ANDROID-04 — senhas iguais/diferentes e envio
+
+| Passo | Ação                                              | Esperado                                                                        | AF           |
+| ----- | ------------------------------------------------- | ------------------------------------------------------------------------------- | ------------ |
+| 1     | Senha "frase longa de teste", confirmação parcial | Aviso discreto "As senhas ainda não coincidem."                                 | NOT EXECUTED |
+| 2     | Completar a confirmação igual                     | "As senhas coincidem."                                                          | NOT EXECUTED |
+| 3     | Senha com menos de 12 caracteres → Criar conta    | Mesma regra de antes (mínimo de 12); conta não criada                           | NOT EXECUTED |
+| 4     | Dados válidos → Criar conta                       | Conta criada normalmente; segue para a etapa de foto (se ligada) ou para a Home | NOT EXECUTED |
+
+### AUTH-KEYBOARD-ANDROID-05 — gerenciador de senhas
+
+| Passo | Ação                                                                 | Esperado                                                         | AF           |
+| ----- | -------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------ |
+| 1     | Entrar com o Gerenciador de Senhas do Google (ou Samsung Pass) ativo | Sugestão de preenchimento no E-mail/Senha; preenche os dois      | NOT EXECUTED |
+| 2     | Depois de preencher, alternar mostrar/ocultar                        | Valor preenchido preservado                                      | NOT EXECUTED |
+| 3     | Criar conta: aceitar "senha sugerida" (se oferecida)                 | Senha preenchida; oferta para salvar após o cadastro, como antes | NOT EXECUTED |
+| 4     | Conferir logs (`adb logcat`) durante os roteiros                     | Nenhuma senha ou valor de campo aparece nos logs                 | NOT EXECUTED |
+
 ## Registro de execução
 
 | Data | Aparelho / SO | Build (profile, versionCode) | Executor | Itens PASS | Itens FAIL | Observações |

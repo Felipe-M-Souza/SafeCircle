@@ -1,15 +1,9 @@
-import { useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { useRef, useState } from "react";
+import { Keyboard, Pressable, StyleSheet, Text, View, type TextInput } from "react-native";
 import { BrandLogo } from "../components/BrandLogo";
 import { useAuth } from "../auth/AuthContext";
+import { KeyboardAwareScrollView } from "../components/KeyboardAwareScrollView";
+import { PasswordField } from "../components/PasswordField";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { TextField } from "../components/TextField";
 import { strings, translateApiError } from "../i18n/pt-BR";
@@ -29,6 +23,7 @@ export function LoginScreen({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const passwordRef = useRef<TextInput>(null);
 
   async function handleSubmit() {
     setFormError(null);
@@ -47,55 +42,58 @@ export function LoginScreen({
   }
 
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <View style={styles.card}>
-          <BrandLogo />
-          <Text style={styles.title}>{t.title}</Text>
+    <KeyboardAwareScrollView style={styles.flex} contentContainerStyle={styles.scroll}>
+      <View style={styles.card}>
+        <BrandLogo />
+        <Text style={styles.title}>{t.title}</Text>
 
-          <TextField
-            label={t.email}
-            value={email}
-            onChangeText={setEmail}
-            error={errors.email}
-            autoCapitalize="none"
-            keyboardType="email-address"
-            autoComplete="email"
-            textContentType="emailAddress"
-            editable={!submitting}
-          />
-          <TextField
-            label={t.password}
-            value={password}
-            onChangeText={setPassword}
-            error={errors.password}
-            secureTextEntry
-            autoComplete="password"
-            textContentType="password"
-            editable={!submitting}
-          />
+        <TextField
+          label={t.email}
+          value={email}
+          onChangeText={setEmail}
+          error={errors.email}
+          autoCapitalize="none"
+          keyboardType="email-address"
+          autoComplete="email"
+          textContentType="emailAddress"
+          editable={!submitting}
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => passwordRef.current?.focus()}
+          testID="login-email"
+        />
+        <PasswordField
+          label={t.password}
+          value={password}
+          ref={passwordRef}
+          onChangeText={setPassword}
+          error={errors.password}
+          autoComplete="password"
+          textContentType="password"
+          editable={!submitting}
+          // "Concluir" fecha o teclado; entrar é um toque no botão.
+          returnKeyType="done"
+          onSubmitEditing={() => Keyboard.dismiss()}
+          testID="login-password"
+        />
 
-          {formError ? <Text style={styles.formError}>{formError}</Text> : null}
+        {formError ? <Text style={styles.formError}>{formError}</Text> : null}
 
-          <PrimaryButton
-            label={submitting ? t.submitting : t.submit}
-            onPress={handleSubmit}
-            loading={submitting}
-            testID="login-submit"
-          />
+        <PrimaryButton
+          label={submitting ? t.submitting : t.submit}
+          onPress={handleSubmit}
+          loading={submitting}
+          testID="login-submit"
+        />
 
-          <View style={styles.footer}>
-            <Text style={styles.footerText}>{t.noAccountQuestion}</Text>
-            <Pressable onPress={onNavigateToRegister} disabled={submitting}>
-              <Text style={styles.link}>{t.goToRegister}</Text>
-            </Pressable>
-          </View>
+        <View style={styles.footer}>
+          <Text style={styles.footerText}>{t.noAccountQuestion}</Text>
+          <Pressable onPress={onNavigateToRegister} disabled={submitting}>
+            <Text style={styles.link}>{t.goToRegister}</Text>
+          </Pressable>
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </View>
+    </KeyboardAwareScrollView>
   );
 }
 
