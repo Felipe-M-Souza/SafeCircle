@@ -453,6 +453,21 @@ pessoa ativa na tela do trajeto, que mostra quais grupos verão. Decisão em
 `docs/decisions/0021-trajeto-seguro-multigrupos.md`; operação no runbook §18;
 migration `0015_multi_group_journeys` (só adições).
 
+### Foto de perfil e avatar no mapa
+
+Quando ligado no servidor (`PROFILE_PHOTOS_ENABLED=true`; **desligado por
+padrão**), cada pessoa pode colocar uma foto de perfil opcional: logo depois do
+cadastro (dá para pular com "Adicionar depois") ou em "Meu perfil". A galeria
+usa o seletor do sistema, sem permissão de armazenamento; a câmera só é pedida
+quando a pessoa toca em "Tirar foto". O servidor reduz a foto para 256×256 e
+remove GPS e outros metadados. Só quem divide **agora** um grupo com a pessoa
+vê a foto: nas listas e no mapa do SOS (comum e discreto) e do trajeto, como
+um marcador circular. Sem foto, aparecem as iniciais. Nunca em notificações.
+No app, as fotos ficam só em memória e saem no logout. Decisão em
+`docs/decisions/0022-foto-de-perfil.md`; operação no runbook §19; migration
+`0016_user_profile_photos` (só adições); dependências `sharp` (API),
+`expo-image-picker` e `expo-image-manipulator` (app).
+
 ### Site institucional e páginas legais
 
 `apps/web` é o site em `safecircle.softechconsulting.com.br`: página inicial,

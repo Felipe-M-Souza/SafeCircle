@@ -177,6 +177,34 @@ Basta um não autorizado para o pedido inteiro ser recusado (404
 dela; o dono vê todos. Dono ou admin de um grupo **não** encerram, alteram nem
 tiram grupos de trajeto alheio.
 
+## Foto de perfil (ADR 0022)
+
+| Ação                                 | anon | própria pessoa | membro de grupo em comum | external / ex-membro / convite pendente |
+| ------------------------------------ | ---- | -------------- | ------------------------ | --------------------------------------- |
+| `GET /me/profile-photo/capabilities` | 401  | ✅             | ✅                       | ✅                                      |
+| `GET /me/profile-photo`              | 401  | ✅⁸            | —                        | —                                       |
+| `PUT /me/profile-photo`              | 401  | ✅⁹            | —                        | —                                       |
+| `DELETE /me/profile-photo`           | 401  | ✅¹⁰           | —                        | —                                       |
+| `GET /users/:userId/profile-photo`   | 401  | ✅⁸            | ✅⁸                      | 404                                     |
+
+⁸ 404 `PROFILE_PHOTO_NOT_FOUND` quando não há foto, e 404
+`PROFILE_PHOTOS_UNAVAILABLE` com a flag desligada. Para quem não pode ver, a
+resposta é **a mesma** de "sem foto", "usuário inexistente" e "id inválido".
+
+⁹ Exige `If-None-Match: *` (criar) ou `If-Match` (trocar): sem pré-condição,
+428; com versão velha, 412. Limite de 10 por minuto por IP; 413 acima de 5 MiB;
+415 para formato não aceito; 422 para imagem inválida; 503 com a fila de
+processamento cheia.
+
+¹⁰ Funciona **mesmo com a flag desligada**; idempotente; `If-Match` opcional
+(412 se a foto mudou).
+
+"Membro de grupo em comum" = as duas pessoas participam **agora** de pelo menos
+um mesmo grupo. A regra é recalculada a cada leitura. Ver a foto **não** dá
+acesso a localização, bateria, trajetos, alertas nem a outros grupos. As
+respostas JSON (`/me`, lista de membros) só trazem a versão da foto, nunca a
+imagem.
+
 ## Push devices
 
 | Ação                                | anon | próprio usuário | outro usuário |

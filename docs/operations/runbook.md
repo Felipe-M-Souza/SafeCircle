@@ -883,3 +883,54 @@ SELECT j.id FROM safe_journeys j
   trajeto a um grupo. Grupos só entram na criação, pela pessoa.
 - Remover o índice `safe_journeys_unfinished_per_user_unique`: um trajeto não
   finalizado por pessoa continua sendo regra.
+
+## 19. Foto de perfil e avatar no mapa (ADR 0022)
+
+Foto opcional, normalizada no servidor (JPEG 256×256, ≤ 128 KiB, sem
+metadados) e guardada em `user_profile_photos` (migration 0016, só adições).
+
+### 19.1 Variável
+
+| Variável                 | Padrão  | Efeito                                                                                                                                                                                                |
+| ------------------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PROFILE_PHOTOS_ENABLED` | `false` | `true` libera envio e leitura; `false` → `PUT`/`GET` 404 `PROFILE_PHOTOS_UNAVAILABLE`, o app mostra só iniciais e não oferece a etapa no cadastro. `DELETE` continua funcionando. **Nada é apagado.** |
+
+As demais flags (`SOS_ESCALATION_ENABLED`, `ACTIVITY_DEVICE_STATUS_ENABLED`,
+`MULTI_GROUP_JOURNEYS_ENABLED`) não dependem desta.
+
+### 19.2 Ativar, desativar
+
+1. Aplicar a migration 0016 (já vem com o deploy; só cria a tabela).
+2. Confirmar que a imagem da API tem o binário do sharp para a plataforma
+   (`node -e "require('sharp')"` no container). O lockfile já inclui
+   `@img/sharp-linuxmusl-x64` (Alpine).
+3. Ligar `PROFILE_PHOTOS_ENABLED=true` e reiniciar. Conferir
+   `GET /me/profile-photo/capabilities` → `enabled: true`.
+4. Para desligar: `false` e reiniciar. Fotos existentes ficam guardadas e
+   voltam ao religar. Quem quiser apagar a própria foto consegue com a flag
+   desligada.
+
+### 19.3 Diagnóstico
+
+- **Logs**: `profile_photo_updated` (só o fato, sem tamanho nem versão). Erros
+  de imagem aparecem como 415/422 por código, **nunca** com o conteúdo.
+- **Auditoria**: `PROFILE_PHOTO_UPDATED` / `PROFILE_PHOTO_DELETED` (ator e
+  alvo; sem metadados).
+- **503 `PROFILE_PHOTO_BUSY`** frequente: fila de processamento cheia (2 em
+  paralelo e 4 na fila, por processo). Olhar CPU; não aumentar os limites sem
+  medir a memória.
+- **429** no envio: 10 por minuto por IP (backoff exponencial).
+- **Volume**: `SELECT count(*), pg_size_pretty(sum(byte_size)) FROM user_profile_photos;`
+  (agregado; nunca selecionar `content`).
+- "Não vejo a foto de X": a pessoa precisa dividir **agora** um grupo com X.
+  Convite pendente não conta. O app reconfirma ao mudar a participação e,
+  sem conseguir reconfirmar, volta às iniciais em até 10 min.
+
+### 19.4 O que NUNCA fazer
+
+- Selecionar, exportar ou logar `user_profile_photos.content` fora da
+  exportação da própria pessoa.
+- Criar URL pública ou de longa duração para fotos.
+- Colocar foto (ou URL) em notificação push.
+- Editar a linha à mão para "trocar" uma foto: use a API (a versão e a
+  auditoria dependem dela).

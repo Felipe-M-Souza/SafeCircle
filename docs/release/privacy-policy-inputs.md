@@ -34,6 +34,31 @@ IP persistido, User-Agent persistido, identificadores de publicidade ou de
 hardware (IMEI, MAC, Android ID), analytics de uso, localização em segundo
 plano.
 
+### 2.x Foto de perfil (ADR 0022) — texto a incluir quando o recurso for publicado
+
+- **Opcional.** A pessoa pode usar o app sem foto. Sem ela, aparecem as
+  iniciais do nome.
+- **Origem:** foto escolhida pela pessoa na galeria (seletor do sistema; o app
+  não acessa as outras fotos) ou tirada com a câmera, que só é usada quando a
+  pessoa toca em "Tirar foto".
+- **Tratamento:** o servidor reduz a foto para 256×256 e remove metadados (GPS,
+  modelo do aparelho, data, autor). Só essa versão é guardada.
+- **Quem vê:** só quem participa, **no momento**, de algum grupo de confiança
+  junto com a pessoa. Ex-membros e convidados que ainda não aceitaram o convite
+  não veem. A foto aparece em listas e no mapa durante alertas e trajetos,
+  **nunca** em notificações ou na tela de bloqueio.
+- **Retenção:** até a pessoa remover a foto ou excluir a conta. Cópias de backup
+  seguem o prazo dos backups.
+- **Limite honesto:** quem já viu a foto pode ter guardado uma cópia (por
+  exemplo, uma captura de tela). Remover a foto impede novas visualizações pelo
+  app, mas não apaga cópias feitas por outras pessoas.
+- **Sem** reconhecimento facial, biometria, análise de conteúdo ou uso para
+  publicidade. Não há compartilhamento com terceiros.
+- **Direitos:** a foto está na exportação dos dados e é apagada na exclusão de
+  conta.
+
+> Texto de insumo. **A política publicada no site não foi alterada.**
+
 ## 3. Localização — detalhes que a política deve refletir
 
 - Só é coletada em dois contextos explícitos: ao acionar um SOS (uma posição)

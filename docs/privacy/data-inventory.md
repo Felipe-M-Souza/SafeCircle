@@ -23,6 +23,16 @@ carregam IDs e códigos; a lista de redaction está em
 | Id do usuário   | `users.id` (UUID)  | Chave técnica                     | Toda a API (autorização); membros veem ids de membros  | Enquanto a conta existir | —                | baixa         | Não                      |
 | Data de criação | `users.created_at` | Suporte                           | Próprio usuário                                        | Enquanto a conta existir | —                | baixa         | Não                      |
 
+### Foto de perfil (ADR 0022)
+
+| Dado                      | Tabela / coluna                                                                        | Finalidade                               | Quem acessa                                              | Retenção                                          | Cleanup                                    | Sensibilidade | Compartilhamento externo                                                  |
+| ------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------- | -------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------ | ------------- | ------------------------------------------------------------------------- |
+| Foto de perfil (opcional) | `user_profile_photos.content` (JPEG 256×256, ≤ 128 KiB, **sem EXIF/GPS**)              | Reconhecer a pessoa nas listas e no mapa | Própria pessoa; quem divide **agora** um grupo com ela   | Até a pessoa remover ou excluir a conta (cascade) | — (remoção pela pessoa; exclusão de conta) | alta          | Não (o Google Maps recebe só o bitmap do marcador, desenhado no aparelho) |
+| Metadados da foto         | `user_profile_photos` (`media_type`, `width`, `height`, `byte_size`, `version`, datas) | Cache e concorrência (ETag)              | Própria pessoa; a versão aparece para membros dos grupos | Junto com a foto                                  | —                                          | baixa         | Não                                                                       |
+
+Não guardamos a foto original, o nome do arquivo nem os metadados da câmera.
+No aparelho, fotos de outras pessoas ficam **só em memória** e saem no logout.
+
 ## Senha
 
 | Dado          | Tabela / coluna       | Finalidade | Quem acessa                                                                         | Retenção                 | Cleanup | Sensibilidade | Compartilhamento externo |
@@ -141,7 +151,7 @@ Sem IP, sem User-Agent, sem coordenada, sem token, sem e-mail. `actor_user_id`
 ## Dados que **não** coletamos
 
 - IP e User-Agent persistidos (só aparecem no log da requisição, com o requestId, por 30 dias de log — política de logs é da infraestrutura).
-- Contatos do aparelho, agenda, fotos.
+- Contatos do aparelho e agenda. A galeria **não** é lida: o seletor do sistema entrega só a foto que a pessoa escolher para o perfil (ADR 0022).
 - Identificadores de publicidade ou de hardware.
 - Localização em segundo plano.
 - Analytics de uso.
@@ -156,5 +166,9 @@ Sem IP, sem User-Agent, sem coordenada, sem token, sem e-mail. `actor_user_id`
   anonimizada (`actor_user_id` nulo). Bloqueada enquanto houver grupo próprio
   com outros membros (transferir a propriedade) ou alerta/check-in/trajeto em
   andamento. Decisão por entidade no ADR 0013 §3.
+- **Foto de perfil (ADR 0022)**: apagada junto com a conta (`ON DELETE
+CASCADE`), e a prévia da exclusão informa `profilePhoto`. Cópias em backup
+  seguem a retenção dos backups do banco. Incluída na exportação
+  (`GET /me/privacy/export`) em Base64, já sem metadados.
 - Prazos ainda não definidos estão marcados como **pendência** acima e
   consolidados em `retention-policy.md`.
