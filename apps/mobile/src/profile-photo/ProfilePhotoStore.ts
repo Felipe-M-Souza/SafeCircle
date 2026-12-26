@@ -65,6 +65,8 @@ export class ProfilePhotoStore {
    * a foto continua precisando de uma checagem nova (Codex P2).
    */
   private accessEpoch = 0;
+  /** Um só timer, na próxima expiração (HARD_TTL) entre as fotos em cache. */
+  private expiryTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly entries = new Map<string, Entry>();
   /**
    * Geração por pessoa: muda quando a própria pessoa troca/remove a foto.
@@ -129,6 +131,10 @@ export class ProfilePhotoStore {
     this.active = 0;
     this.generations.clear();
     this.clearEntries();
+    if (this.expiryTimer) {
+      clearTimeout(this.expiryTimer);
+      this.expiryTimer = null;
+    }
   }
 
   private bumpGeneration(userId: string): void {
@@ -166,6 +172,7 @@ export class ProfilePhotoStore {
         // enviada): não apaga, só força reconfirmar com o servidor.
         entry.confirmedAt = Math.min(entry.confirmedAt, this.now() - SOFT_TTL_MS - 1);
         entry.retryAt = 0;
+        this.armExpiry();
         return;
       }
       if (entry?.kind !== "none") {
@@ -179,6 +186,7 @@ export class ProfilePhotoStore {
       // Mantém a foto antiga visível enquanto a nova chega.
       entry.confirmedAt = Math.min(entry.confirmedAt, this.now() - SOFT_TTL_MS - 1);
       entry.retryAt = 0;
+      this.armExpiry();
       return;
     }
     this.set(userId, { kind: "hinted", version, confirmedAt: 0, retryAt: 0 });
@@ -270,9 +278,42 @@ export class ProfilePhotoStore {
   // --- interno ---
 
   private notify(key: string): void {
+    this.armExpiry();
     const set = this.listeners.get(key);
     if (!set) return;
     for (const listener of [...set]) listener();
+  }
+
+  /**
+   * Agenda o aviso da próxima expiração: no prazo máximo a tela troca a foto
+   * pelas iniciais na hora, sem depender da checagem periódica (Codex P2).
+   */
+  private armExpiry(): void {
+    if (this.expiryTimer) {
+      clearTimeout(this.expiryTimer);
+      this.expiryTimer = null;
+    }
+    const now = this.now();
+    let next = Infinity;
+    for (const entry of this.entries.values()) {
+      if (entry.kind !== "photo") continue;
+      const at = entry.confirmedAt + HARD_TTL_MS;
+      if (at >= now) next = Math.min(next, at);
+    }
+    if (next === Infinity) return;
+    this.expiryTimer = setTimeout(
+      () => {
+        this.expiryTimer = null;
+        const t = this.now();
+        const expired: string[] = [];
+        for (const [key, entry] of this.entries) {
+          if (entry.kind === "photo" && t - entry.confirmedAt > HARD_TTL_MS) expired.push(key);
+        }
+        for (const key of expired) this.notify(key);
+        this.armExpiry();
+      },
+      next - now + 1,
+    );
   }
 
   private set(userId: string, entry: Entry): void {

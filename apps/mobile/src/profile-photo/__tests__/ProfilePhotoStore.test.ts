@@ -326,6 +326,40 @@ describe("ProfilePhotoStore (ADR 0022)", () => {
     expect(store.get("eu")).toBeNull();
   });
 
+  it("prazo máximo vencido avisa a tela NO prazo, sem esperar a checagem periódica (Codex P2)", async () => {
+    jest.useFakeTimers();
+    try {
+      let now = 5_000_000;
+      const store = new ProfilePhotoStore(() => now);
+      const api = {
+        downloadProfilePhoto: jest.fn(async () => ({
+          status: 200 as const,
+          dataUri: uri("bia"),
+          version: null,
+        })),
+      };
+      store.configure("eu", api);
+      store.setEnabled("eu", true);
+      store.ensure("bia");
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(store.get("bia")).toBe(uri("bia"));
+      const listener = jest.fn();
+      store.subscribe("bia", listener);
+      // Nenhum ensure() depois disto: só o relógio anda.
+      now += HARD_TTL_MS - 1000;
+      jest.advanceTimersByTime(HARD_TTL_MS - 1000);
+      expect(listener).not.toHaveBeenCalled();
+      now += 1001;
+      jest.advanceTimersByTime(1001);
+      expect(listener).toHaveBeenCalled();
+      expect(store.get("bia")).toBeNull();
+      store.configure(null, null);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("notifica assinantes quando a foto chega", async () => {
     const { store, pending, signIn } = setup();
     signIn();
