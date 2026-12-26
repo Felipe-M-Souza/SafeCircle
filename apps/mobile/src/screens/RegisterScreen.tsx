@@ -1,15 +1,9 @@
-import { useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { useRef, useState } from "react";
+import { Keyboard, Pressable, StyleSheet, Text, View, type TextInput } from "react-native";
 import { BrandLogo } from "../components/BrandLogo";
 import { useAuth } from "../auth/AuthContext";
+import { KeyboardAwareScrollView } from "../components/KeyboardAwareScrollView";
+import { PasswordField } from "../components/PasswordField";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { TextField } from "../components/TextField";
 import { strings, translateApiError } from "../i18n/pt-BR";
@@ -32,6 +26,30 @@ export function RegisterScreen({
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  // Nome → E-mail → Senha → Confirmar senha ("Próximo" no teclado).
+  const emailRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInput>(null);
+  const confirmRef = useRef<TextInput>(null);
+
+  // Ao editar uma das senhas, o aviso antigo de "não coincidem" sai e o
+  // retorno ao vivo abaixo assume (as regras de validação não mudam).
+  function clearConfirmError() {
+    if (errors.confirmPassword) {
+      setErrors(({ confirmPassword: _removed, ...rest }) => rest);
+    }
+  }
+
+  const matchHint =
+    confirmPassword.length > 0 ? (
+      <Text
+        style={confirmPassword === password ? styles.match : styles.mismatch}
+        accessibilityLiveRegion="polite"
+        testID="register-password-match"
+      >
+        {confirmPassword === password ? t.passwordsMatch : t.passwordsDiffer}
+      </Text>
+    ) : null;
+
   async function handleSubmit() {
     setFormError(null);
     const validation = validateRegister(name, email, password, confirmPassword);
@@ -49,70 +67,90 @@ export function RegisterScreen({
   }
 
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <View style={styles.card}>
-          <BrandLogo />
-          <Text style={styles.title}>{t.title}</Text>
+    <KeyboardAwareScrollView style={styles.flex} contentContainerStyle={styles.scroll}>
+      <View style={styles.card}>
+        <BrandLogo />
+        <Text style={styles.title}>{t.title}</Text>
 
-          <TextField
-            label={t.name}
-            value={name}
-            onChangeText={setName}
-            error={errors.name}
-            autoCapitalize="words"
-            autoComplete="name"
-            editable={!submitting}
-          />
-          <TextField
-            label={t.email}
-            value={email}
-            onChangeText={setEmail}
-            error={errors.email}
-            autoCapitalize="none"
-            keyboardType="email-address"
-            autoComplete="email"
-            editable={!submitting}
-          />
-          <TextField
-            label={t.password}
-            value={password}
-            onChangeText={setPassword}
-            error={errors.password}
-            secureTextEntry
-            autoComplete="password-new"
-            editable={!submitting}
-          />
-          <TextField
-            label={t.confirmPassword}
-            value={confirmPassword}
-            onChangeText={setConfirmPassword}
-            error={errors.confirmPassword}
-            secureTextEntry
-            editable={!submitting}
-          />
+        <TextField
+          label={t.name}
+          value={name}
+          onChangeText={setName}
+          error={errors.name}
+          autoCapitalize="words"
+          autoComplete="name"
+          editable={!submitting}
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => emailRef.current?.focus()}
+          testID="register-name"
+        />
+        <TextField
+          label={t.email}
+          value={email}
+          ref={emailRef}
+          onChangeText={setEmail}
+          error={errors.email}
+          autoCapitalize="none"
+          keyboardType="email-address"
+          autoComplete="email"
+          editable={!submitting}
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => passwordRef.current?.focus()}
+          testID="register-email"
+        />
+        <PasswordField
+          label={t.password}
+          value={password}
+          ref={passwordRef}
+          onChangeText={(value) => {
+            setPassword(value);
+            clearConfirmError();
+          }}
+          error={errors.password}
+          autoComplete="password-new"
+          editable={!submitting}
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => confirmRef.current?.focus()}
+          testID="register-password"
+        />
+        <PasswordField
+          label={t.confirmPassword}
+          value={confirmPassword}
+          ref={confirmRef}
+          onChangeText={(value) => {
+            setConfirmPassword(value);
+            clearConfirmError();
+          }}
+          error={errors.confirmPassword}
+          hint={matchHint}
+          editable={!submitting}
+          // Último campo: "Concluir" só fecha o teclado. Criar a conta é
+          // sempre um toque deliberado no botão.
+          returnKeyType="done"
+          onSubmitEditing={() => Keyboard.dismiss()}
+          testID="register-confirm-password"
+        />
 
-          {formError ? <Text style={styles.formError}>{formError}</Text> : null}
+        {formError ? <Text style={styles.formError}>{formError}</Text> : null}
 
-          <PrimaryButton
-            label={submitting ? t.submitting : t.submit}
-            onPress={handleSubmit}
-            loading={submitting}
-            testID="register-submit"
-          />
+        <PrimaryButton
+          label={submitting ? t.submitting : t.submit}
+          onPress={handleSubmit}
+          loading={submitting}
+          testID="register-submit"
+        />
 
-          <View style={styles.footer}>
-            <Text style={styles.footerText}>{t.hasAccountQuestion}</Text>
-            <Pressable onPress={onNavigateToLogin} disabled={submitting}>
-              <Text style={styles.link}>{t.goToLogin}</Text>
-            </Pressable>
-          </View>
+        <View style={styles.footer}>
+          <Text style={styles.footerText}>{t.hasAccountQuestion}</Text>
+          <Pressable onPress={onNavigateToLogin} disabled={submitting}>
+            <Text style={styles.link}>{t.goToLogin}</Text>
+          </Pressable>
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </View>
+    </KeyboardAwareScrollView>
   );
 }
 
@@ -130,6 +168,8 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   title: { color: colors.mutedText, fontSize: 16, textAlign: "center", marginBottom: 4 },
+  match: { color: colors.accent, fontSize: 13 },
+  mismatch: { color: colors.mutedText, fontSize: 13 },
   formError: { color: colors.danger, fontSize: 14, textAlign: "center" },
   footer: { flexDirection: "row", justifyContent: "center", gap: 6, marginTop: 4 },
   footerText: { color: colors.mutedText, fontSize: 14 },
