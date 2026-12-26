@@ -23,7 +23,10 @@ export type Screen =
   | { name: "deleteAccount" }
   // SOS discreto v1 (ADR 0018)
   | { name: "discreetSosSettings" }
-  | { name: "deviceStatusSettings" };
+  | { name: "deviceStatusSettings" }
+  // Foto de perfil v1 (ADR 0022)
+  | { name: "profile" }
+  | { name: "profilePhotoOnboarding" };
 
 export interface Nav {
   navigate: (screen: Screen) => void;

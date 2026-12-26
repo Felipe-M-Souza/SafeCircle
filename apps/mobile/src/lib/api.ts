@@ -1,6 +1,11 @@
 import { API_BASE_URL } from "../config";
 import { accessTokenIdentity } from "./jwt";
 import { noteServerDate } from "./server-clock";
+import {
+  photoTransport,
+  PhotoTransportError,
+  type DownloadResult,
+} from "../profile-photo/photo-transport";
 
 /**
  * Cliente HTTP centralizado (README §17).
@@ -16,7 +21,28 @@ export interface AuthUser {
 
 export interface PublicUser extends AuthUser {
   createdAt: string;
+  /**
+   * Foto de perfil (ADR 0022): versão e data, nunca a imagem. `null` = sem
+   * foto; ausente = API anterior ao recurso.
+   */
+  profilePhoto?: ProfilePhotoSummary | null;
 }
+
+// --- Foto de perfil (ADR 0022) ---
+export interface ProfilePhotoSummary {
+  version: string;
+  updatedAt: string;
+}
+
+export interface ProfilePhotoCapabilities {
+  enabled: boolean;
+  maxUploadBytes: number;
+  outputSize: number;
+  acceptedTypes: string[];
+}
+
+/** Pré-condição do envio: substituir a versão conhecida, ou criar a primeira. */
+export type ProfilePhotoPrecondition = { replace: string } | "create";
 
 export interface AuthResponse {
   user: AuthUser;
@@ -212,6 +238,8 @@ export interface GroupMember {
   name: string;
   role: GroupRole;
   joinedAt: string;
+  /** ADR 0022: versão da foto (`null` = sem foto; ausente = API anterior). */
+  profilePhotoVersion?: string | null;
 }
 
 export interface GroupInvitation {
@@ -520,6 +548,37 @@ interface AuthedOptions {
 }
 
 export function createApiClient(bridge?: AuthBridge) {
+  /**
+   * Requisição binária autenticada com o mesmo contrato de `authed`: em 401,
+   * renova UMA vez e só repete pela mesma conta.
+   */
+  async function authedBinary<T extends { status: number }>(
+    run: (authorization: Record<string, string>) => Promise<T>,
+  ): Promise<T> {
+    const token = bridge?.getAccessToken() ?? null;
+    const header = (value: string | null): Record<string, string> =>
+      value ? { Authorization: `Bearer ${value}` } : {};
+    let result: T;
+    try {
+      result = await run(header(token));
+    } catch (error) {
+      if (error instanceof PhotoTransportError && error.reason === "aborted") throw error;
+      throw new ApiError("NETWORK", "Não foi possível conectar ao servidor.", 0);
+    }
+    if (result.status === 401 && bridge) {
+      const refreshed = await bridge.refreshAccessToken();
+      if (refreshed && sameAccount(token, refreshed)) {
+        try {
+          result = await run(header(refreshed));
+        } catch (error) {
+          if (error instanceof PhotoTransportError && error.reason === "aborted") throw error;
+          throw new ApiError("NETWORK", "Não foi possível conectar ao servidor.", 0);
+        }
+      }
+    }
+    return result;
+  }
+
   async function authed<T>(
     method: string,
     path: string,
@@ -850,6 +909,70 @@ export function createApiClient(bridge?: AuthBridge) {
     },
     deleteSafePlace(safePlaceId: string): Promise<void> {
       return authed<void>("DELETE", `/safe-places/${safePlaceId}`);
+    },
+
+    // --- Foto de perfil (ADR 0022) ---
+    /** API anterior ao recurso → 404: o app trata como desligado. */
+    getProfilePhotoCapabilities(): Promise<ProfilePhotoCapabilities> {
+      return authed<ProfilePhotoCapabilities>("GET", "/me/profile-photo/capabilities");
+    },
+    /** Remove a própria foto; com `version`, só se ainda for aquela (412 se mudou). */
+    async deleteProfilePhoto(version?: string | null): Promise<void> {
+      await authed<void>(
+        "DELETE",
+        "/me/profile-photo",
+        undefined,
+        version ? { headers: { "If-Match": `"${version}"` } } : {},
+      );
+    },
+    /**
+     * Baixa a foto de alguém (o servidor decide se quem pede pode ver). Com
+     * `knownVersion`, responde 304 quando nada mudou — sem baixar de novo.
+     */
+    downloadProfilePhoto(
+      userId: string,
+      knownVersion: string | null,
+      signal?: AbortSignal,
+    ): Promise<DownloadResult> {
+      return authedBinary((authorization) =>
+        photoTransport().download({
+          url: `${API_BASE_URL}/users/${encodeURIComponent(userId)}/profile-photo`,
+          headers: {
+            ...authorization,
+            ...(knownVersion ? { "If-None-Match": `"${knownVersion}"` } : {}),
+          },
+          signal,
+        }),
+      );
+    },
+    /** Envia a própria foto (bytes JPEG já reduzidos no aparelho). */
+    async uploadProfilePhoto(
+      body: Uint8Array,
+      precondition: ProfilePhotoPrecondition,
+      options: { onProgress?: (fraction: number) => void; signal?: AbortSignal } = {},
+    ): Promise<ProfilePhotoSummary> {
+      const result = await authedBinary((authorization) =>
+        photoTransport().upload({
+          url: `${API_BASE_URL}/me/profile-photo`,
+          headers: {
+            ...authorization,
+            "Content-Type": "image/jpeg",
+            ...(precondition === "create"
+              ? { "If-None-Match": "*" }
+              : { "If-Match": `"${precondition.replace}"` }),
+          },
+          body,
+          onProgress: options.onProgress,
+          signal: options.signal,
+        }),
+      );
+      if (result.status >= 200 && result.status < 300) {
+        const summary = (result.body as { profilePhoto?: ProfilePhotoSummary })?.profilePhoto;
+        if (summary && typeof summary.version === "string") return summary;
+        throw new ApiError("INTERNAL_ERROR", "Resposta inesperada.", result.status);
+      }
+      const code = (result.body as { code?: string } | undefined)?.code ?? "INTERNAL_ERROR";
+      throw new ApiError(code, "Falha ao enviar a foto.", result.status);
     },
 
     // --- Notificações Push (Phase 4) ---

@@ -8,6 +8,7 @@ import { strings, translateApiError } from "../../i18n/pt-BR";
 import { type GroupInvitation, type GroupMember, type GroupSummary } from "../../lib/api";
 import { colors } from "../../theme/colors";
 import type { Nav } from "../../navigation/types";
+import { PersonName } from "../../components/PersonName";
 
 interface Confirm {
   message: string;
@@ -152,7 +153,13 @@ export function GroupDetailsScreen({
         return (
           <View key={member.id} style={styles.memberItem}>
             <View style={styles.memberInfo}>
-              <Text style={styles.memberName}>{member.name}</Text>
+              <PersonName
+                userId={member.id}
+                name={member.name}
+                versionHint={member.profilePhotoVersion}
+                size={36}
+                textStyle={styles.memberName}
+              />
               <Text style={styles.memberRole}>{strings.roles[member.role]}</Text>
             </View>
             {showManage && canManageThis ? (

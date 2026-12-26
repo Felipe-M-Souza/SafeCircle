@@ -25,6 +25,10 @@ import { SafePlacesScreen } from "./safe-places/SafePlacesScreen";
 import { SafePlaceFormScreen } from "./safe-places/SafePlaceFormScreen";
 import { DiscreetSosSettingsScreen } from "./discreet-sos/DiscreetSosSettingsScreen";
 import { DeviceStatusSettingsScreen } from "./device-status/DeviceStatusSettingsScreen";
+import { ProfileScreen } from "./profile/ProfileScreen";
+import { ProfilePhotoOnboardingScreen } from "./profile/ProfilePhotoOnboardingScreen";
+import { useAuth } from "../auth/AuthContext";
+import { useProfilePhotoCapability } from "../profile-photo/useProfilePhoto";
 
 function screenFor(target: PendingTarget): Screen {
   if (target.kind === "alert") return { name: "alertDetails", alertId: target.alertId };
@@ -49,10 +53,24 @@ function screenFor(target: PendingTarget): Screen {
  * sistema pode sair do app.
  */
 export function AuthenticatedApp(): React.JSX.Element {
+  const { profileSetupPending, dismissProfileSetup } = useAuth();
+  const photoCapability = useProfilePhotoCapability();
   const [stack, setStack] = useState<Screen[]>(() => {
     const pending = consumePendingTarget();
     return pending ? [{ name: "home" }, screenFor(pending)] : [{ name: "home" }];
   });
+
+  // Etapa OPCIONAL de foto logo após o cadastro (ADR 0022): só quando o
+  // servidor confirma o recurso, e nunca por cima de uma notificação tocada.
+  // Recurso desligado (ou API antiga) → a etapa simplesmente não existe.
+  useEffect(() => {
+    if (!profileSetupPending || photoCapability === "unknown") return;
+    if (photoCapability === "enabled" && stackRef.current.length === 1) {
+      setStack((prev) => [...prev, { name: "profilePhotoOnboarding" }]);
+    } else {
+      dismissProfileSetup();
+    }
+  }, [profileSetupPending, photoCapability, dismissProfileSetup]);
 
   const stackRef = useRef(stack);
   stackRef.current = stack;
@@ -131,6 +149,10 @@ export function AuthenticatedApp(): React.JSX.Element {
       return <DiscreetSosSettingsScreen nav={nav} />;
     case "deviceStatusSettings":
       return <DeviceStatusSettingsScreen nav={nav} />;
+    case "profile":
+      return <ProfileScreen nav={nav} />;
+    case "profilePhotoOnboarding":
+      return <ProfilePhotoOnboardingScreen nav={nav} />;
     case "home":
     default:
       return <AuthenticatedHomeScreen nav={nav} />;

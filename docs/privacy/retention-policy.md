@@ -18,21 +18,23 @@ categoria e quantidade — nunca um registro individual.
 
 ## Prazos em vigor
 
-| Categoria                                            | Prazo                                                 | Conta a partir de            | Etapa em `privacy:cleanup`                           | Decidido em |
-| ---------------------------------------------------- | ----------------------------------------------------- | ---------------------------- | ---------------------------------------------------- | ----------- |
-| Localização inicial do alerta                        | 30 dias                                               | Encerramento do alerta       | `localizacao_alertas`                                | ADR 0007    |
-| Pontos e sessões de localização ao vivo (alerta)     | 30 dias                                               | Encerramento do alerta       | `localizacao_alertas`                                | ADR 0007    |
-| Pontos e sessões de localização do trajeto           | 30 dias                                               | Encerramento do trajeto      | `trajetos`                                           | ADR 0009    |
-| Check-ins finalizados (SAFE/CANCELLED/OVERDUE)       | 90 dias                                               | Finalização                  | `checkins`                                           | ADR 0008    |
-| Trajetos finalizados (ARRIVED/CANCELLED/OVERDUE)     | 90 dias                                               | Finalização                  | `trajetos`                                           | ADR 0009    |
-| Trilha de auditoria                                  | 180 dias                                              | Criação do evento            | `auditoria`                                          | ADR 0010    |
-| Outbox — eventos PROCESSED                           | 30 dias                                               | Processamento                | `outbox`                                             | ADR 0011    |
-| Outbox — eventos DEAD                                | 90 dias                                               | Entrada em dead-letter       | `outbox`                                             | ADR 0011    |
-| Sessões expiradas ou revogadas                       | 30 dias                                               | Expiração/revogação          | `autenticacao`                                       | ADR 0012    |
-| Última amostra de bateria/conectividade              | Imediato ao encerrar/revogar; 24 h sem renovação      | Encerramento ou último envio | `status_aparelho` (e varredura da API a cada minuto) | ADR 0020    |
-| Revogação pendente no aparelho (só identificadores)  | Até a confirmação do servidor ou prova de inaplicável | Revogação feita sem conexão  | — (no aparelho)                                      | ADR 0020    |
-| Registro de compartilhamento encerrado (sem amostra) | 30 dias                                               | Encerramento                 | `status_aparelho`                                    | ADR 0020    |
-| Histórico de refresh tokens rotacionados             | Até expirar (30 dias após a rotação)                  | Rotação                      | `autenticacao`                                       | ADR 0012    |
+| Categoria                                            | Prazo                                                                      | Conta a partir de            | Etapa em `privacy:cleanup`                            | Decidido em |
+| ---------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------- | ----------------------------------------------------- | ----------- |
+| Localização inicial do alerta                        | 30 dias                                                                    | Encerramento do alerta       | `localizacao_alertas`                                 | ADR 0007    |
+| Pontos e sessões de localização ao vivo (alerta)     | 30 dias                                                                    | Encerramento do alerta       | `localizacao_alertas`                                 | ADR 0007    |
+| Pontos e sessões de localização do trajeto           | 30 dias                                                                    | Encerramento do trajeto      | `trajetos`                                            | ADR 0009    |
+| Check-ins finalizados (SAFE/CANCELLED/OVERDUE)       | 90 dias                                                                    | Finalização                  | `checkins`                                            | ADR 0008    |
+| Trajetos finalizados (ARRIVED/CANCELLED/OVERDUE)     | 90 dias                                                                    | Finalização                  | `trajetos`                                            | ADR 0009    |
+| Trilha de auditoria                                  | 180 dias                                                                   | Criação do evento            | `auditoria`                                           | ADR 0010    |
+| Outbox — eventos PROCESSED                           | 30 dias                                                                    | Processamento                | `outbox`                                              | ADR 0011    |
+| Outbox — eventos DEAD                                | 90 dias                                                                    | Entrada em dead-letter       | `outbox`                                              | ADR 0011    |
+| Sessões expiradas ou revogadas                       | 30 dias                                                                    | Expiração/revogação          | `autenticacao`                                        | ADR 0012    |
+| Última amostra de bateria/conectividade              | Imediato ao encerrar/revogar; 24 h sem renovação                           | Encerramento ou último envio | `status_aparelho` (e varredura da API a cada minuto)  | ADR 0020    |
+| Revogação pendente no aparelho (só identificadores)  | Até a confirmação do servidor ou prova de inaplicável                      | Revogação feita sem conexão  | — (no aparelho)                                       | ADR 0020    |
+| Registro de compartilhamento encerrado (sem amostra) | 30 dias                                                                    | Encerramento                 | `status_aparelho`                                     | ADR 0020    |
+| Histórico de refresh tokens rotacionados             | Até expirar (30 dias após a rotação)                                       | Rotação                      | `autenticacao`                                        | ADR 0012    |
+| Foto de perfil (opcional)                            | Até a pessoa remover ou excluir a conta                                    | Envio                        | — (remoção imediata pela pessoa; cascade na exclusão) | ADR 0022    |
+| Fotos de outras pessoas no aparelho                  | Só em memória: saem no logout/troca de conta; até 10 min sem reconfirmação | Download                     | — (no aparelho)                                       | ADR 0022    |
 
 Por que 30 dias para sessões encerradas e não zero: a linha revogada, com o
 motivo (`LOGOUT`, `REFRESH_REUSE`, `SESSION_LIMIT`…), é evidência em uma
@@ -71,6 +73,12 @@ investigação de takeover. Depois de um mês ela só ocupa espaço.
   prazo de 180 dias com o ator anonimizado. Bloqueada enquanto houver grupo
   próprio com outros membros ou emergência em andamento. Detalhes e decisão
   por entidade no ADR 0013 §3.
+- **Foto de perfil (ADR 0022)**: a exportação inclui a própria foto
+  normalizada (Base64, sem metadados). A exclusão de conta a apaga na mesma
+  transação. Remover a foto a apaga do banco na hora. Backups seguem o prazo
+  dos backups do banco: **não prometemos remoção instantânea das cópias de
+  backup**. Cópias feitas por outras pessoas (captura de tela) não podem ser
+  retiradas.
 
 ## Garantias verificadas por teste
 

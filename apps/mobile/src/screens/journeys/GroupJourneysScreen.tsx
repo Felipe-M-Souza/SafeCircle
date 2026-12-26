@@ -9,6 +9,7 @@ import { isJourneyEvent, type RealtimeEvent } from "../../realtime/events";
 import { useRealtimeEvents } from "../../realtime/RealtimeProvider";
 import { colors } from "../../theme/colors";
 import type { Nav } from "../../navigation/types";
+import { PersonName } from "../../components/PersonName";
 
 /** Trajetos recentes do grupo (Phase 8) — somente membros atuais. */
 export function GroupJourneysScreen({
@@ -86,7 +87,12 @@ export function GroupJourneysScreen({
             onPress={() => nav.navigate({ name: "journeyDetails", journeyId: journey.id })}
             accessibilityRole="button"
           >
-            <Text style={styles.name}>{journey.user.name}</Text>
+            <PersonName
+              userId={journey.user.id}
+              name={journey.user.name}
+              size={32}
+              textStyle={styles.name}
+            />
             <Text style={journey.status === "OVERDUE" ? styles.overdue : styles.meta}>
               {t.statusLabels[journey.status] ?? journey.status}
             </Text>

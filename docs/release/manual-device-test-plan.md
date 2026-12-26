@@ -730,6 +730,101 @@ anteriores a ela, inclusive saídas antes da migration),
 `apps/api/e2e/multi-group-journey.e2e.ts` (processo real; flag ligada e depois
 desligada) e `apps/mobile/src/screens/journeys/__tests__/MultiGroupJourney.test.tsx`.
 
+## 24. Foto de perfil e avatar no mapa v1 (ADR 0022)
+
+Pré-requisitos, cada um com autorização própria:
+
+- uma API de **homologação** com a migration `0016_user_profile_photos` e
+  `PROFILE_PHOTOS_ENABLED=true`;
+- um build gerado a partir deste PR (a câmera deixa de ser bloqueada);
+- só contas e grupos de teste, e fotos **de teste** (objetos ou paisagens; não
+  usar rosto de terceiros).
+
+Aparelhos:
+
+- **A**: conta com foto, membro de "Família" e "Trabalho";
+- **B**: só em "Família";
+- **C**: só em "Trabalho";
+- **E**: externo (nenhum grupo em comum com A).
+
+### PROFILE-AVATAR-ANDROID-01 — cadastro com e sem foto
+
+| Passo | Ação                                            | Esperado                                                                                                         | AF           |
+| ----- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------ |
+| 1     | Criar conta nova                                | Depois do cadastro aparece "Personalize seu perfil" com "Adicionar depois"; **nenhum** pedido de permissão ainda | NOT EXECUTED |
+| 2     | Tocar "Adicionar depois"                        | Home normal; avatar com iniciais ao lado do "Olá"; SOS disponível                                                | NOT EXECUTED |
+| 3     | Criar outra conta → "Escolher da galeria"       | Abre o seletor de fotos do sistema **sem** pedir permissão de armazenamento                                      | NOT EXECUTED |
+| 4     | Escolher foto e recortar (1:1)                  | Prévia circular + "Usar esta foto" / "Escolher outra" / "Cancelar"                                               | NOT EXECUTED |
+| 5     | "Usar esta foto"                                | Progresso "Enviando… N%" e depois "Foto de perfil atualizada."; vai à Home com a foto                            | NOT EXECUTED |
+| 6     | Ativar modo avião no meio de um envio (repetir) | Mensagem de conexão + "Tentar novamente"; a conta continua utilizável                                            | NOT EXECUTED |
+
+### PROFILE-AVATAR-ANDROID-02 — câmera sob demanda
+
+| Passo | Ação                                                              | Esperado                                                                          | AF           |
+| ----- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------ |
+| 1     | Meu perfil → "Tirar foto"                                         | Só agora o Android pede a câmera                                                  | NOT EXECUTED |
+| 2     | Negar                                                             | "Sem permissão para usar a câmera…"; "Escolher da galeria" continua funcionando   | NOT EXECUTED |
+| 3     | Negar de novo com "Não perguntar novamente" (ou negar duas vezes) | Mensagem de bloqueio + "Abrir configurações"                                      | NOT EXECUTED |
+| 4     | Permitir nas configurações e voltar                               | "Tirar foto" abre a câmera; enviar funciona                                       | NOT EXECUTED |
+| 5     | Configurações → Apps → SafeCircle → Permissões                    | Só Localização, Notificações e Câmera; **sem** Fotos/Arquivos e **sem** Microfone | NOT EXECUTED |
+
+### PROFILE-AVATAR-ANDROID-03 — trocar, remover e outro aparelho
+
+| Passo | Ação                                                                         | Esperado                                                                             | AF           |
+| ----- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------ |
+| 1     | A: Meu perfil → trocar a foto                                                | Nova foto em A; B vê a nova ao reabrir a lista do grupo (sem precisar sair da conta) | NOT EXECUTED |
+| 2     | A: "Remover foto" → confirmar                                                | Iniciais em A; B volta às iniciais na próxima abertura                               | NOT EXECUTED |
+| 3     | A em dois aparelhos: trocar no 1º e depois tentar trocar no 2º sem atualizar | 2º mostra "Sua foto mudou em outro aparelho…"; nada é sobrescrito                    | NOT EXECUTED |
+
+### PROFILE-AVATAR-ANDROID-04 — quem vê
+
+| Passo | Ação                                  | Esperado                                                                       | AF           |
+| ----- | ------------------------------------- | ------------------------------------------------------------------------------ | ------------ |
+| 1     | B e C: abrir os grupos em comum com A | Avatar de A na lista de membros                                                | NOT EXECUTED |
+| 2     | E: qualquer tela                      | Nunca vê a foto de A (não há tela que mostre A para E)                         | NOT EXECUTED |
+| 3     | B sai de "Família"                    | B deixa de ver a foto de A (iniciais em até 10 min sem rede; na hora com rede) | NOT EXECUTED |
+| 4     | A convida E e E **não** aceita        | E continua sem ver a foto de A                                                 | NOT EXECUTED |
+
+### PROFILE-AVATAR-ANDROID-05 — mapa no SOS comum e discreto
+
+| Passo | Ação                                                 | Esperado                                                                                                                             | AF           |
+| ----- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------ |
+| 1     | A dispara SOS em "Família" e compartilha localização | B: mapa com marcador **circular** com a foto de A, borda vermelha, título com o nome; precisão e "última atualização" iguais a antes | NOT EXECUTED |
+| 2     | A anda 100 m                                         | Marcador se move sem piscar, sem recentralizar quando B arrastou o mapa; sem novo download (ver logs)                                | NOT EXECUTED |
+| 3     | Desligar a internet de B por 3 min                   | Marcador cinza (desatualizado), foto mantida; o mapa não trava                                                                       | NOT EXECUTED |
+| 4     | A dispara **SOS discreto**                           | Notificação de B **sem** foto; dentro do app, mapa com avatar como no SOS comum                                                      | NOT EXECUTED |
+| 5     | Tela de bloqueio de B                                | Nenhuma foto em notificação                                                                                                          | NOT EXECUTED |
+
+### PROFILE-AVATAR-ANDROID-06 — mapa no trajeto e no trajeto multigrupos
+
+| Passo | Ação                                                         | Esperado                                                                                       | AF           |
+| ----- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- | ------------ |
+| 1     | A inicia trajeto para "Família" e "Trabalho" com localização | B e C veem o avatar de A no mapa; destino e Local Seguro continuam com os marcadores de sempre | NOT EXECUTED |
+| 2     | Conta sem foto (B) inicia trajeto                            | Marcador com as iniciais de B; nada fica esperando a foto                                      | NOT EXECUTED |
+| 3     | Rede lenta (3G simulado) ao abrir o trajeto                  | Mapa e posição aparecem primeiro; a foto entra depois, sem atrasar o mapa                      | NOT EXECUTED |
+
+### PROFILE-AVATAR-ANDROID-07 — logout, troca de conta e exclusão
+
+| Passo | Ação                                 | Esperado                                                                        | AF           |
+| ----- | ------------------------------------ | ------------------------------------------------------------------------------- | ------------ |
+| 1     | A: sair; B: entrar no mesmo aparelho | Nenhuma foto de A ou de terceiros aparece antes de B carregar as próprias telas | NOT EXECUTED |
+| 2     | A: Excluir minha conta               | A prévia cita a foto de perfil; depois da exclusão, B só vê iniciais            | NOT EXECUTED |
+
+### PROFILE-AVATAR-ANDROID-08 — compatibilidade e flag
+
+| Passo | Ação                                                       | Esperado                                                                                                 | AF           |
+| ----- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------ |
+| 1     | App publicado 0.1.0 (6) contra a API com a flag ligada     | Tudo como antes (sem fotos); login, grupos, SOS e trajetos normais                                       | NOT EXECUTED |
+| 2     | Build novo contra a API com `PROFILE_PHOTOS_ENABLED=false` | Sem etapa no cadastro; Meu perfil mostra "ainda não está disponível"; iniciais em todo lugar; SOS normal | NOT EXECUTED |
+| 3     | Flag desligada com foto já existente                       | "Remover foto" funciona; religar a flag devolve as fotos que não foram removidas                         | NOT EXECUTED |
+
+### PROFILE-AVATAR-ANDROID-09 — desempenho e memória
+
+| Passo | Ação                                                 | Esperado                                                                    | AF           |
+| ----- | ---------------------------------------------------- | --------------------------------------------------------------------------- | ------------ |
+| 1     | Grupo com 10 membros com foto: abrir e rolar a lista | Rolagem fluida; no máximo 3 downloads simultâneos                           | NOT EXECUTED |
+| 2     | SOS ativo por 15 min com o mapa aberto               | Sem aumento contínuo de memória; bateria parecida com a de antes do recurso | NOT EXECUTED |
+
 ## Registro de execução
 
 | Data | Aparelho / SO | Build (profile, versionCode) | Executor | Itens PASS | Itens FAIL | Observações |

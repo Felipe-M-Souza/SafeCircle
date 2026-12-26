@@ -19,6 +19,7 @@ import { isLiveLocationEvent, type RealtimeEvent } from "../../realtime/events";
 import { useRealtimeEvents } from "../../realtime/RealtimeProvider";
 import { colors } from "../../theme/colors";
 import type { Nav } from "../../navigation/types";
+import { PersonName } from "../../components/PersonName";
 
 interface AlertDetailsScreenProps {
   nav: Nav;
@@ -192,7 +193,14 @@ export function AlertDetailsScreen({
 
       <View style={styles.rows}>
         <Row label={t.group} value={alert.groupName} />
-        <Row label={t.triggeredBy} value={alert.createdBy.name} />
+        <View style={styles.row}>
+          <Text style={styles.rowLabel}>{t.triggeredBy}</Text>
+          <PersonName
+            userId={alert.createdBy.id}
+            name={alert.createdBy.name}
+            textStyle={styles.rowValue}
+          />
+        </View>
         <Row label={t.time} value={formatTime(alert.activatedAt)} />
         <Row label={t.status} value={strings.alertStatus[alert.status] ?? alert.status} />
         {/* SOS discreto: só o criador recebe o modo (a API manda null aos demais). */}
@@ -316,7 +324,12 @@ export function AlertDetailsScreen({
         ) : (
           acknowledgements.map((item) => (
             <View key={item.user.id} style={styles.row}>
-              <Text style={styles.rowValue}>{item.user.name}</Text>
+              <PersonName
+                userId={item.user.id}
+                name={item.user.name}
+                size={24}
+                textStyle={styles.rowValue}
+              />
               <Text style={styles.rowLabel}>
                 {isOpenedOnly(item) ? ta.openedOnly : (ta.types[item.type] ?? item.type)}
               </Text>

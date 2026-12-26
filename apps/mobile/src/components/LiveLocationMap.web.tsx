@@ -7,6 +7,8 @@ interface LiveLocationMapProps {
   latest: LiveLocationPoint | null;
   trail: LiveLocationPoint[];
   stale: boolean;
+  /** Sem mapa na web: a pessoa não é usada aqui. */
+  person?: { userId: string; name: string } | null;
 }
 
 /**

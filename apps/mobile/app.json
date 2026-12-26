@@ -13,6 +13,8 @@
       "bundleIdentifier": "com.safecircle.app",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "O SafeCircle pode usar sua localização durante um alerta ou trajeto para ajudar seu grupo de confiança a encontrar você. A localização só é compartilhada enquanto o aplicativo está aberto.",
+        "NSCameraUsageDescription": "O SafeCircle usa a câmera só quando você escolhe tirar uma foto de perfil.",
+        "NSPhotoLibraryUsageDescription": "O SafeCircle acessa só a foto que você escolher para o seu perfil.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
@@ -26,7 +28,6 @@
       ],
       "blockedPermissions": [
         "android.permission.ACCESS_BACKGROUND_LOCATION",
-        "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO",
         "android.permission.READ_CONTACTS",
         "android.permission.READ_EXTERNAL_STORAGE",
@@ -66,6 +67,14 @@
         {
           "color": "#F87171",
           "defaultChannel": "emergency"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "O SafeCircle acessa só a foto que você escolher para o seu perfil.",
+          "cameraPermission": "O SafeCircle usa a câmera só quando você escolhe tirar uma foto de perfil.",
+          "microphonePermission": false
         }
       ],
       [

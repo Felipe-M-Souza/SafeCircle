@@ -5,6 +5,12 @@ export interface LiveLocationMapProps {
   /** Trilha recente (limitada), em ordem cronológica. */
   trail: LiveLocationPoint[];
   stale: boolean;
+  /**
+   * Pessoa cuja posição a tela JÁ está autorizada a mostrar (quem disparou o
+   * SOS / quem está no trajeto). Com ela, o marcador é o avatar circular
+   * (foto ou iniciais, ADR 0022); sem ela, o alfinete padrão.
+   */
+  person?: { userId: string; name: string } | null;
 }
 
 /**

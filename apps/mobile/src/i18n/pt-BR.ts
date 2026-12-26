@@ -45,6 +45,7 @@ export const ptBR = {
     greeting: (name: string) => `Olá, ${name}.`,
     subtitle: "Sua rede de confiança",
     myGroups: "Meus grupos",
+    myProfile: "Meu perfil",
     safePlaces: "Locais Seguros",
     receivedInvitations: "Convites recebidos",
     pendingInvitations: (count: number) =>
@@ -746,6 +747,46 @@ export const ptBR = {
     deleting: "Excluindo...",
     blockedNow: "Algo mudou desde a verificação. Revise os itens acima e tente de novo.",
   },
+  // Foto de perfil e avatares v1 (ADR 0022)
+  profilePhoto: {
+    profileTitle: "Meu perfil",
+    onboardingTitle: "Personalize seu perfil",
+    onboardingBody:
+      "Uma foto ajuda as pessoas dos seus grupos a reconhecer você, inclusive no mapa durante um alerta ou trajeto. É opcional.",
+    addLater: "Adicionar depois",
+    edit: "Editar foto de perfil",
+    pickGallery: "Escolher da galeria",
+    takePhoto: "Tirar foto",
+    remove: "Remover foto",
+    confirmRemove:
+      "Remover sua foto de perfil? As pessoas dos seus grupos passam a ver suas iniciais.",
+    confirmRemoveYes: "Remover",
+    confirm: "Usar esta foto",
+    chooseAnother: "Escolher outra",
+    cancel: "Cancelar",
+    retry: "Tentar novamente",
+    preparing: "Preparando a foto...",
+    uploading: (percent: number) => `Enviando... ${percent}%`,
+    removing: "Removendo...",
+    saved: "Foto de perfil atualizada.",
+    removed: "Foto de perfil removida.",
+    previewHint: "É assim que seus grupos vão ver você.",
+    visibility:
+      "Sua foto fica visível só para quem está hoje nos seus grupos de confiança. Quem já viu pode ter guardado uma cópia: remover a foto não apaga cópias feitas por outras pessoas.",
+    unavailable:
+      "A foto de perfil ainda não está disponível. Você pode continuar usando o app normalmente.",
+    unavailableWithPhoto:
+      "O envio de fotos está temporariamente indisponível. Você ainda pode remover a foto atual.",
+    cameraDenied: "Sem permissão para usar a câmera. Você ainda pode escolher uma foto da galeria.",
+    cameraBlocked:
+      "A câmera está bloqueada para o SafeCircle. Libere nas configurações do aparelho ou escolha uma foto da galeria.",
+    openSettings: "Abrir configurações",
+    pickFailed: "Não foi possível abrir a foto. Tente outra.",
+    uploadFailed: "Não foi possível enviar a foto.",
+    offline: "Sem conexão. Verifique a internet e tente novamente.",
+    avatarLabel: (name: string) => `Foto de ${name}`,
+    initialsLabel: (name: string) => `Iniciais de ${name}`,
+  },
   validation: {
     nameRequired: "Informe seu nome.",
     emailRequired: "Informe seu e-mail.",
@@ -838,6 +879,14 @@ export const ptBR = {
     // Locais Seguros v1
     SAFE_PLACE_NOT_FOUND: "Local Seguro não encontrado.",
     SAFE_PLACE_LIMIT_REACHED: "Você já tem 20 Locais Seguros. Exclua um para cadastrar outro.",
+    // Foto de perfil (ADR 0022)
+    PROFILE_PHOTOS_UNAVAILABLE: "A foto de perfil ainda não está disponível.",
+    PROFILE_PHOTO_NOT_FOUND: "Foto de perfil não encontrada.",
+    PROFILE_PHOTO_UNSUPPORTED: "Formato de imagem não aceito. Escolha uma foto JPEG, PNG ou WebP.",
+    PROFILE_PHOTO_INVALID: "Não foi possível usar esta imagem. Escolha outra foto.",
+    PROFILE_PHOTO_PRECONDITION_REQUIRED: "Atualize a tela e tente de novo.",
+    PROFILE_PHOTO_CONFLICT: "Sua foto mudou em outro aparelho. Atualize e tente de novo.",
+    PROFILE_PHOTO_BUSY: "Muitas fotos sendo enviadas agora. Tente novamente em instantes.",
   } as Record<string, string>,
 } as const;
 

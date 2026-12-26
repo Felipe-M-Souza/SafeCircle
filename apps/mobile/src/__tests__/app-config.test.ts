@@ -63,3 +63,44 @@ describe("app.json — Firebase", () => {
     expect(services.project_info.project_id.length).toBeGreaterThan(0);
   });
 });
+
+/**
+ * Foto de perfil (ADR 0022): a câmera é a ÚNICA permissão nova, pedida só no
+ * toque em "Tirar foto". A galeria usa o seletor do sistema (sem permissão de
+ * armazenamento) e o microfone nunca é usado.
+ */
+describe("app.json — permissões da foto de perfil", () => {
+  type Perms = {
+    expo: {
+      android: { permissions: string[]; blockedPermissions: string[] };
+      plugins: Array<string | [string, Record<string, unknown>]>;
+    };
+  };
+  const config = (appJson as unknown as Perms).expo;
+
+  it("não bloqueia mais a câmera (declarada pela biblioteca, pedida só sob demanda)", () => {
+    expect(config.android.blockedPermissions).not.toContain("android.permission.CAMERA");
+  });
+
+  it("mantém bloqueados armazenamento amplo, microfone e localização em segundo plano", () => {
+    for (const permission of [
+      "android.permission.READ_EXTERNAL_STORAGE",
+      "android.permission.WRITE_EXTERNAL_STORAGE",
+      "android.permission.RECORD_AUDIO",
+      "android.permission.ACCESS_BACKGROUND_LOCATION",
+    ]) {
+      expect(config.android.blockedPermissions).toContain(permission);
+    }
+    expect(config.android.permissions).not.toContain("android.permission.READ_MEDIA_IMAGES");
+    expect(config.android.permissions).not.toContain("android.permission.CAMERA");
+  });
+
+  it("configura o expo-image-picker sem microfone e com textos em pt-BR", () => {
+    const entry = config.plugins.find(
+      (plugin) => Array.isArray(plugin) && plugin[0] === "expo-image-picker",
+    ) as [string, Record<string, unknown>] | undefined;
+    expect(entry).toBeDefined();
+    expect(entry![1].microphonePermission).toBe(false);
+    expect(String(entry![1].cameraPermission)).toMatch(/foto de perfil/);
+  });
+});

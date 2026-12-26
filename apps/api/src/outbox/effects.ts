@@ -622,6 +622,25 @@ export async function enqueueJourneyDestinationAreaEnteredEffects(
 // Locais Seguros (ADR 0017)
 // ------------------------------------------------------------------
 
+/**
+ * Foto de perfil (ADR 0022): só auditoria do fato, sem conteúdo nem metadados
+ * da imagem. `source` distingue o pedido da própria pessoa de outras origens.
+ */
+export async function enqueueProfilePhotoAuditEffect(
+  tx: Transaction,
+  input: EffectContext & { action: "UPDATED" | "DELETED"; userId: string },
+): Promise<void> {
+  await enqueueAudit(tx, `AUDIT_PROFILE_PHOTO_${input.action}`, {
+    aggregateType: "USER",
+    aggregateId: input.userId,
+    groupId: null,
+    actorUserId: input.actorUserId,
+    targetType: "USER",
+    targetId: input.userId,
+    requestId: input.requestId,
+  });
+}
+
 /** CRUD de Local Seguro: só auditoria (sem grupo, sem nome, sem coordenadas). */
 export async function enqueueSafePlaceAuditEffect(
   tx: Transaction,

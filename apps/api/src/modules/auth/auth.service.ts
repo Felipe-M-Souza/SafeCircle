@@ -11,6 +11,7 @@ import { enqueueAudit, type DomainActionOptions } from "../../outbox/effects.js"
 import { errors } from "../../shared/errors.js";
 import { hashPassword, verifyPassword } from "./password.js";
 import { enforceSessionLimit } from "./sessions.service.js";
+import { getProfilePhotoSummary } from "../profile-photos/profile-photos.service.js";
 import { generateRefreshToken, hashRefreshToken, type AccessTokenClaims } from "./tokens.js";
 import type { LoginInput, RegisterInput } from "./auth.schemas.js";
 
@@ -28,6 +29,11 @@ export interface PublicUser {
   name: string;
   email: string;
   createdAt: string;
+  /**
+   * Foto de perfil (ADR 0022): versão e data, nunca a imagem. `null` = sem
+   * foto. Vem mesmo com o recurso desligado, para a pessoa poder removê-la.
+   */
+  profilePhoto: { version: string; updatedAt: string } | null;
 }
 
 export interface AuthResult {
@@ -389,5 +395,6 @@ export async function getMe(ctx: AuthContext, userId: string): Promise<PublicUse
     name: user.name,
     email: user.email,
     createdAt: user.createdAt.toISOString(),
+    profilePhoto: await getProfilePhotoSummary(ctx.db, user.id),
   };
 }

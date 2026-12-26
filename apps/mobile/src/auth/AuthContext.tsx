@@ -20,6 +20,12 @@ export interface AuthContextValue {
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (name: string, email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
+  /**
+   * Conta recém-criada neste aparelho: mostrar a etapa OPCIONAL de foto de
+   * perfil (ADR 0022). Nunca bloqueia nada; some ao pular, concluir ou sair.
+   */
+  profileSetupPending: boolean;
+  dismissProfileSetup: () => void;
 }
 
 /** Exportado para permitir injetar um valor de teste nas telas. */
@@ -38,6 +44,8 @@ export function AuthProvider({ children, beforeSignOut }: AuthProviderProps): Re
   const [status, setStatus] = useState<AuthStatus>("loading");
   const [user, setUser] = useState<AuthUser | null>(null);
   const [accessTokenVersion, setAccessTokenVersion] = useState(0);
+  const [profileSetupPending, setProfileSetupPending] = useState(false);
+  const dismissProfileSetup = useCallback(() => setProfileSetupPending(false), []);
 
   const accessTokenRef = useRef<string | null>(null);
   const refreshingRef = useRef<Promise<string | null> | null>(null);
@@ -54,6 +62,7 @@ export function AuthProvider({ children, beforeSignOut }: AuthProviderProps): Re
     accessTokenRef.current = null;
     setAccessTokenVersion((version) => version + 1);
     await secureStorage.clearRefreshToken();
+    setProfileSetupPending(false);
     setUser(null);
     setStatus("unauthenticated");
   }, []);
@@ -119,6 +128,7 @@ export function AuthProvider({ children, beforeSignOut }: AuthProviderProps): Re
   const signIn = useCallback(
     async (email: string, password: string) => {
       const result = await clientRef.current!.login({ email, password });
+      setProfileSetupPending(false);
       await applySession(result.accessToken, result.refreshToken, result.user);
     },
     [applySession],
@@ -127,6 +137,8 @@ export function AuthProvider({ children, beforeSignOut }: AuthProviderProps): Re
   const signUp = useCallback(
     async (name: string, email: string, password: string) => {
       const result = await clientRef.current!.register({ name, email, password });
+      // Antes de aplicar a sessão: a 1ª tela autenticada já nasce com a etapa.
+      setProfileSetupPending(true);
       await applySession(result.accessToken, result.refreshToken, result.user);
     },
     [applySession],
@@ -197,6 +209,8 @@ export function AuthProvider({ children, beforeSignOut }: AuthProviderProps): Re
         signIn,
         signUp,
         signOut,
+        profileSetupPending,
+        dismissProfileSetup,
       }}
     >
       {children}

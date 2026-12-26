@@ -83,7 +83,15 @@ export type ErrorCode =
   | "JOURNEY_LAST_GROUP"
   // Locais Seguros v1 (ADR 0017)
   | "SAFE_PLACE_NOT_FOUND"
-  | "SAFE_PLACE_LIMIT_REACHED";
+  | "SAFE_PLACE_LIMIT_REACHED"
+  // Foto de perfil v1 (ADR 0022)
+  | "PROFILE_PHOTOS_UNAVAILABLE"
+  | "PROFILE_PHOTO_NOT_FOUND"
+  | "PROFILE_PHOTO_UNSUPPORTED"
+  | "PROFILE_PHOTO_INVALID"
+  | "PROFILE_PHOTO_PRECONDITION_REQUIRED"
+  | "PROFILE_PHOTO_CONFLICT"
+  | "PROFILE_PHOTO_BUSY";
 
 export class AppError extends Error {
   readonly code: ErrorCode;
@@ -295,6 +303,43 @@ export const errors = {
       "JOURNEY_LAST_GROUP",
       409,
       "Este é o último grupo do trajeto. Para parar de compartilhar, cancele o trajeto.",
+    ),
+
+  // Foto de perfil v1 (ADR 0022). "Não encontrada" cobre igualmente: pessoa
+  // inexistente, sem grupo em comum e sem foto (anti-IDOR / anti-enumeração).
+  profilePhotosUnavailable: () =>
+    new AppError("PROFILE_PHOTOS_UNAVAILABLE", 404, "Fotos de perfil ainda não estão disponíveis."),
+  profilePhotoNotFound: () =>
+    new AppError("PROFILE_PHOTO_NOT_FOUND", 404, "Foto de perfil não encontrada."),
+  profilePhotoUnsupported: () =>
+    new AppError(
+      "PROFILE_PHOTO_UNSUPPORTED",
+      415,
+      "Formato de imagem não aceito. Use uma foto JPEG, PNG ou WebP.",
+    ),
+  profilePhotoInvalid: () =>
+    new AppError(
+      "PROFILE_PHOTO_INVALID",
+      422,
+      "Não foi possível processar esta imagem. Escolha outra foto.",
+    ),
+  profilePhotoPreconditionRequired: () =>
+    new AppError(
+      "PROFILE_PHOTO_PRECONDITION_REQUIRED",
+      428,
+      "Informe a versão atual da foto (If-Match) ou If-None-Match: *.",
+    ),
+  profilePhotoConflict: () =>
+    new AppError(
+      "PROFILE_PHOTO_CONFLICT",
+      412,
+      "Sua foto de perfil mudou em outro aparelho. Atualize e tente de novo.",
+    ),
+  profilePhotoBusy: () =>
+    new AppError(
+      "PROFILE_PHOTO_BUSY",
+      503,
+      "Muitas fotos sendo processadas agora. Tente novamente em instantes.",
     ),
 
   journeyLiveLocationDisabled: () =>

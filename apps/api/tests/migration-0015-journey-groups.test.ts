@@ -71,7 +71,11 @@ interface Seed {
 let seed: Seed;
 let before: Array<Record<string, unknown>>;
 
-/** 0000–0014: cópia da pasta de migrations sem a 0015 no journal. */
+/**
+ * 0000–0014: cópia da pasta de migrations sem a 0015 NEM as posteriores no
+ * journal. Deixar uma posterior (ex.: 0016) faria o migrator aplicá-la antes e
+ * depois pular a 0015 por timestamp.
+ */
 async function migrateUntil0014(target: postgres.Sql): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "mig0014-"));
   try {
@@ -80,7 +84,7 @@ async function migrateUntil0014(target: postgres.Sql): Promise<void> {
     const journal = JSON.parse(readFileSync(journalPath, "utf8")) as {
       entries: Array<{ tag: string }>;
     };
-    journal.entries = journal.entries.filter((entry) => !entry.tag.startsWith("0015"));
+    journal.entries = journal.entries.filter((entry) => entry.tag < "0015");
     writeFileSync(journalPath, JSON.stringify(journal));
     await migrate(drizzle(target), { migrationsFolder: dir });
   } finally {

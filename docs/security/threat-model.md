@@ -394,6 +394,31 @@ vários grupos atrás de `MULTI_GROUP_JOURNEYS_ENABLED=false`. Endpoints novos:
 | Corrida entre remoções concorrentes ou criação e saída de grupo                                                                     | Trajeto travado (`FOR UPDATE`) na remoção; participações travadas (`FOR SHARE`) na criação; índice único por usuário mantido                                                                                                                                                                                                      | **B**    |
 | App 0.1.0 (6) em vários grupos do trajeto                                                                                           | Formato legado intacto; evento chega uma vez com um dos grupos; a lista do outro grupo atualiza ao reconectar ou voltar ao app                                                                                                                                                                                                    | **M**    |
 
+### 4.29 Foto de perfil e avatar no mapa (ADR 0022)
+
+Foto opcional, normalizada (JPEG 256×256, ≤ 128 KiB, sem metadados), guardada em
+`user_profile_photos`. Rotas: `GET/PUT/DELETE /me/profile-photo`,
+`GET /me/profile-photo/capabilities` e `GET /users/:userId/profile-photo`.
+Envio atrás de `PROFILE_PHOTOS_ENABLED=false`.
+
+| Ameaça                                                               | Mitigação                                                                                                                                                                                                | Residual |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| Ler a foto de quem não divide grupo (IDOR) ou enumerar contas        | Uma consulta exige grupo em comum **agora** (participação dos dois lados); mesmo 404 `PROFILE_PHOTO_NOT_FOUND` para sem acesso, sem foto, inexistente e id inválido                                      | **B**    |
+| Ex-membro ou convidado pendente continuando a ver                    | Acesso recalculado em cada leitura; convite pendente não conta; app reconfirma ao receber `GROUP_MEMBERSHIP_CHANGED` e tira a foto em 404                                                                | **B**    |
+| Foto vista ou copiada antes da perda de acesso/remoção               | Impossível retirar cópias já feitas; o app avisa na tela de edição; cache só em memória, descartado no logout e em até 10 min sem reconfirmação                                                          | **M**    |
+| Vazamento de GPS/EXIF/identidade do aparelho na foto                 | Só a versão reprocessada é guardada; saída verificada sem EXIF/XMP/ICC; o app nem lê o EXIF (`exif: false`)                                                                                              | **B**    |
+| Arquivo malicioso (SVG com script, executável disfarçado, polyglot)  | Formato pela assinatura, conferido com o decodificador; só JPEG/PNG/WebP estáticos entram; a saída é sempre um JPEG gerado do zero                                                                       | **B**    |
+| Bomba de descompressão / esgotar memória ou CPU                      | Corpo ≤ 5 MiB (lido só depois da autenticação), ≤ 24 MP, lado ≤ 8192, `failOn: error`, tempo limite de 5 s, cache da libvips desligado, portão 2+4 por processo (503 quando cheio), 10 envios/min por IP | **B**    |
+| Vulnerabilidade na libvips/sharp                                     | Versão atual fixada no lockfile; `security:audit` sem HIGH/CRITICAL; decodificação estrita                                                                                                               | **M**    |
+| Envio atrasado recriando foto removida ou sobrescrevendo outra troca | `If-Match`/`If-None-Match` obrigatórios (428/412) sob trava da linha do usuário; o app descarta respostas antigas por conta e por pessoa                                                                 | **B**    |
+| Envio concorrente com exclusão de conta                              | Mesma trava `FOR UPDATE` em `users`; depois da exclusão o token não vale (401) e a foto sai por cascade                                                                                                  | **B**    |
+| Foto de outra conta aparecendo após troca de conta no aparelho       | Cache por conta, com época e abort; resposta atrasada descartada; teste de regressão                                                                                                                     | **B**    |
+| Exposição em logs, auditoria, métricas ou erros                      | Nada de bytes, Base64, EXIF ou versão em logs e auditoria; teste de redação de logs cobre envio com EXIF/GPS, SVG e arquivo corrompido                                                                   | **B**    |
+| Foto na tela de bloqueio / quebra da discrição do SOS discreto       | Nenhuma notificação leva foto ou URL; avatar só dentro do app, em telas que já mostram a pessoa                                                                                                          | **B**    |
+| Foto enviada a terceiros (Google Maps)                               | Marcador desenhado no aparelho; o SDK recebe só o bitmap do marcador, nunca URL ou bytes                                                                                                                 | **B**    |
+| URL pública ou permanente vazada                                     | Não existe: leitura só por rota autenticada, `private, no-store`, `Vary: Authorization`                                                                                                                  | **B**    |
+| Conteúdo impróprio enviado como foto                                 | Sem moderação automática (sem análise de conteúdo nem reconhecimento facial, por decisão); visível só aos grupos da própria pessoa; remoção de membro corta o acesso                                     | **M**    |
+
 ## 5. O que este modelo NÃO cobre
 
 - Segurança física do aparelho (aparelho desbloqueado nas mãos de terceiro).

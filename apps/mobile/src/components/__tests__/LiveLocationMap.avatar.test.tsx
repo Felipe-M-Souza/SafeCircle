@@ -1,0 +1,140 @@
+import { act, render, screen } from "@testing-library/react-native";
+import { LiveLocationMap } from "../LiveLocationMap.native";
+import { MAX_REDRAW_MS } from "../AvatarMarker";
+import { profilePhotoStore } from "../../profile-photo/ProfilePhotoStore";
+import type { DownloadResult } from "../../profile-photo/photo-transport";
+import { layoutLiveLocationMap } from "../../test-utils/liveLocationMap";
+import type { LiveLocationPoint } from "../../lib/api";
+
+jest.mock("../../lib/maps", () => ({
+  isNativeMapAvailable: jest.fn(() => true),
+  externalMapUrl: () => "geo:0,0",
+}));
+
+// Coordenadas SINTÉTICAS (oceano); URI SINTÉTICO.
+const PHOTO = "data:image/jpeg;base64,/9j/sintetica";
+const at = (i: number): LiveLocationPoint =>
+  ({
+    latitude: -30.5 + i * 0.0001,
+    longitude: -40.5,
+    accuracy: 12,
+    capturedAt: `2026-12-26T12:00:0${i}.000Z`,
+  }) as LiveLocationPoint;
+const bia = { userId: "bia", name: "Bia Lima" };
+
+function enable(download: () => Promise<DownloadResult>) {
+  const api = { downloadProfilePhoto: jest.fn(download) };
+  profilePhotoStore.configure("eu", api);
+  profilePhotoStore.setEnabled("eu", true);
+  return api;
+}
+
+/**
+ * Avatar no mapa (ADR 0022) — SOS normal/discreto e trajetos usam este mesmo
+ * mapa. A foto nunca atrasa o mapa, pontos novos não baixam nada de novo e o
+ * marcador não é recriado.
+ */
+describe("LiveLocationMap — marcador com avatar", () => {
+  afterEach(async () => {
+    await act(async () => profilePhotoStore.configure(null, null));
+  });
+
+  it("sem pessoa: mantém o alfinete padrão (sem avatar)", async () => {
+    await render(<LiveLocationMap latest={at(0)} trail={[at(0)]} stale={false} />);
+    await layoutLiveLocationMap();
+    expect(screen.getByTestId("live-location-marker")).toHaveProp("pinColor", "red");
+    expect(screen.queryByTestId("live-location-marker-avatar")).not.toBeOnTheScreen();
+  });
+
+  it("foto ainda baixando: o mapa e o marcador (iniciais) aparecem sem esperar", async () => {
+    enable(() => new Promise(() => undefined)); // nunca responde
+    await render(<LiveLocationMap latest={at(0)} trail={[at(0)]} stale={false} person={bia} />);
+    await layoutLiveLocationMap();
+    expect(screen.getByTestId("live-location-map")).toBeOnTheScreen();
+    expect(screen.getByTestId("live-location-marker-avatar-initials")).toHaveTextContent("BL");
+    expect(screen.getByTestId("live-location-marker")).toHaveProp("title", "Bia Lima");
+  });
+
+  it("com foto: mostra a imagem; pontos novos não baixam de novo nem recriam o marcador", async () => {
+    const api = enable(async () => ({ status: 200, dataUri: PHOTO, version: null }));
+    const view = await render(
+      <LiveLocationMap latest={at(0)} trail={[at(0)]} stale={false} person={bia} />,
+    );
+    await layoutLiveLocationMap();
+    await act(async () => undefined);
+    expect(screen.getByTestId("live-location-marker-avatar-image")).toHaveProp("source", {
+      uri: PHOTO,
+    });
+    const marker = screen.getByTestId("live-location-marker");
+
+    for (let i = 1; i <= 5; i += 1) {
+      await view.rerender(
+        <LiveLocationMap latest={at(i)} trail={[at(0), at(i)]} stale={false} person={{ ...bia }} />,
+      );
+    }
+    expect(api.downloadProfilePhoto).toHaveBeenCalledTimes(1);
+    // Mesmo elemento do marcador; só a coordenada mudou.
+    expect(screen.getByTestId("live-location-marker")).toBe(marker);
+    expect(screen.getByTestId("live-location-marker")).toHaveProp("coordinate", {
+      latitude: at(5).latitude,
+      longitude: at(5).longitude,
+    });
+  });
+
+  it("depois de desenhar, o marcador para de redesenhar o bitmap (tracksViewChanges=false)", async () => {
+    jest.useFakeTimers();
+    try {
+      enable(async () => ({ status: 404 }));
+      await render(<LiveLocationMap latest={at(0)} trail={[at(0)]} stale={false} person={bia} />);
+      await layoutLiveLocationMap();
+      expect(screen.getByTestId("live-location-marker")).toHaveProp("tracksViewChanges", true);
+      await act(async () => {
+        jest.advanceTimersByTime(200);
+      });
+      expect(screen.getByTestId("live-location-marker")).toHaveProp("tracksViewChanges", false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("mudar só o estado (desatualizado) redesenha por tempo limitado e para (Codex P2)", async () => {
+    jest.useFakeTimers();
+    try {
+      enable(async () => ({ status: 404 })); // iniciais: sem onLoad de imagem
+      const view = await render(
+        <LiveLocationMap latest={at(0)} trail={[at(0)]} stale={false} person={bia} />,
+      );
+      await layoutLiveLocationMap();
+      await act(async () => {
+        jest.advanceTimersByTime(MAX_REDRAW_MS + 100);
+      });
+      expect(screen.getByTestId("live-location-marker")).toHaveProp("tracksViewChanges", false);
+
+      await view.rerender(<LiveLocationMap latest={at(0)} trail={[at(0)]} stale person={bia} />);
+      expect(screen.getByTestId("live-location-marker")).toHaveProp("tracksViewChanges", true);
+      await act(async () => {
+        jest.advanceTimersByTime(MAX_REDRAW_MS + 100);
+      });
+      expect(screen.getByTestId("live-location-marker")).toHaveProp("tracksViewChanges", false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("perda de acesso (404 na revalidação): volta às iniciais", async () => {
+    const results: DownloadResult[] = [
+      { status: 200, dataUri: PHOTO, version: "a".repeat(22) },
+      { status: 404 },
+    ];
+    enable(async () => results.shift() ?? { status: 404 });
+    await render(<LiveLocationMap latest={at(0)} trail={[at(0)]} stale={false} person={bia} />);
+    await layoutLiveLocationMap();
+    await act(async () => undefined);
+    expect(screen.getByTestId("live-location-marker-avatar-image")).toBeOnTheScreen();
+    await act(async () => {
+      // ex.: GROUP_MEMBERSHIP_CHANGED — sem ensure() manual (Codex P2).
+      profilePhotoStore.invalidateAll();
+    });
+    expect(screen.getByTestId("live-location-marker-avatar-initials")).toBeOnTheScreen();
+  });
+});

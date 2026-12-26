@@ -73,6 +73,10 @@ export const AUDIT_EVENT_TYPES = [
   // nunca cada amostra. Sem percentual, horário ou identificador de aparelho.
   "DEVICE_STATUS_SHARING_STARTED",
   "DEVICE_STATUS_SHARING_STOPPED",
+  // Foto de perfil v1 (ADR 0022): só o FATO. Nunca bytes, Base64, EXIF,
+  // dimensões de origem ou nome de arquivo.
+  "PROFILE_PHOTO_UPDATED",
+  "PROFILE_PHOTO_DELETED",
 ] as const;
 
 export type AuditEventType = (typeof AUDIT_EVENT_TYPES)[number];

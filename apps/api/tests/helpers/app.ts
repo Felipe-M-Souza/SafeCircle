@@ -28,6 +28,10 @@ export interface TestAppOptions {
   deviceStatus?: BuildAppOptions["deviceStatus"];
   /** ADR 0021: liga/desliga a criação de trajetos com vários grupos. */
   multiGroupJourneys?: BuildAppOptions["multiGroupJourneys"];
+  /** ADR 0022: liga/desliga a foto de perfil e injeta o limite de concorrência. */
+  profilePhotos?: BuildAppOptions["profilePhotos"];
+  /** Phase 11: tetos reais de rate limit (padrão: relaxados em NODE_ENV=test). */
+  rateLimitProfile?: BuildAppOptions["rateLimitProfile"];
   /** Outro banco (ex.: teste de migration com banco próprio). Padrão: o de testes. */
   databaseUrl?: string;
 }
@@ -58,6 +62,8 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<Fasti
     deviceStatusSchedulerAutoStart: false,
     deviceStatus: options.deviceStatus,
     multiGroupJourneys: options.multiGroupJourneys,
+    profilePhotos: options.profilePhotos,
+    rateLimitProfile: options.rateLimitProfile,
   });
   await app.ready();
   return app;
