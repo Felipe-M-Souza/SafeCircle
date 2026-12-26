@@ -120,6 +120,8 @@ export const ALLOWED_METADATA_KEYS = [
   // Escalonamento de SOS (ADR 0019): número da etapa (1–3) e contagens.
   "step",
   "stepsStopped",
+  // Trajeto multigrupos (ADR 0021): QUANTOS grupos (número, nunca ids ou nomes).
+  "groupCount",
 ] as const;
 
 export type AuditMetadataKey = (typeof ALLOWED_METADATA_KEYS)[number];

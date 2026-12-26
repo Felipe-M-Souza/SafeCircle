@@ -39,6 +39,12 @@ export interface DeviceStatusSectionProps {
   isOwner: boolean;
   /** Atividade aberta (alerta ACTIVE; trajeto ACTIVE/OVERDUE). */
   activityOpen: boolean;
+  /**
+   * Trajeto multigrupos (ADR 0021): grupos que veriam a bateria. Com mais de
+   * um, o texto do dono nomeia os grupos — quem compartilha sabe exatamente
+   * quem vê, sem ampliar o consentimento dado para "seu grupo".
+   */
+  audienceGroupNames?: string[];
 }
 
 interface Loaded {
@@ -75,6 +81,7 @@ function ActivityDeviceStatus({
   activityId,
   isOwner,
   activityOpen,
+  audienceGroupNames,
 }: DeviceStatusSectionProps): React.JSX.Element | null {
   const { api, user } = useAuth();
   const userId = user?.id ?? null;
@@ -85,6 +92,7 @@ function ActivityDeviceStatus({
   const [localNow, setLocalNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const controller = isOwner ? getDeviceStatusController(kind, activityId, api) : null;
+  const manyGroups = audienceGroupNames !== undefined && audienceGroupNames.length > 1;
   const [snapshot, setSnapshot] = useState<DeviceStatusSnapshot | null>(
     () => controller?.getSnapshot() ?? null,
   );
@@ -449,7 +457,7 @@ function ActivityDeviceStatus({
       return (
         <View style={styles.owner}>
           <Text style={styles.note} testID="device-status-owner-sharing">
-            {t.ownerSharing}
+            {manyGroups ? t.ownerSharingGroups(audienceGroupNames ?? []) : t.ownerSharing}
           </Text>
           {snapshot?.degraded ? <Text style={styles.note}>{t.ownerDegraded}</Text> : null}
           <PrimaryButton
@@ -476,7 +484,9 @@ function ActivityDeviceStatus({
     }
     return (
       <View style={styles.owner}>
-        <Text style={styles.note}>{t.ownerOffer}</Text>
+        <Text style={styles.note}>
+          {manyGroups ? t.ownerOfferGroups(audienceGroupNames ?? []) : t.ownerOffer}
+        </Text>
         <PrimaryButton
           label={t.ownerStart}
           onPress={() => void startSharing(false)}

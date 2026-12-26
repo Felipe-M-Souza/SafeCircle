@@ -35,6 +35,9 @@ export interface RealtimeEventDataMap {
   JOURNEY_LOCATION_UPDATED: { journeyId: string; groupId: string; userId: string };
   // Locais Seguros v1 (ADR 0017): só IDs — nunca coordenada, raio, nome ou endereço.
   JOURNEY_DESTINATION_AREA_ENTERED: { journeyId: string; groupId: string; userId: string };
+  // Trajeto multigrupos (ADR 0021): o grupo `groupId` deixou de ver o trajeto.
+  // Só para os membros desse grupo e o dono. Clientes antigos ignoram o tipo.
+  JOURNEY_GROUP_REMOVED: { journeyId: string; groupId: string; userId: string };
   // Escalonamento de SOS (ADR 0019): só IDs. Clientes antigos ignoram o tipo.
   ALERT_ESCALATION_UPDATED: { alertId: string; groupId: string };
   // Status de bateria e conectividade (ADR 0020): só IDs — nunca percentual,

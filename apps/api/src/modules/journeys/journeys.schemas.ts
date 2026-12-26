@@ -10,6 +10,10 @@ import { z } from "zod";
  * A resposta continua expondo `expectedArrivalAt` absoluto.
  *
  * O destino é textual e opcional (sem coordenada, sem geocoding).
+ *
+ * Grupos (multigrupos — ADR 0021): `groupIds` (1..JOURNEY_MAX_GROUPS) ou o
+ * legado `groupId` (clientes até 0.1.0/6). Exatamente um dos dois. Repetições
+ * em `groupIds` são normalizadas (o mesmo grupo vale uma vez).
  */
 export const journeyStatusValues = ["ACTIVE", "ARRIVED", "CANCELLED", "OVERDUE"] as const;
 
@@ -19,9 +23,19 @@ export const DESTINATION_LABEL_MAX_LENGTH = 120;
 export const JOURNEY_MIN_DURATION_MINUTES = 10;
 export const JOURNEY_MAX_DURATION_MINUTES = 24 * 60;
 
+/** Máximo de grupos distintos com quem UM trajeto é compartilhado. */
+export const JOURNEY_MAX_GROUPS = 10;
+
 export const createJourneySchema = z
   .object({
-    groupId: z.string().uuid("Grupo inválido."),
+    /** Legado: um único grupo. */
+    groupId: z.string().uuid("Grupo inválido.").optional(),
+    /** Multigrupos (ADR 0021): um ou mais grupos de que o usuário é membro. */
+    groupIds: z
+      .array(z.string().uuid("Grupo inválido."), { message: "Grupos inválidos." })
+      .min(1, "Escolha pelo menos um grupo.")
+      .max(JOURNEY_MAX_GROUPS, `Escolha no máximo ${JOURNEY_MAX_GROUPS} grupos.`)
+      .optional(),
     destinationLabel: z
       .string()
       .trim()
@@ -47,6 +61,13 @@ export const createJourneySchema = z
     liveLocationEnabled: z.boolean().optional().default(false),
   })
   .superRefine((value, ctx) => {
+    if ((value.groupId === undefined) === (value.groupIds === undefined)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["groupIds"],
+        message: "Informe os grupos do trajeto (groupIds) ou o grupo (groupId), não ambos.",
+      });
+    }
     if (value.destinationSafePlaceId !== undefined && value.destinationLabel !== undefined) {
       ctx.addIssue({
         code: "custom",
@@ -75,4 +96,13 @@ export const JOURNEY_MIN_DURATION_MS = JOURNEY_MIN_DURATION_MINUTES * 60 * 1000;
 export const JOURNEY_MAX_DURATION_MS = JOURNEY_MAX_DURATION_MINUTES * 60 * 1000;
 
 export type CreateJourneyInput = z.infer<typeof createJourneySchema>;
+
+/**
+ * Grupos distintos do pedido, na ordem em que vieram (o primeiro é o grupo
+ * principal). Repetições valem uma vez.
+ */
+export function normalizeJourneyGroupIds(input: CreateJourneyInput): string[] {
+  const raw = input.groupIds ?? (input.groupId ? [input.groupId] : []);
+  return [...new Set(raw.map((id) => id.toLowerCase()))];
+}
 export type ListJourneysQuery = z.infer<typeof listJourneysQuerySchema>;

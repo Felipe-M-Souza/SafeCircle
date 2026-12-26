@@ -232,7 +232,12 @@ describe("JourneyDetailsScreen", () => {
       }),
     });
     await renderWithAuth(<JourneyDetailsScreen nav={createMockNav()} journeyId="x" />, { api });
-    expect(await screen.findByText("Trajeto não encontrado.")).toBeOnTheScreen();
+    // ADR 0021: inexistente ou não mais compartilhado com o grupo da pessoa.
+    expect(
+      await screen.findByText(
+        "Este trajeto não está disponível para você. Ele pode ter deixado de ser compartilhado com o seu grupo.",
+      ),
+    ).toBeOnTheScreen();
   });
 
   describe("Locais Seguros (v1)", () => {

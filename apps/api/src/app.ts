@@ -92,6 +92,8 @@ export interface BuildAppOptions {
   deviceStatus?: Partial<ActivityDeviceStatusConfig> & { now?: Clock };
   /** Inicia a varredura do status do aparelho. Padrão: ligada, exceto em NODE_ENV=test. */
   deviceStatusSchedulerAutoStart?: boolean;
+  /** Trajeto multigrupos (ADR 0021): sobrescreve MULTI_GROUP_JOURNEYS_ENABLED (testes). */
+  multiGroupJourneys?: { enabled?: boolean };
   /** Sobrescreve METRICS_ENABLED (Phase 9; usado pelos testes). */
   metricsEnabled?: boolean;
   /** Sobrescreve METRICS_TOKEN (Phase 9; usado pelos testes). */
@@ -292,7 +294,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       autoStart: options.checkinSchedulerAutoStart ?? config.nodeEnv !== "test",
       intervalMs: config.schedulerPollIntervalMs,
     });
-    await app.register(journeysRoutes, { appConfig: config });
+    await app.register(journeysRoutes, {
+      appConfig: config,
+      multiGroupEnabled: options.multiGroupJourneys?.enabled,
+    });
     await app.register(safePlacesRoutes, { appConfig: config });
     await app.register(journeySchedulerPlugin, {
       autoStart: options.journeySchedulerAutoStart ?? config.nodeEnv !== "test",

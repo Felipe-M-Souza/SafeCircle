@@ -78,6 +78,9 @@ export type ErrorCode =
   | "INVALID_JOURNEY_TRANSITION"
   | "JOURNEY_LIVE_LOCATION_NOT_ACTIVE"
   | "JOURNEY_LIVE_LOCATION_DISABLED"
+  // Trajeto multigrupos (ADR 0021)
+  | "MULTI_GROUP_JOURNEY_UNAVAILABLE"
+  | "JOURNEY_LAST_GROUP"
   // Locais Seguros v1 (ADR 0017)
   | "SAFE_PLACE_NOT_FOUND"
   | "SAFE_PLACE_LIMIT_REACHED";
@@ -278,6 +281,20 @@ export const errors = {
       "SAFE_PLACE_LIMIT_REACHED",
       409,
       `Você já tem ${limit} Locais Seguros. Exclua um para cadastrar outro.`,
+    ),
+
+  // Trajeto multigrupos (ADR 0021)
+  multiGroupJourneyUnavailable: () =>
+    new AppError(
+      "MULTI_GROUP_JOURNEY_UNAVAILABLE",
+      409,
+      "Compartilhar um trajeto com mais de um grupo ainda não está disponível.",
+    ),
+  journeyLastGroup: () =>
+    new AppError(
+      "JOURNEY_LAST_GROUP",
+      409,
+      "Este é o último grupo do trajeto. Para parar de compartilhar, cancele o trajeto.",
     ),
 
   journeyLiveLocationDisabled: () =>

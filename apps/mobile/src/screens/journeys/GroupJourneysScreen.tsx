@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text } from "react-native";
 import { useAuth } from "../../auth/AuthContext";
 import { Screen } from "../../components/Screen";
@@ -26,11 +26,19 @@ export function GroupJourneysScreen({
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
+  // Geração da leitura (Codex P2): só a resposta mais recente vale — uma lista
+  // antiga nunca devolve um trajeto que deixou de ser compartilhado com o grupo.
+  const generationRef = useRef(0);
+
   const load = useCallback(async () => {
+    const generation = ++generationRef.current;
     try {
-      setJourneys(await api.listGroupJourneys(groupId));
+      const next = await api.listGroupJourneys(groupId);
+      if (generation !== generationRef.current) return;
+      setJourneys(next);
       setError(null);
     } catch (e) {
+      if (generation !== generationRef.current) return;
       setError(translateApiError(e, t.loadError));
       setJourneys((previous) => previous ?? []);
     }
@@ -42,9 +50,11 @@ export function GroupJourneysScreen({
 
   const onEvent = useCallback(
     (event: RealtimeEvent) => {
-      if (isJourneyEvent(event) && event.data.groupId === groupId) void load();
+      // ADR 0021: quem está em vários grupos do trajeto recebe o evento UMA vez,
+      // com um só desses grupos — então qualquer evento de trajeto recarrega.
+      if (isJourneyEvent(event)) void load();
     },
-    [groupId, load],
+    [load],
   );
   useRealtimeEvents(onEvent, load);
 

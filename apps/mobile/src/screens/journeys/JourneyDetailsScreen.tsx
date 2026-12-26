@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "../../auth/AuthContext";
 import { JourneyLiveLocationSection } from "../../components/JourneyLiveLocationSection";
@@ -6,9 +6,12 @@ import { DeviceStatusSection } from "../../components/DeviceStatusSection";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { Screen } from "../../components/Screen";
 import { findDeviceStatusController } from "../../device-status/DeviceStatusController";
-import { getJourneyLiveLocationController } from "../../live-location/LiveLocationController";
+import {
+  findJourneyLiveLocationController,
+  getJourneyLiveLocationController,
+} from "../../live-location/LiveLocationController";
 import { strings, translateApiError } from "../../i18n/pt-BR";
-import { type SafeJourney } from "../../lib/api";
+import { ApiError, type JourneyGroupRef, type SafeJourney } from "../../lib/api";
 import { useDeadlineResync } from "../../lib/deadline-resync";
 import { useServerNow } from "../../lib/server-clock";
 import { formatTime, secondsUntil } from "../../lib/time";
@@ -29,6 +32,9 @@ import type { Nav } from "../../navigation/types";
  *   para dono/membros SEM afirmar chegada segura (só o botão confirma).
  * - Eventos realtime do trajeto (exceto localização, tratada pela seção),
  *   (re)conexão e volta ao primeiro plano recarregam via REST.
+ * - Multigrupos (ADR 0021): o dono vê com quem o trajeto está compartilhado e
+ *   pode parar de compartilhar com UM grupo (nunca o último — para isso,
+ *   cancela). Quem perde o acesso vê só "não está disponível para você".
  */
 export function JourneyDetailsScreen({
   nav,
@@ -45,15 +51,32 @@ export function JourneyDetailsScreen({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [confirmingRemoval, setConfirmingRemoval] = useState<JourneyGroupRef | null>(null);
+
+  // Geração da leitura (Codex P2): só a resposta mais recente vale. Uma leitura
+  // lenta que começou antes de o grupo ser tirado nunca devolve à tela um
+  // trajeto já revogado — nem sobrescreve o resultado de uma ação do dono.
+  const generationRef = useRef(0);
 
   const load = useCallback(async () => {
+    const generation = ++generationRef.current;
     try {
-      setJourney(await api.getJourney(journeyId));
+      const next = await api.getJourney(journeyId);
+      if (generation !== generationRef.current) return;
+      setJourney(next);
       setError(null);
     } catch (e) {
+      if (generation !== generationRef.current) return;
+      if (e instanceof ApiError && e.code === "JOURNEY_NOT_FOUND") {
+        // Inexistente ou não mais compartilhado com um grupo desta pessoa:
+        // nada do que estava na tela continua aparecendo.
+        setJourney(null);
+        setError(t.notAvailable);
+        return;
+      }
       setError(translateApiError(e, t.loadError));
     }
-  }, [api, journeyId, t.loadError]);
+  }, [api, journeyId, t.loadError, t.notAvailable]);
 
   useEffect(() => {
     void load();
@@ -78,6 +101,19 @@ export function JourneyDetailsScreen({
   );
   useRealtimeEvents(onEvent, load);
 
+  // Encerrado no servidor (outro aparelho, ou sem grupos — ADR 0021): o GPS e
+  // a bateria deste aparelho param na hora, sem esperar um envio recusado.
+  const finishedOwnJourney =
+    journey !== null &&
+    journey.user.id === user?.id &&
+    journey.status !== "ACTIVE" &&
+    journey.status !== "OVERDUE";
+  useEffect(() => {
+    if (!finishedOwnJourney) return;
+    void findJourneyLiveLocationController(journeyId)?.stop({ notifyBackend: false });
+    void findDeviceStatusController("journey", journeyId)?.stop({ notifyBackend: false });
+  }, [finishedOwnJourney, journeyId]);
+
   const remaining = journey ? secondsUntil(journey.expectedArrivalAt, now) : 0;
   // Prazo zerado localmente e servidor ainda em ACTIVE: resync limitado.
   const deadlineReached = journey?.status === "ACTIVE" && remaining <= 0;
@@ -88,6 +124,7 @@ export function JourneyDetailsScreen({
     setError(null);
     try {
       const next = await action();
+      generationRef.current += 1;
       setJourney(next);
       setFeedback(message);
       // O backend já encerrou a sessão ao vivo na mesma transação; o watcher
@@ -101,6 +138,23 @@ export function JourneyDetailsScreen({
     } finally {
       setBusy(false);
       setConfirmingCancel(false);
+    }
+  }
+
+  async function removeGroup(group: JourneyGroupRef) {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await api.removeJourneyGroup(journeyId, group.id);
+      generationRef.current += 1;
+      setJourney(next);
+      setFeedback(t.stopSharingFeedback(group.name));
+    } catch (e) {
+      await load();
+      setError(translateApiError(e, strings.common.genericError));
+    } finally {
+      setBusy(false);
+      setConfirmingRemoval(null);
     }
   }
 
@@ -123,6 +177,11 @@ export function JourneyDetailsScreen({
   // aparece enquanto o trajeto segue aberto; a chegada é sempre manual.
   const areaEntered = Boolean(journey.destinationAreaEnteredAt) && (isActive || isOverdue);
   const areaRadius = journey.destinationRadiusMeters ?? null;
+  // API anterior ao recurso: só `groupName`.
+  const groups: JourneyGroupRef[] =
+    journey.groups && journey.groups.length > 0
+      ? journey.groups
+      : [{ id: journey.groupId, name: journey.groupName }];
 
   return (
     <Screen title={t.detailsTitle} onBack={() => nav.goBack()}>
@@ -157,6 +216,12 @@ export function JourneyDetailsScreen({
         </View>
       ) : null}
 
+      {isOwner && journey.cancellationReason === "NO_GROUPS" ? (
+        <View style={styles.notice} accessibilityRole="alert" testID="journey-no-groups">
+          <Text style={styles.body}>{t.noGroupsCancelled}</Text>
+        </View>
+      ) : null}
+
       {isOverdue && isOwner ? (
         <View style={styles.notice} accessibilityRole="alert">
           <Text style={styles.noticeTitle}>{t.overdueTitle}</Text>
@@ -176,7 +241,10 @@ export function JourneyDetailsScreen({
 
       <View style={styles.rows}>
         <Row label={t.user} value={journey.user.name} />
-        <Row label={t.group} value={journey.groupName} />
+        <Row
+          label={groups.length > 1 ? t.groupsRow : t.group}
+          value={groups.map((group) => group.name).join(", ")}
+        />
         <Row label={t.destinationRow} value={journey.destinationLabel ?? t.noDestination} />
         {areaRadius !== null ? <Row label={t.areaRow} value={t.areaValue(areaRadius)} /> : null}
         {journey.destinationAreaEnteredAt ? (
@@ -195,6 +263,52 @@ export function JourneyDetailsScreen({
         ) : null}
       </View>
 
+      {isOwner && (isActive || isOverdue) && journey.groups ? (
+        <View style={styles.sharedWith} testID="journey-shared-with">
+          <Text style={styles.noticeTitle}>{t.sharedWithTitle}</Text>
+          {groups.length > 1 ? <Text style={styles.muted}>{t.sharedWithHint}</Text> : null}
+          {groups.map((group) => (
+            <View key={group.id} style={styles.groupRow}>
+              <Text style={styles.body}>{group.name}</Text>
+              {groups.length > 1 && confirmingRemoval?.id !== group.id ? (
+                <Pressable
+                  onPress={() => setConfirmingRemoval(group)}
+                  disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityLabel={t.stopSharingWith(group.name)}
+                >
+                  <Text style={styles.link}>{t.stopSharingWith(group.name)}</Text>
+                </Pressable>
+              ) : null}
+              {confirmingRemoval?.id === group.id ? (
+                <View style={styles.confirmBar}>
+                  <Text style={styles.body}>{t.confirmStopSharing(group.name)}</Text>
+                  <View style={styles.inlineActions}>
+                    <Pressable
+                      style={[styles.confirmButton, styles.confirmDanger]}
+                      onPress={() => void removeGroup(group)}
+                      disabled={busy}
+                      accessibilityRole="button"
+                    >
+                      <Text style={styles.confirmDangerText}>{t.confirmStopSharingYes}</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.confirmButton}
+                      onPress={() => setConfirmingRemoval(null)}
+                      disabled={busy}
+                      accessibilityRole="button"
+                    >
+                      <Text style={styles.secondaryText}>{t.keepSharing}</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : null}
+            </View>
+          ))}
+          {groups.length === 1 ? <Text style={styles.muted}>{t.lastGroupHint}</Text> : null}
+        </View>
+      ) : null}
+
       <JourneyLiveLocationSection journey={journey} isOwner={isOwner} />
 
       <DeviceStatusSection
@@ -202,6 +316,7 @@ export function JourneyDetailsScreen({
         activityId={journey.id}
         isOwner={isOwner}
         activityOpen={isActive || isOverdue}
+        audienceGroupNames={isOwner ? groups.map((group) => group.name) : undefined}
       />
 
       {isOwner && (isActive || isOverdue) ? (
@@ -302,6 +417,15 @@ const styles = StyleSheet.create({
   rowLabel: { color: colors.mutedText, fontSize: 13, fontWeight: "600" },
   rowValue: { color: colors.primaryText, fontSize: 17, fontWeight: "700" },
   actions: { gap: 12 },
+  sharedWith: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 14,
+    gap: 10,
+  },
+  groupRow: { gap: 6 },
+  link: { color: colors.primary, fontWeight: "700" },
   cancelButton: {
     borderWidth: 1,
     borderColor: colors.danger,

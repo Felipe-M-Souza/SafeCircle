@@ -5,7 +5,12 @@ import { PrimaryButton } from "../../components/PrimaryButton";
 import { Screen } from "../../components/Screen";
 import { TextField } from "../../components/TextField";
 import { strings, translateApiError } from "../../i18n/pt-BR";
-import { ApiError, type GroupSummary, type SafePlaceSummary } from "../../lib/api";
+import {
+  ApiError,
+  type GroupSummary,
+  type JourneyCapabilities,
+  type SafePlaceSummary,
+} from "../../lib/api";
 import { generateIdempotencyKey } from "../../lib/idempotency";
 import { useServerNow } from "../../lib/server-clock";
 import { formatTime } from "../../lib/time";
@@ -21,6 +26,8 @@ const DESTINATION_MAX = 120;
 /** Locais Seguros v1: origem do destino. */
 const DESTINATION_KINDS = ["NONE", "SAFE_PLACE", "TEXT"] as const;
 type DestinationKind = (typeof DESTINATION_KINDS)[number];
+/** Até a API anunciar o contrário (ou se ela não conhecer o recurso): um grupo. */
+const SINGLE_GROUP: JourneyCapabilities = { multiGroup: false, maxGroups: 1 };
 
 /**
  * Uma intenção de criação: a `Idempotency-Key` vale para um formulário
@@ -33,7 +40,7 @@ interface CreateIntent {
 }
 
 /**
- * Novo trajeto seguro (Phase 8): grupo, destino opcional (nenhum, Local Seguro
+ * Novo trajeto seguro (Phase 8): grupo(s), destino opcional (nenhum, Local Seguro
  * ou texto livre — Locais Seguros v1; só nomes, nunca coordenadas), prazo e opt-in de
  * localização. Antes de criar, uma confirmação explica exatamente o que
  * acontece se não houver confirmação — o grupo será avisado; nenhuma
@@ -43,6 +50,11 @@ interface CreateIntent {
  * `expectedArrivalAt` com o próprio relógio. O horário mostrado na confirmação
  * é só uma estimativa visual; depois de criado, vale o `expectedArrivalAt`
  * devolvido pela API.
+ *
+ * Multigrupos (ADR 0021): quando a API anuncia o recurso
+ * (`GET /journeys/capabilities`), a pessoa escolhe um ou mais grupos — sempre
+ * pelo menos um — e todos acompanham o MESMO trajeto. Um grupo só é enviado no
+ * formato de sempre (`groupId`), aceito por qualquer versão da API.
  */
 export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
   const { api, user } = useAuth();
@@ -50,7 +62,9 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
   // Só para a ESTIMATIVA exibida; o prazo real é calculado pelo servidor.
   const now = useServerNow(1000);
   const [groups, setGroups] = useState<GroupSummary[] | null>(null);
-  const [groupId, setGroupId] = useState<string | null>(null);
+  // Grupos escolhidos, na ordem da escolha (o primeiro é o principal).
+  const [groupIds, setGroupIds] = useState<string[]>([]);
+  const [capabilities, setCapabilities] = useState<JourneyCapabilities>(SINGLE_GROUP);
   const [destinationKind, setDestinationKind] = useState<DestinationKind>("NONE");
   const [destination, setDestination] = useState("");
   // `null` = ainda carregando; a lista não traz coordenadas.
@@ -69,7 +83,11 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
     try {
       const list = await api.listGroups();
       setGroups(list);
-      setGroupId((previous) => previous ?? list[0]?.id ?? null);
+      setGroupIds((previous) => {
+        const kept = previous.filter((id) => list.some((group) => group.id === id));
+        if (kept.length > 0) return kept;
+        return list[0] ? [list[0].id] : [];
+      });
     } catch (e) {
       setError(translateApiError(e, strings.groups.loadError));
       setGroups([]);
@@ -79,6 +97,34 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .getJourneyCapabilities()
+      .then((value) => {
+        if (alive && value?.multiGroup && value.maxGroups > 1) setCapabilities(value);
+      })
+      // API sem o recurso (404) ou offline: continua com um grupo só.
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [api]);
+
+  const multiGroup = capabilities.multiGroup && capabilities.maxGroups > 1;
+
+  function toggleGroup(id: string) {
+    if (!multiGroup) {
+      setGroupIds([id]);
+      return;
+    }
+    setGroupIds((previous) => {
+      if (previous.includes(id)) return previous.filter((value) => value !== id);
+      if (previous.length >= capabilities.maxGroups) return previous;
+      return [...previous, id];
+    });
+  }
 
   const loadSafePlaces = useCallback(async () => {
     try {
@@ -109,11 +155,14 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
     destinationKind === "SAFE_PLACE"
       ? selectedSafePlace !== null
       : trimmedDestination.length <= DESTINATION_MAX;
-  const selectedGroup = groups?.find((group) => group.id === groupId) ?? null;
-  // A intenção (Idempotency-Key) inclui o Local Seguro: trocar de destino é
-  // outro pedido, nunca o replay do anterior.
+  const selectedGroups = groupIds.flatMap((id) => {
+    const group = groups?.find((candidate) => candidate.id === id);
+    return group ? [group] : [];
+  });
+  // A intenção (Idempotency-Key) inclui grupos e Local Seguro: trocar qualquer
+  // um é outro pedido, nunca o replay do anterior.
   const signature = JSON.stringify([
-    selectedGroup?.id ?? null,
+    selectedGroups.map((group) => group.id).sort(),
     destinationKind,
     trimmedDestination,
     selectedSafePlace?.id ?? null,
@@ -121,7 +170,8 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
     shareLocation,
   ]);
   const estimatedDueAt = minutesValid ? new Date(now + minutes * 60_000) : null;
-  const canSubmit = Boolean(selectedGroup && minutesValid && destinationValid);
+  const canSubmit = selectedGroups.length > 0 && minutesValid && destinationValid;
+  const many = selectedGroups.length > 1;
   const confirmDestinationLabel = selectedSafePlace
     ? selectedSafePlace.name
     : trimmedDestination.length > 0
@@ -129,7 +179,8 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
       : null;
 
   async function handleConfirm() {
-    if (!selectedGroup || !minutesValid) return;
+    const [firstGroup] = selectedGroups;
+    if (!firstGroup || !minutesValid) return;
     const intent =
       intentRef.current?.signature === signature
         ? intentRef.current
@@ -140,7 +191,9 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
     try {
       const journey = await api.createJourney(
         {
-          groupId: selectedGroup.id,
+          ...(many
+            ? { groupIds: selectedGroups.map((group) => group.id) }
+            : { groupId: firstGroup.id }),
           ...(selectedSafePlace
             ? { destinationSafePlaceId: selectedSafePlace.id }
             : trimmedDestination.length > 0
@@ -153,13 +206,21 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
       );
       intentRef.current = null;
       // ADR 0020: com o consentimento prévio, compartilha a bateria. Sem aguardar.
-      autoStartDeviceStatus(api, user?.id, "journey", journey.id);
+      // ADR 0021: o consentimento foi dado para "seu grupo". Com vários grupos
+      // ele NÃO é ampliado sozinho: a pessoa ativa na tela do trajeto, que
+      // nomeia os grupos que verão.
+      if (!many) autoStartDeviceStatus(api, user?.id, "journey", journey.id);
       nav.replace({ name: "journeyDetails", journeyId: journey.id });
     } catch (e) {
       // Erro de rede (ou desconhecido): o pedido pode ter chegado — mantém a
       // chave para o retry. Resposta do servidor encerra a intenção.
       if (e instanceof ApiError && e.code !== "NETWORK") {
         intentRef.current = null;
+      }
+      // A API desligou o recurso: volta a um grupo (o primeiro escolhido).
+      if (e instanceof ApiError && e.code === "MULTI_GROUP_JOURNEY_UNAVAILABLE") {
+        setCapabilities(SINGLE_GROUP);
+        setGroupIds((previous) => previous.slice(0, 1));
       }
       setConfirming(false);
       setError(translateApiError(e, strings.common.genericError));
@@ -174,10 +235,17 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
         <ActivityIndicator color={colors.primary} />
       ) : groups.length === 0 ? (
         <Text style={styles.body}>{t.noGroups}</Text>
-      ) : confirming && selectedGroup && estimatedDueAt ? (
+      ) : confirming && selectedGroups.length > 0 && estimatedDueAt ? (
         <View style={styles.confirmCard}>
           <Text style={styles.confirmTitle}>{t.confirmTitle}</Text>
-          <Text style={styles.body}>{t.confirmBody(formatTime(estimatedDueAt.toISOString()))}</Text>
+          <Text style={styles.body}>
+            {many
+              ? t.confirmBodyMany(formatTime(estimatedDueAt.toISOString()))
+              : t.confirmBody(formatTime(estimatedDueAt.toISOString()))}
+          </Text>
+          <Text style={styles.body} testID="journey-confirm-groups">
+            {t.confirmGroups(selectedGroups.map((group) => group.name))}
+          </Text>
           <Text style={styles.muted}>{t.estimateNote}</Text>
           {confirmDestinationLabel ? (
             <Text style={styles.body}>{t.confirmDestination(confirmDestinationLabel)}</Text>
@@ -204,24 +272,39 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
         </View>
       ) : (
         <>
-          <Text style={styles.label}>{t.groupLabel}</Text>
-          <View style={styles.row} accessibilityRole="radiogroup">
+          <Text style={styles.label}>{multiGroup ? t.groupsLabel : t.groupLabel}</Text>
+          {multiGroup ? (
+            <Text style={styles.muted}>{t.groupsHint(capabilities.maxGroups)}</Text>
+          ) : null}
+          <View
+            style={styles.row}
+            accessibilityRole={multiGroup ? undefined : "radiogroup"}
+            testID="journey-group-picker"
+          >
             {groups.map((group) => {
-              const selected = group.id === groupId;
+              const selected = groupIds.includes(group.id);
+              const full = multiGroup && !selected && groupIds.length >= capabilities.maxGroups;
               return (
                 <Pressable
                   key={group.id}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected, checked: selected }}
+                  accessibilityRole={multiGroup ? "checkbox" : "radio"}
+                  accessibilityState={{ selected, checked: selected, disabled: full }}
                   accessibilityLabel={group.name}
-                  onPress={() => setGroupId(group.id)}
+                  disabled={full}
+                  onPress={() => toggleGroup(group.id)}
                   style={[styles.chip, selected ? styles.chipSelected : null]}
                 >
-                  <Text style={styles.chipText}>{group.name}</Text>
+                  <Text style={styles.chipText}>
+                    {multiGroup && selected ? `✓ ${group.name}` : group.name}
+                  </Text>
                 </Pressable>
               );
             })}
           </View>
+          {selectedGroups.length === 0 ? <Text style={styles.error}>{t.chooseGroup}</Text> : null}
+          {multiGroup && groupIds.length >= capabilities.maxGroups ? (
+            <Text style={styles.muted}>{t.groupsLimit(capabilities.maxGroups)}</Text>
+          ) : null}
 
           <Text style={styles.label}>{t.destinationKindLabel}</Text>
           <View style={styles.row} accessibilityRole="radiogroup">
@@ -338,7 +421,7 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
             </View>
             <Text style={styles.checkboxLabel}>{t.shareLocationLabel}</Text>
           </Pressable>
-          <Text style={styles.muted}>{t.shareLocationHint}</Text>
+          <Text style={styles.muted}>{many ? t.shareLocationHintMany : t.shareLocationHint}</Text>
           {selectedSafePlace && !shareLocation ? (
             <Text style={styles.muted}>{t.safePlaceNeedsLocation}</Text>
           ) : null}

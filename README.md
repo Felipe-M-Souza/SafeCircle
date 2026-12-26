@@ -439,6 +439,20 @@ Bateria baixa nunca dispara SOS. Decisão em
 §17; migration `0014_activity_device_status` (só adições); dependência
 `expo-battery` (sem permissão Android).
 
+### Trajeto Seguro com vários grupos
+
+Quando ligado no servidor (`MULTI_GROUP_JOURNEYS_ENABLED=true`; **desligado
+por padrão**), um mesmo Trajeto Seguro pode ser acompanhado por mais de um
+grupo de confiança, por exemplo "Família" e "Trabalho". Continua sendo **um**
+trajeto, com um destino, um prazo, uma localização ao vivo e um aviso de atraso.
+Cada pessoa vê só os próprios grupos. A dona pode parar de compartilhar com um
+grupo durante o trajeto, mas não com o último (para isso, cancela). Se ela sair
+do último grupo, o trajeto é encerrado. Grupos nunca são adicionados depois de
+iniciar. A bateria não é compartilhada automaticamente com vários grupos: a
+pessoa ativa na tela do trajeto, que mostra quais grupos verão. Decisão em
+`docs/decisions/0021-trajeto-seguro-multigrupos.md`; operação no runbook §18;
+migration `0015_multi_group_journeys` (só adições).
+
 ### Site institucional e páginas legais
 
 `apps/web` é o site em `safecircle.softechconsulting.com.br`: página inicial,
@@ -1614,6 +1628,15 @@ Implementado atrás de flag, **desligado por padrão** (ver ADR 0020):
   durante SOS e Trajeto Seguro, com consentimento prévio e revogável
 - Só a última amostra; apagada ao encerrar, revogar ou após 24 h
 - Sem permissão nova, sem serviço ou tarefa em segundo plano próprios
+
+## Trajeto Seguro Multigrupos v1
+
+Implementado atrás de flag, **desligado por padrão** (ver ADR 0021):
+
+- Um trajeto compartilhado com um ou mais grupos, sem trajetos paralelos
+- Parar de compartilhar com um grupo durante o trajeto (nunca o último)
+- Isolamento entre grupos; push e realtime uma vez por pessoa
+- Compatível com o app 0.1.0 (6) e com APIs anteriores ao recurso
 
 Planejado (fases futuras, cada uma com ADR própria):
 

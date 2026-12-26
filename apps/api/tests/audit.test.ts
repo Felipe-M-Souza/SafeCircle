@@ -213,6 +213,8 @@ describe("Auditoria de ações críticas", () => {
       liveLocationEnabled: true,
       // Locais Seguros v1: só o TIPO do destino, nunca o texto.
       destinationKind: "text",
+      // ADR 0021: quantos grupos — nunca ids ou nomes.
+      groupCount: 1,
     });
     expect(JSON.stringify(row)).not.toContain("Rua Secreta");
   });

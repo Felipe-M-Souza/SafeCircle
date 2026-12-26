@@ -404,10 +404,25 @@ export type JourneyStatus = "ACTIVE" | "ARRIVED" | "CANCELLED" | "OVERDUE";
 /** Origem do destino: nenhum, texto livre ou um Local Seguro (snapshot). */
 export type JourneyDestinationKind = "NONE" | "TEXT" | "SAFE_PLACE";
 
+/** Um grupo do trajeto, como a API o mostra para QUEM pede (ADR 0021). */
+export interface JourneyGroupRef {
+  id: string;
+  name: string;
+}
+
 export interface SafeJourney {
   id: string;
+  /** Grupo exibido: para o dono, o principal; para os demais, um grupo DELES. */
   groupId: string;
   groupName: string;
+  /**
+   * Trajeto multigrupos (ADR 0021): grupos com quem o trajeto está
+   * compartilhado e que quem pede pode ver (dono: todos). Ausente em APIs
+   * anteriores ao recurso — use `groupId`/`groupName`.
+   */
+  groups?: JourneyGroupRef[];
+  /** Cancelado pela pessoa (`OWNER`) ou por ficar sem grupos (`NO_GROUPS`). */
+  cancellationReason?: "OWNER" | "NO_GROUPS" | null;
   user: { id: string; name: string };
   status: JourneyStatus;
   destinationLabel: string | null;
@@ -436,13 +451,22 @@ export interface SafeJourney {
  * `expectedArrivalAt` absoluto, que é a verdade usada depois da criação.
  */
 export interface CreateJourneyInput {
-  groupId: string;
+  /** Um grupo (formato de sempre — aceito por qualquer versão da API). */
+  groupId?: string;
+  /** Dois ou mais grupos (ADR 0021; só quando a API anuncia o recurso). */
+  groupIds?: string[];
   destinationLabel?: string;
   /** Local Seguro do próprio usuário (exclusivo com `destinationLabel`). */
   destinationSafePlaceId?: string;
   /** Inteiro, 10..1440. */
   durationMinutes: number;
   liveLocationEnabled?: boolean;
+}
+
+/** O que a API permite na criação de trajetos (ADR 0021). */
+export interface JourneyCapabilities {
+  multiGroup: boolean;
+  maxGroups: number;
 }
 
 // --- Locais Seguros (v1) ---
@@ -723,6 +747,14 @@ export function createApiClient(bridge?: AuthBridge) {
     },
     cancelJourney(journeyId: string): Promise<SafeJourney> {
       return authed<SafeJourney>("POST", `/journeys/${journeyId}/cancel`);
+    },
+    /** ADR 0021. API sem o recurso → 404 (o app segue com um grupo só). */
+    getJourneyCapabilities(): Promise<JourneyCapabilities> {
+      return authed<JourneyCapabilities>("GET", "/journeys/capabilities");
+    },
+    /** ADR 0021: o dono para de compartilhar o trajeto com UM grupo. */
+    removeJourneyGroup(journeyId: string, groupId: string): Promise<SafeJourney> {
+      return authed<SafeJourney>("DELETE", `/journeys/${journeyId}/groups/${groupId}`);
     },
     startJourneyLiveLocation(journeyId: string): Promise<LiveLocationSession> {
       return authed<LiveLocationSession>("POST", `/journeys/${journeyId}/live-location/start`);

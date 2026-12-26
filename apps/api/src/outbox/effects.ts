@@ -441,12 +441,20 @@ export interface JourneyEffectInput extends EffectContext {
   ownerUserId: string;
 }
 
+/**
+ * Trajetos (multigrupos — ADR 0021): o `groupId` dos payloads é o grupo
+ * PRINCIPAL e só serve de agregação. Push e realtime de trajeto escolhem os
+ * destinatários na ENTREGA, pelos grupos do trajeto naquele momento, e cada
+ * pessoa recebe o `groupId` de um grupo dela (ver journey-audience).
+ */
 export async function enqueueJourneyCreatedEffects(
   tx: Transaction,
   input: JourneyEffectInput & {
     hasDestination: boolean;
     liveLocationEnabled: boolean;
     destinationKind?: "none" | "text" | "safe_place";
+    /** Quantos grupos (número; nunca ids ou nomes na auditoria). */
+    groupCount?: number;
   },
 ): Promise<void> {
   const base = { aggregateType: "JOURNEY", aggregateId: input.journeyId, groupId: input.groupId };
@@ -466,13 +474,18 @@ export async function enqueueJourneyCreatedEffects(
       hasDestination: input.hasDestination,
       liveLocationEnabled: input.liveLocationEnabled,
       destinationKind: input.destinationKind ?? (input.hasDestination ? "text" : "none"),
+      groupCount: input.groupCount ?? 1,
     },
   });
 }
 
 export async function enqueueJourneyTransitionEffects(
   tx: Transaction,
-  input: JourneyEffectInput & { transition: "ARRIVED" | "CANCELLED" },
+  input: JourneyEffectInput & {
+    transition: "ARRIVED" | "CANCELLED";
+    /** ADR 0021: cancelamento automático por falta de grupos. */
+    reason?: "no_groups";
+  },
 ): Promise<void> {
   const base = { aggregateType: "JOURNEY", aggregateId: input.journeyId, groupId: input.groupId };
   await enqueueRealtime(
@@ -493,8 +506,53 @@ export async function enqueueJourneyTransitionEffects(
       targetType: "JOURNEY",
       targetId: input.journeyId,
       requestId: input.requestId,
+      ...(input.reason ? { metadata: { reason: input.reason } } : {}),
     },
   );
+}
+
+/**
+ * Um grupo deixou de ver o trajeto (ADR 0021): o dono o tirou (`owner`) ou
+ * perdeu a participação nele (`membership_lost`). Realtime só para os membros
+ * DESSE grupo e o dono (o payload leva só o grupo tirado), e auditoria.
+ */
+export async function enqueueJourneyGroupRemovedEffects(
+  tx: Transaction,
+  input: JourneyEffectInput & { source: "owner" | "membership_lost" },
+): Promise<void> {
+  const base = { aggregateType: "JOURNEY", aggregateId: input.journeyId, groupId: input.groupId };
+  await enqueueRealtime(tx, "REALTIME_JOURNEY_GROUP_REMOVED", {
+    ...base,
+    requestId: input.requestId,
+    payload: { journeyId: input.journeyId, groupId: input.groupId, userId: input.ownerUserId },
+  });
+  await enqueueAudit(tx, "AUDIT_JOURNEY_GROUP_REMOVED", {
+    ...base,
+    actorUserId: input.actorUserId,
+    targetType: "JOURNEY",
+    targetId: input.journeyId,
+    requestId: input.requestId,
+    metadata: { source: input.source },
+  });
+}
+
+/**
+ * O grupo deixou de ver um trajeto FINALIZADO porque a dona saiu (ou foi
+ * removida) dele: a associação histórica fica, mas o acesso acaba. Só realtime
+ * (mesmo evento e destinatários de {@link enqueueJourneyGroupRemovedEffects}),
+ * para as telas abertas recarregarem e receberem 404; sem auditoria.
+ */
+export async function enqueueJourneyGroupAccessEndedRealtime(
+  tx: Transaction,
+  input: { journeyId: string; groupId: string; ownerUserId: string; requestId?: string | null },
+): Promise<void> {
+  await enqueueRealtime(tx, "REALTIME_JOURNEY_GROUP_REMOVED", {
+    aggregateType: "JOURNEY",
+    aggregateId: input.journeyId,
+    groupId: input.groupId,
+    requestId: input.requestId,
+    payload: { journeyId: input.journeyId, groupId: input.groupId, userId: input.ownerUserId },
+  });
 }
 
 export async function enqueueJourneyOverdueEffects(

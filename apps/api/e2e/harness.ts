@@ -64,6 +64,7 @@ export const ALL_TABLES = [
   "audit_events",
   "journey_location_updates",
   "journey_location_sessions",
+  "safe_journey_groups",
   "safe_journeys",
   "safe_places",
   "safety_checkins",
