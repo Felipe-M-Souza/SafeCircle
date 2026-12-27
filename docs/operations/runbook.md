@@ -672,11 +672,12 @@ sendo apoio entre contatos de confiança e não aciona serviços oficiais.
 
 ### 16.1 Variáveis
 
-| Variável                          | Padrão      | O que faz                                                   |
-| --------------------------------- | ----------- | ----------------------------------------------------------- |
-| `SOS_ESCALATION_ENABLED`          | `false`     | Liga a criação de etapas em alertas **novos**               |
-| `SOS_ESCALATION_STEPS_SECONDS`    | `30,60,120` | Três prazos crescentes (1–3600 s) desde a criação do alerta |
-| `SOS_ESCALATION_POLL_INTERVAL_MS` | `5000`      | Varredura das etapas vencidas (1000–60000 ms)               |
+| Variável                               | Padrão      | O que faz                                                   |
+| -------------------------------------- | ----------- | ----------------------------------------------------------- |
+| `SOS_ESCALATION_ENABLED`               | `false`     | Liga a criação de etapas em alertas **novos**               |
+| `SOS_ESCALATION_STEPS_SECONDS`         | `30,60,120` | Três prazos crescentes (1–3600 s) desde a criação do alerta |
+| `SOS_ESCALATION_POLL_INTERVAL_MS`      | `5000`      | Varredura das etapas vencidas (1000–60000 ms)               |
+| `SOS_ESCALATION_RECONCILE_INTERVAL_MS` | `60000`     | Reconciliação de reforços encerrados sem desfecho (§16.6)   |
 
 Valor inválido derruba a API no boot com a mensagem do campo, sem cair num
 padrão silencioso. No boot, o log `sos_escalation_config` mostra `enabled` e
@@ -729,7 +730,9 @@ SELECT step, status, due_at, processed_at
    `safecircle_sos_escalation_delivery_total{result}` e no log
    `sos_escalation_push_discarded`. Os dois nulos por mais de 5 min indicam
    evento expirado ou parado na outbox: veja §4 (push) e §7 (outbox) com
-   `event_type = 'PUSH_ALERT_ESCALATION'`.
+   `event_type = 'PUSH_ALERT_ESCALATION'`. Se o evento já está encerrado
+   (`PROCESSED` ou `DEAD`), a reconciliação (§16.6) grava o descarte sozinha
+   em até um intervalo + 30 s.
    Depois de o worker ou o provedor voltar de uma pausa, é esperado ver as
    etapas antigas descartadas como `superseded` e só a mais recente repassada.
 5. Recuperação após reinício: `safecircle_sos_escalation_step_delay_seconds`
@@ -756,6 +759,126 @@ SELECT step, status, due_at, processed_at
   reforços: desative o recurso (§16.2) ou deixe a confirmação ou o encerramento
   agirem.
 - Encerrar a emergência de alguém para parar notificações.
+- Gravar `discarded_at` ou `dispatched_at` à mão: a tela não recebe realtime
+  e as métricas ficam erradas. Quem regulariza é a reconciliação (§16.6).
+
+### 16.6 Reconciliação de reforços sem desfecho (issue #62)
+
+**O problema.** Quando o push de um reforço expira ou vai para `DEAD`, o worker
+grava `discarded_at` e avisa os apps (`ALERT_ESCALATION_UPDATED`). Essa gravação
+é melhor esforço: se o banco falhar naquele instante (log
+`outbox_finalize_undelivered_failed`), a etapa ficaria `REQUESTED` sem desfecho
+e a tela mostraria "na fila de envio" até alguém recarregar.
+
+**O que a reconciliação faz.** A cada `SOS_ESCALATION_RECONCILE_INTERVAL_MS`
+(padrão 60 s), em todas as instâncias, com o recurso **ligado ou desligado**:
+
+1. Procura etapas `REQUESTED` sem `dispatched_at` e sem `discarded_at` cujo
+   **próprio** evento `PUSH_ALERT_ESCALATION` (mesmo alerta, mesma etapa) está
+   `DEAD` ou `PROCESSED` (sem desfecho = expirou) **há mais de 30 s** (carência
+   para o caminho normal do worker agir primeiro).
+2. Grava `discarded_at` com `UPDATE` condicional e enfileira um
+   `ALERT_ESCALATION_UPDATED` por alerta, na mesma transação.
+3. Lotes de `SCHEDULER_BATCH_SIZE`, no máximo 5 lotes por ciclo; o resto fica
+   para o próximo, sempre do mais antigo para o mais novo.
+4. Atualiza os gauges de etapas sem desfecho (abaixo).
+
+Ela **nunca** envia push, cria etapa, mexe em `dispatched_at`, altera evento da
+outbox ou reabre etapa encerrada. Um evento que **não existe mais** (apagado
+pela retenção: 30 dias `PROCESSED`, 90 dias `DEAD`) não prova nada: a etapa
+fica como está e aparece no gauge.
+
+**Concorrência.** As linhas da etapa e do evento são travadas com
+`FOR UPDATE ... SKIP LOCKED` (sem travar o alerta: nenhum ciclo com o
+scheduler, que trava alerta → etapas). Duas instâncias, ou worker e
+reconciliação, nunca gravam o mesmo descarte duas vezes: só quem grava publica
+o realtime e conta a métrica. Um evento em `PROCESSING` (lease válido) ou
+`PENDING` (retry) não é tocado. Um `outbox:retry-dead` concorrente espera a
+trava do evento: se a reconciliação gravou antes, o reprocessamento vê a etapa
+descartada e não reenvia (`already_finalized`); se o retry veio antes, o evento
+deixa de estar encerrado e a reconciliação não age.
+
+**Métricas.**
+
+| Métrica                                                                          | Significado                                                      |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `safecircle_sos_escalation_reconciled_total{reason}`                             | Etapas regularizadas (`expired`, `dead`)                         |
+| `safecircle_sos_escalation_delivery_total{result}`                               | Desfechos de entrega; um descarte conta uma vez, por quem gravou |
+| `safecircle_sos_escalation_unreconciled_steps`                                   | Etapas `REQUESTED` sem desfecho há mais de 5 min 30 s            |
+| `safecircle_sos_escalation_unreconciled_oldest_age_seconds`                      | Idade da mais antiga delas (0 se nenhuma)                        |
+| `safecircle_scheduler_runs_total{scheduler="sos_escalation_reconciliation"}`     | Ciclos (`result`)                                                |
+| `safecircle_scheduler_failures_total{scheduler="sos_escalation_reconciliation"}` | Ciclos que falharam                                              |
+
+Limite de consistência: o contador sobe **depois** do commit. Se o processo
+morrer entre os dois, o descarte está gravado e a métrica perde aquela unidade
+(nunca conta a mais). Os gauges refletem o último ciclo de cada instância.
+
+**Critérios de alerta operacional.**
+
+- `safecircle_sos_escalation_unreconciled_steps > 0` por 3 ciclos seguidos:
+  há etapas que a reconciliação não consegue provar encerradas (evento parado
+  em `PENDING`/`PROCESSING` ou apagado). Diagnosticar com as consultas abaixo.
+- `increase(safecircle_sos_escalation_reconciled_total[1h]) > 0`: o finalizador
+  do worker falhou e a reconciliação corrigiu. Investigar a causa no banco
+  (`outbox_finalize_undelivered_failed` no log).
+- `increase(safecircle_scheduler_failures_total{scheduler="sos_escalation_reconciliation"}[15m]) > 2`.
+
+**Consultas de diagnóstico** (só IDs e horários):
+
+```sql
+-- Etapas sem desfecho e o estado do próprio evento na outbox
+SELECT s.alert_id, s.step, s.processed_at, o.id AS event_id, o.status,
+       o.processed_at AS event_processed_at, o.dead_lettered_at, o.expires_at
+  FROM alert_escalation_steps s
+  LEFT JOIN outbox_events o
+    ON o.event_type = 'PUSH_ALERT_ESCALATION' AND o.aggregate_id = s.alert_id
+   AND (o.payload->>'escalationStep') = s.step::text
+ WHERE s.status = 'REQUESTED' AND s.dispatched_at IS NULL AND s.discarded_at IS NULL
+   AND s.processed_at < now() - interval '5 minutes 30 seconds'
+ ORDER BY s.processed_at
+ LIMIT 50;
+```
+
+- `o.status` `DEAD`/`PROCESSED`: a reconciliação resolve no próximo ciclo; se
+  não resolver, ver `scheduler_failures_total` e o log.
+- `PENDING`/`PROCESSING`: ainda em entrega ou retry: §7 (outbox).
+- `event_id` nulo: o evento foi apagado pela retenção. Nada a enviar; a etapa
+  é histórica e não afeta alertas ativos (o reforço só vale durante o SOS).
+  Não gravar `discarded_at` à mão (§16.5).
+
+**Procedimento.** Normalmente nenhum: a reconciliação corrige sozinha, um
+intervalo depois do boot e a cada intervalo seguinte. Com o banco
+instável, ela falha o ciclo, registra a falha e tenta no seguinte; não há
+estado em memória a perder.
+
+**Com o recurso desligado.** `SOS_ESCALATION_ENABLED=false` interrompe novas
+entregas, mas a reconciliação continua: ela só corrige estado e nunca envia.
+Reativar não recria etapas encerradas nem descartadas.
+
+**Simular a falha (só em banco local ou de homologação, nunca em produção).**
+É o que os testes automatizados fazem (`apps/api/tests/sos-escalation-reconciliation.test.ts`,
+`apps/api/e2e/sos-escalation-reconciliation.e2e.ts`):
+
+```sql
+-- 1. O banco passa a recusar a gravação do descarte (simula a queda)
+CREATE FUNCTION sim62_fail_discard() RETURNS trigger AS $$
+BEGIN
+  IF NEW.discarded_at IS NOT NULL AND OLD.discarded_at IS NULL THEN
+    RAISE EXCEPTION 'falha simulada';
+  END IF;
+  RETURN NEW;
+END $$ LANGUAGE plpgsql;
+CREATE TRIGGER sim62_fail_discard BEFORE UPDATE ON alert_escalation_steps
+  FOR EACH ROW EXECUTE FUNCTION sim62_fail_discard();
+-- 2. Faça um reforço expirar (ex.: atualize expires_at do evento
+--    PUSH_ALERT_ESCALATION pendente para now()). O log mostra
+--    outbox_finalize_undelivered_failed e a tela fica "na fila de envio".
+-- 3. "Banco volta":
+DROP TRIGGER sim62_fail_discard ON alert_escalation_steps;
+DROP FUNCTION sim62_fail_discard();
+-- 4. Em até um intervalo + 30 s: log sos_escalation_reconciled, a tela atualiza
+--    sozinha e reconciled_total{reason="expired"} sobe 1.
+```
 
 ## 17. Status de bateria e conectividade (ADR 0020)
 

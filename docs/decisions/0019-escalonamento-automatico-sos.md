@@ -249,6 +249,20 @@ lista como "Abriu o alerta". Assim a pessoa sabe que ainda precisa confirmar.
 - **Membro sem aparelho registrado:** conta como destinatário elegível. O
   reforço é solicitado e não sai para ninguém, sem erro.
 
+## Adendo — reconciliação de desfechos (issue #62)
+
+O descarte de um reforço expirado ou `DEAD` era gravado só pelo finalizador do
+worker, em melhor esforço: uma falha de banco ali deixava a etapa sem desfecho
+e a tela em "na fila de envio". Uma reconciliação periódica
+(`EscalationReconciler`, mesmo motor `OverdueScheduler`, padrão 60 s) grava o
+descarte quando o **próprio** evento da etapa está `DEAD` ou `PROCESSED` há mais
+de 30 s, com `UPDATE` condicional e realtime na mesma transação. Evento ausente
+(retenção) não é prova e só aparece em métrica. Roda com a flag desligada, não
+envia push nem cria etapas. Sem migration: as consultas usam os índices
+existentes (`outbox_events_event_type_idx`, `emergency_alerts_pkey`) e uma
+varredura de `alert_escalation_steps` (≈120 ms com 150 mil etapas e 550 mil
+eventos; ≈9 ms sem inconsistências). Detalhes e operação: runbook §16.6.
+
 ## Fora de escopo
 
 SMS, WhatsApp, chamadas, contato com serviços oficiais, escalonamento para

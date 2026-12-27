@@ -1,12 +1,17 @@
 import fp from "fastify-plugin";
 import type { FastifyInstance } from "fastify";
 import type { SosEscalationConfig } from "../config/env.js";
-import { EscalationScheduler } from "../modules/alerts/escalation-scheduler.js";
+import {
+  EscalationReconciler,
+  EscalationScheduler,
+} from "../modules/alerts/escalation-scheduler.js";
 import type { Clock } from "../shared/overdue-scheduler.js";
 
 declare module "fastify" {
   interface FastifyInstance {
     sosEscalationScheduler: EscalationScheduler;
+    /** Reconciliação de reforços encerrados sem desfecho (issue #62). */
+    sosEscalationReconciler: EscalationReconciler;
     /** Configuração efetiva do escalonamento (ADR 0019). */
     sosEscalation: SosEscalationConfig;
   }
@@ -64,6 +69,27 @@ export const sosEscalationSchedulerPlugin = fp(
 
     app.decorate("sosEscalationScheduler", scheduler);
 
+    // Issue #62: regulariza o que o finalizador do worker não conseguiu gravar.
+    // Independe da flag (não envia nada) e não usa o relógio simulado do
+    // escalonamento: a prova de encerramento são horários reais da outbox.
+    const reconciler = new EscalationReconciler({
+      db: app.db,
+      log: app.log,
+      intervalMs: options.config.reconcileIntervalMs,
+      onReconciled: (item) => {
+        app.log.warn(
+          {
+            event: "sos_escalation_reconciled",
+            alertId: item.alertId,
+            step: item.step,
+            reason: item.reason,
+          },
+          "Reforço de SOS encerrado na outbox regularizado como descartado",
+        );
+      },
+    });
+    app.decorate("sosEscalationReconciler", reconciler);
+
     app.addHook("onReady", async () => {
       app.log.info(
         {
@@ -73,10 +99,14 @@ export const sosEscalationSchedulerPlugin = fp(
         },
         "Escalonamento de SOS configurado",
       );
-      if (options.autoStart) scheduler.start();
+      if (options.autoStart) {
+        scheduler.start();
+        reconciler.start();
+      }
     });
     app.addHook("onClose", async () => {
       scheduler.stop();
+      reconciler.stop();
     });
   },
   {

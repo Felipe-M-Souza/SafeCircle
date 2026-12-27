@@ -11,6 +11,7 @@ describe("SOS_ESCALATION_* (env)", () => {
       enabled: false,
       stepsSeconds: [30, 60, 120],
       pollIntervalMs: 5_000,
+      reconcileIntervalMs: 60_000,
     });
   });
 
@@ -44,5 +45,17 @@ describe("SOS_ESCALATION_* (env)", () => {
     expect(() => loadEnv({ ...base, SOS_ESCALATION_POLL_INTERVAL_MS: "100" })).toThrow(
       /SOS_ESCALATION_POLL_INTERVAL_MS/,
     );
+  });
+
+  it("intervalo da reconciliação (issue #62): configurável, entre 1 s e 1 h", () => {
+    expect(
+      loadEnv({ ...base, SOS_ESCALATION_RECONCILE_INTERVAL_MS: "15000" }).sosEscalation
+        .reconcileIntervalMs,
+    ).toBe(15_000);
+    for (const raw of ["100", "3600001", "abc"]) {
+      expect(() => loadEnv({ ...base, SOS_ESCALATION_RECONCILE_INTERVAL_MS: raw })).toThrow(
+        /SOS_ESCALATION_RECONCILE_INTERVAL_MS/,
+      );
+    }
   });
 });

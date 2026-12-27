@@ -62,7 +62,11 @@ export interface HandlerDependencies {
  * SOS (ADR 0019), registra o descarte da etapa e avisa os apps por realtime —
  * senão a tela, que não faz polling, continuaria mostrando "na fila". Os outros
  * tipos não têm estado de domínio a atualizar. Melhor esforço: quem chama
- * captura erros para nunca travar o worker.
+ * captura erros para nunca travar o worker; se falhar, a reconciliação
+ * periódica (issue #62) grava o mesmo descarte depois.
+ *
+ * A métrica só conta quando ESTA chamada gravou o descarte: com falha, ou se a
+ * reconciliação gravou antes, quem grava é quem conta (sem contagem dupla).
  */
 export async function finalizeUndeliveredOutboxEvent(
   deps: HandlerDependencies,
@@ -72,14 +76,14 @@ export async function finalizeUndeliveredOutboxEvent(
   if (event.eventType !== "PUSH_ALERT_ESCALATION") return;
   const parsed = pushPayloadSchema.safeParse(event.payload);
   if (!parsed.success) return;
-  sosEscalationDeliveryTotal.inc({ result: reason });
-  await markEscalationDelivery(
+  const recorded = await markEscalationDelivery(
     deps.db,
     parsed.data.resourceId,
     parsed.data.groupId,
     parsed.data.escalationStep ?? 3,
     "discarded",
   );
+  if (recorded) sosEscalationDeliveryTotal.inc({ result: reason });
 }
 
 /**
