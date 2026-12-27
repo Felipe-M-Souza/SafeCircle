@@ -196,7 +196,8 @@ export class OutboxWorker {
   /**
    * Evento encerrado sem entrega (expirou ou foi para DEAD): deixa o domínio
    * registrar o desfecho (ADR 0019: reforço de SOS descartado + realtime).
-   * Melhor esforço — uma falha aqui é logada e nunca trava o worker.
+   * Melhor esforço — uma falha aqui é logada e nunca trava o worker; a
+   * reconciliação periódica do escalonamento (issue #62) completa depois.
    */
   private async finalizeUndelivered(event: OutboxEvent, reason: "expired" | "dead") {
     try {
@@ -204,7 +205,7 @@ export class OutboxWorker {
     } catch (error) {
       this.options.log.error(
         { event: "outbox_finalize_undelivered_failed", err: error, outboxEventId: event.id },
-        "Falha ao registrar evento da outbox encerrado sem entrega",
+        "Falha ao registrar evento da outbox encerrado sem entrega (a reconciliação completa depois)",
       );
     }
   }

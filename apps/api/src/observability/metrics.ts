@@ -343,6 +343,39 @@ export const sosEscalationDeliveryTotal = register(
   }),
 );
 
+/**
+ * Reconciliação de reforços encerrados na outbox sem desfecho gravado
+ * (issue #62). `reason` ∈ {expired, dead}. Só conta o que a reconciliação
+ * efetivamente corrigiu; o mesmo descarte também entra em
+ * `sos_escalation_delivery_total{result}`, uma única vez (quem grava conta).
+ */
+export const sosEscalationReconciledTotal = register(
+  new Counter({
+    name: `${METRICS_PREFIX}sos_escalation_reconciled_total`,
+    help: "Etapas de reforço de SOS regularizadas pela reconciliação, por motivo.",
+    labelNames: ["reason"] as const,
+  }),
+);
+
+/**
+ * Etapas REQUESTED sem desfecho além da validade do push + carência, medidas a
+ * cada reconciliação. Normal: 0. Acima de 0 por mais de um ciclo = a
+ * reconciliação não consegue provar o encerramento (ver runbook §16).
+ */
+export const sosEscalationUnreconciledSteps = register(
+  new Gauge({
+    name: `${METRICS_PREFIX}sos_escalation_unreconciled_steps`,
+    help: "Etapas de reforço de SOS solicitadas e ainda sem desfecho além da validade.",
+  }),
+);
+
+export const sosEscalationUnreconciledOldestAge = register(
+  new Gauge({
+    name: `${METRICS_PREFIX}sos_escalation_unreconciled_oldest_age_seconds`,
+    help: "Idade (s) da etapa de reforço sem desfecho mais antiga; 0 se não houver.",
+  }),
+);
+
 /** Atraso entre o prazo da etapa e o processamento (recuperação após reinício). */
 export const sosEscalationStepDelaySeconds = register(
   new Histogram({

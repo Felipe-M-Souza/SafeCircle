@@ -506,9 +506,28 @@ de emergência. Cronômetro externo para conferir os prazos (tolerância: até
 | 1     | A: acionar SOS; antes de 30 s, CANCELAR ALERTA    | B não recebe reforço nenhum                       | NOT EXECUTED |
 | 2     | A: acionar outro SOS; após o 1º reforço, resolver | B recebe só o 1º reforço; nenhum outro até ~3 min | NOT EXECUTED |
 
+### SOS-ESCALATION-ANDROID-05 — reforço não entregue com falha de banco (issue #62)
+
+Pré-requisito adicional: acesso do operador ao banco **do ambiente de teste**
+(nunca produção) para a simulação do runbook §16.6. B fica com o app **aberto**
+nos detalhes do alerta durante todo o roteiro e **não** recarrega a tela.
+
+| Passo | Ação                                                                      | Esperado                                                                              | AF           |
+| ----- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------ |
+| 1     | Operador: criar a trigger de falha (runbook §16.6, passo 1)               | —                                                                                     | NOT EXECUTED |
+| 2     | A: acionar SOS; B: abrir os detalhes do alerta                            | —                                                                                     | NOT EXECUTED |
+| 3     | Operador: após o 1º reforço ser enfileirado, fazê-lo expirar (passo 2)    | Log `outbox_finalize_undelivered_failed`; B continua vendo "na fila de envio"         | NOT EXECUTED |
+| 4     | Operador: remover a trigger (passo 3)                                     | —                                                                                     | NOT EXECUTED |
+| 5     | B: aguardar até ~2 min, **sem** tocar na tela                             | A tela sai de "na fila de envio" para "Aguardando confirmação de um membro do grupo." | NOT EXECUTED |
+| 6     | B: conferir as notificações                                               | **Nenhum** push novo do 1º reforço (nada é reenviado)                                 | NOT EXECUTED |
+| 7     | Repetir 1–5 com `SOS_ESCALATION_ENABLED=false` aplicado depois do passo 3 | A tela também se atualiza: a regularização independe da flag                          | NOT EXECUTED |
+| 8     | Repetir 2–5 com o app 0.1.0 (6) em B                                      | Mesmo resultado (evento de realtime já existente)                                     | NOT EXECUTED |
+
 Automação: `apps/api/tests/sos-escalation.test.ts` (relógio simulado),
 `apps/api/e2e/sos-escalation.e2e.ts` (processo real, prazos de 2/4/6 s, reinício
-da API), `AlertDetailsScreen.escalation.test.tsx`.
+da API), `apps/api/tests/sos-escalation-reconciliation.test.ts` e
+`apps/api/e2e/sos-escalation-reconciliation.e2e.ts` (issue #62),
+`AlertDetailsScreen.escalation.test.tsx`. Acompanhamento: issue #61.
 
 ## 22. Status de bateria e conectividade v1 (ADR 0020)
 

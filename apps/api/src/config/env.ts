@@ -183,6 +183,12 @@ const envSchema = z
       emptyToUndefined,
       z.coerce.number().int().min(1_000).max(60_000).default(5_000),
     ),
+    // Reconciliação de reforços encerrados na outbox sem desfecho (issue #62).
+    // Roda com o recurso ligado ou desligado: não envia nada, só corrige estado.
+    SOS_ESCALATION_RECONCILE_INTERVAL_MS: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(1_000).max(3_600_000).default(60_000),
+    ),
 
     // Status de Bateria e Conectividade v1 (ADR 0020). DESLIGADO por padrão.
     // Os limites (bateria baixa/crítica, intervalos, retenção) são constantes
@@ -281,6 +287,8 @@ export interface SosEscalationConfig {
   enabled: boolean;
   stepsSeconds: readonly [number, number, number];
   pollIntervalMs: number;
+  /** Intervalo da reconciliação (issue #62). Ausente = 60 s. */
+  reconcileIntervalMs?: number;
 }
 
 export interface ActivityDeviceStatusConfig {
@@ -416,6 +424,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Config {
         parseEscalationSteps(env.SOS_ESCALATION_STEPS_SECONDS) ??
         DEFAULT_SOS_ESCALATION_STEPS_SECONDS,
       pollIntervalMs: env.SOS_ESCALATION_POLL_INTERVAL_MS,
+      reconcileIntervalMs: env.SOS_ESCALATION_RECONCILE_INTERVAL_MS,
     },
     activityDeviceStatus: {
       enabled: env.ACTIVITY_DEVICE_STATUS_ENABLED,

@@ -11,8 +11,12 @@ import {
 } from "../../infrastructure/database/schema.js";
 import {
   safeLabel,
+  sosEscalationDeliveryTotal,
+  sosEscalationReconciledTotal,
   sosEscalationStepDelaySeconds,
   sosEscalationStepsTotal,
+  sosEscalationUnreconciledOldestAge,
+  sosEscalationUnreconciledSteps,
 } from "../../observability/metrics.js";
 import { enqueueAudit, enqueueRealtime } from "../../outbox/effects.js";
 import { enqueueOutboxEvent, type Transaction } from "../../outbox/outbox.service.js";
@@ -293,6 +297,9 @@ export async function decideEscalationDelivery(
  * avisa os apps por realtime NA MESMA TRANSAÇÃO: a tela não faz polling, e o
  * repasse costuma terminar depois do evento realtime do scheduler — sem este
  * aviso ela ficaria em "na fila" mesmo com o reforço já repassado.
+ *
+ * Devolve `true` só se ESTA chamada gravou o desfecho (update condicional):
+ * quem perdeu a corrida (outro worker, a reconciliação) não repete efeitos.
  */
 export async function markEscalationDelivery(
   db: Database,
@@ -301,8 +308,8 @@ export async function markEscalationDelivery(
   step: number,
   outcome: "dispatched" | "discarded",
   now: Date = new Date(),
-): Promise<void> {
-  await db.transaction(async (tx) => {
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
     const updated = await tx
       .update(alertEscalationSteps)
       .set(
@@ -320,14 +327,183 @@ export async function markEscalationDelivery(
         ),
       )
       .returning({ id: alertEscalationSteps.id });
-    if (updated.length === 0) return;
+    if (updated.length === 0) return false;
     await enqueueRealtime(tx, "REALTIME_ALERT_ESCALATION_UPDATED", {
       aggregateType: "ALERT",
       aggregateId: alertId,
       groupId,
       payload: { alertId, groupId },
     });
+    return true;
   });
+}
+
+// ------------------------------------------------------------------
+// Reconciliação de reforços encerrados sem desfecho (issue #62)
+// ------------------------------------------------------------------
+
+/**
+ * Carência depois do encerramento do evento na outbox antes de reconciliar: o
+ * próprio worker grava o descarte logo após expirar/DEAD, e a reconciliação
+ * não deve disputar esse caminho normal (só cobre quando ele falhou).
+ */
+export const ESCALATION_RECONCILE_GRACE_MS = 30_000;
+/** Lotes por execução: limita o trabalho de um tick mesmo com backlog grande. */
+export const ESCALATION_RECONCILE_MAX_BATCHES = 5;
+
+export interface ReconciledEscalation {
+  alertId: string;
+  groupId: string;
+  step: number;
+  /** Como o evento da outbox terminou: expirou (PROCESSED sem entrega) ou DEAD. */
+  reason: "expired" | "dead";
+}
+
+/**
+ * Corrige etapas REQUESTED sem desfecho cujo push de reforço está
+ * COMPROVADAMENTE encerrado na outbox — o caso em que o finalizador do worker
+ * (`finalizeUndeliveredOutboxEvent`) falhou, por exemplo com o banco fora.
+ *
+ * Prova de encerramento: o próprio evento `PUSH_ALERT_ESCALATION` da etapa,
+ * em DEAD ou PROCESSED, há mais de `graceMs`. PROCESSED com a etapa sem
+ * desfecho só acontece por expiração: todo caminho de sucesso do handler grava
+ * `dispatched_at`/`discarded_at` ANTES de o evento virar PROCESSED.
+ * Evento AUSENTE não prova nada (pode ter sido apagado pela retenção, 30/90
+ * dias): a etapa fica como está e aparece no gauge de inconsistências.
+ *
+ * Concorrência — trava a etapa e o evento (`FOR UPDATE ... SKIP LOCKED`) e só
+ * então grava o descarte com update condicional:
+ * - worker gravando o mesmo descarte: um dos dois grava; o outro não vê linha;
+ * - `outbox:retry-dead` em andamento: espera este commit (ou, se veio antes,
+ *   o evento já não está em DEAD e sai da consulta). Depois, o handler vê a
+ *   etapa descartada (`already_finalized`) e não reenvia — a etapa não é
+ *   ressuscitada;
+ * - evento PENDING/PROCESSING (retry legítimo, lease válido) nunca é tocado.
+ * Nunca espera lock (SKIP LOCKED) e não trava o alerta: sem ciclo com a ordem
+ * alerta → etapas do scheduler e do encerramento.
+ *
+ * Não cria etapa, não enfileira push e independe da flag: só regulariza o
+ * estado e avisa os apps (realtime pela outbox, no mesmo commit).
+ */
+export async function reconcileUndeliveredEscalations(
+  db: Database,
+  now: Date,
+  batchSize: number,
+  graceMs: number = ESCALATION_RECONCILE_GRACE_MS,
+): Promise<ReconciledEscalation[]> {
+  const cutoff = new Date(now.getTime() - graceMs).toISOString();
+  const reconciled: ReconciledEscalation[] = [];
+  for (let batch = 0; batch < ESCALATION_RECONCILE_MAX_BATCHES; batch += 1) {
+    const rows = await db.transaction(async (tx) => {
+      // Etapa do payload: mesmo default do handler (`escalationStep ?? 3`);
+      // valor não numérico não casa com etapa nenhuma (nunca quebra a consulta).
+      const candidates = await tx.execute<{
+        step_id: string;
+        alert_id: string;
+        step: number;
+        group_id: string;
+        outbox_status: "DEAD" | "PROCESSED";
+      }>(sql`
+        SELECT s.id AS step_id, s.alert_id, s.step, a.group_id, o.status AS outbox_status
+          FROM ${alertEscalationSteps} s
+          JOIN ${emergencyAlerts} a ON a.id = s.alert_id
+          JOIN outbox_events o
+            ON o.event_type = 'PUSH_ALERT_ESCALATION'
+           AND o.aggregate_id = s.alert_id
+           AND CASE WHEN o.payload ? 'escalationStep'
+                    THEN CASE WHEN (o.payload->>'escalationStep') ~ '^[0-9]{1,2}$'
+                              THEN (o.payload->>'escalationStep')::int END
+                    ELSE 3 END = s.step
+         WHERE s.status = 'REQUESTED'
+           AND s.dispatched_at IS NULL
+           AND s.discarded_at IS NULL
+           AND (
+             (o.status = 'DEAD' AND o.dead_lettered_at <= ${cutoff}::timestamptz)
+             OR (o.status = 'PROCESSED' AND o.processed_at <= ${cutoff}::timestamptz)
+           )
+         ORDER BY s.processed_at ASC, s.id ASC
+         LIMIT ${batchSize}
+         FOR UPDATE OF s, o SKIP LOCKED
+      `);
+      const list = [...candidates];
+      if (list.length === 0) return [];
+
+      const updated = await tx
+        .update(alertEscalationSteps)
+        .set({ discardedAt: now, updatedAt: now })
+        .where(
+          and(
+            inArray(
+              alertEscalationSteps.id,
+              list.map((row) => row.step_id),
+            ),
+            eq(alertEscalationSteps.status, "REQUESTED"),
+            isNull(alertEscalationSteps.dispatchedAt),
+            isNull(alertEscalationSteps.discardedAt),
+          ),
+        )
+        .returning({ id: alertEscalationSteps.id });
+      const done = new Set(updated.map((row) => row.id));
+      const fixed = list.filter((row) => done.has(row.step_id));
+
+      // Um aviso por alerta (o app recarrega o acompanhamento inteiro).
+      const alerts = new Map(fixed.map((row) => [row.alert_id, row.group_id]));
+      for (const [alertId, groupId] of alerts) {
+        await enqueueRealtime(tx, "REALTIME_ALERT_ESCALATION_UPDATED", {
+          aggregateType: "ALERT",
+          aggregateId: alertId,
+          groupId,
+          payload: { alertId, groupId },
+        });
+      }
+      return fixed.map((row): ReconciledEscalation => ({
+        alertId: row.alert_id,
+        groupId: row.group_id,
+        step: Number(row.step),
+        reason: row.outbox_status === "DEAD" ? "dead" : "expired",
+      }));
+    });
+    // Métricas só depois do COMMIT e só para o que ESTA execução gravou.
+    for (const row of rows) {
+      sosEscalationDeliveryTotal.inc({ result: row.reason });
+      sosEscalationReconciledTotal.inc({ reason: row.reason });
+    }
+    reconciled.push(...rows);
+    if (rows.length < batchSize) break;
+  }
+  return reconciled;
+}
+
+/**
+ * Etapas REQUESTED ainda sem desfecho muito depois da validade do push
+ * (TTL + carência): inconsistências que a reconciliação não conseguiu provar
+ * (evento apagado pela retenção ou preso fora de DEAD/PROCESSED). Uma consulta
+ * agregada; alimenta os gauges a cada execução da reconciliação.
+ */
+export async function refreshUnreconciledGauge(db: Database, now: Date): Promise<number> {
+  const cutoff = new Date(now.getTime() - ESCALATION_PUSH_TTL_MS - ESCALATION_RECONCILE_GRACE_MS);
+  const [row] = await db
+    .select({
+      total: sql<number>`count(*)::int`,
+      oldest: sql<Date | null>`min(${alertEscalationSteps.processedAt})`,
+    })
+    .from(alertEscalationSteps)
+    .where(
+      and(
+        eq(alertEscalationSteps.status, "REQUESTED"),
+        isNull(alertEscalationSteps.dispatchedAt),
+        isNull(alertEscalationSteps.discardedAt),
+        lte(alertEscalationSteps.processedAt, cutoff),
+      ),
+    );
+  const total = Number(row?.total ?? 0);
+  sosEscalationUnreconciledSteps.set(total);
+  sosEscalationUnreconciledOldestAge.set(
+    row?.oldest
+      ? Math.max(0, Math.round((now.getTime() - new Date(row.oldest).getTime()) / 1000))
+      : 0,
+  );
+  return total;
 }
 
 // ------------------------------------------------------------------
