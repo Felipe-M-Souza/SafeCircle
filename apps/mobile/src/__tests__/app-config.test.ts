@@ -65,6 +65,53 @@ describe("app.json — Firebase", () => {
 });
 
 /**
+ * Chaves Google de cliente (issue #76, `docs/security/google-client-keys.md`).
+ *
+ * As duas chaves versionadas são identificadores de cliente: vão dentro de cada
+ * APK e a proteção delas é a restrição no Google Cloud (pacote + SHA-1 + APIs),
+ * não o sigilo. Estes testes guardam o que depende do repositório: a chave do
+ * Maps não vaza para a configuração pública (que vai no bundle JS), o
+ * `google-services.json` não carrega credencial privada, e Maps e Firebase
+ * seguem com chaves separadas, para que cada uma tenha só as APIs que usa.
+ */
+const GOOGLE_API_KEY = /AIza[0-9A-Za-z_-]{35}/g;
+
+describe("Chaves Google de cliente — segregação e exposição", () => {
+  it("a chave do Maps só existe em android.config (o Expo a tira da configuração pública)", () => {
+    const { android, ...rest } = expo;
+    const { config, ...androidRest } = android ?? {};
+    void config;
+    expect(JSON.stringify({ ...rest, android: androidRest }).match(GOOGLE_API_KEY)).toBeNull();
+  });
+
+  it("o google-services.json não contém credencial privada nem cliente de outro app", () => {
+    const text = JSON.stringify(googleServices);
+    for (const proibido of [
+      "private_key",
+      "client_email",
+      "service_account",
+      "client_secret",
+      "BEGIN PRIVATE KEY",
+    ]) {
+      expect(text).not.toContain(proibido);
+    }
+    const services = googleServices as unknown as {
+      client: { client_info: { android_client_info: { package_name: string } } }[];
+    };
+    const pacotes = services.client.map((c) => c.client_info.android_client_info.package_name);
+    expect(new Set(pacotes)).toEqual(new Set([expo.android?.package]));
+  });
+
+  it("Maps e Firebase usam chaves distintas (restrições de API independentes)", () => {
+    const maps = expo.android?.config?.googleMaps?.apiKey ?? "";
+    const firebase = JSON.stringify(googleServices).match(GOOGLE_API_KEY) ?? [];
+    if (maps.length === 0) return;
+    expect(firebase.length).toBeGreaterThan(0);
+    expect(firebase).not.toContain(maps);
+  });
+});
+
+/**
  * Foto de perfil (ADR 0022): a câmera é a ÚNICA permissão nova, pedida só no
  * toque em "Tirar foto". A galeria usa o seletor do sistema (sem permissão de
  * armazenamento) e o microfone nunca é usado.
