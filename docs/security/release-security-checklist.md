@@ -62,14 +62,14 @@ Release: ____________ · Data: ____________ · Responsável: ____________
 
 ## Mobile
 
-| #   | Item                                                                                                              | OK  | Evidência |
-| --- | ----------------------------------------------------------------------------------------------------------------- | --- | --------- |
-| 30  | Refresh token só em `expo-secure-store`; nenhum token em AsyncStorage                                             |     |           |
-| 31  | Permissões declaradas (`app.json`) limitadas ao necessário: localização **em uso** (não background), notificações |     |           |
-| 32  | Textos de permissão explicam o uso em pt-BR                                                                       |     |           |
-| 33  | `EXPO_PUBLIC_API_URL` aponta para produção via HTTPS                                                              |     |           |
-| 34  | Chave do Google Maps (Android) configurada fora do repositório e restrita ao pacote                               |     |           |
-| 35  | Deep links/push carregam só ids e tipo; o app busca na API                                                        |     |           |
+| #   | Item                                                                                                                                                                                                       | OK  | Evidência |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --- | --------- |
+| 30  | Refresh token só em `expo-secure-store`; nenhum token em AsyncStorage                                                                                                                                      |     |           |
+| 31  | Permissões declaradas (`app.json`) limitadas ao necessário: localização **em uso** (não background), notificações                                                                                          |     |           |
+| 32  | Textos de permissão explicam o uso em pt-BR                                                                                                                                                                |     |           |
+| 33  | `EXPO_PUBLIC_API_URL` aponta para produção via HTTPS                                                                                                                                                       |     |           |
+| 34  | Chaves Google de cliente (Maps e Firebase) restritas ao pacote, aos SHA-1 atuais (EAS e Play App Signing) e só às APIs usadas; alerta de orçamento — ver `google-client-keys.md` (versionadas por desenho) |     |           |
+| 35  | Deep links/push carregam só ids e tipo; o app busca na API                                                                                                                                                 |     |           |
 
 ## Operação
 

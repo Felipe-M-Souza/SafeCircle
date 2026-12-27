@@ -114,8 +114,10 @@ ambiente; ver ADR 0013).
 **Localização ao vivo (requisitos):** funciona com o app aberto (primeiro
 plano). O mapa usa `react-native-maps`: iOS usa Apple Maps; em builds de
 produção Android é necessária uma chave do Google Maps em
-`apps/mobile/app.json` (`expo.android.config.googleMaps.apiKey`) — nunca
-versione a chave real. Na web o mapa é substituído por um placeholder. A
+`apps/mobile/app.json` (`expo.android.config.googleMaps.apiKey`). A chave é de
+cliente (vai em todo APK) e está versionada por decisão do proprietário; a
+proteção é a restrição no Google Cloud — ver
+[`docs/security/google-client-keys.md`](docs/security/google-client-keys.md). Na web o mapa é substituído por um placeholder. A
 retenção de dados de localização deve ser executada periodicamente em
 produção (ex.: cron diário):
 

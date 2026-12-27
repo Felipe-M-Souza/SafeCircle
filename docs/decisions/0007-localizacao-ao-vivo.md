@@ -127,8 +127,11 @@ localização de outro alerta/grupo.
   `ACCESS_BACKGROUND_LOCATION` **não** é usada: o compartilhamento só começa
   com o app aberto, e o serviço morre junto com o app.
 - `react-native-maps` no Android em builds de produção exige uma chave do
-  Google Maps (`expo.android.config.googleMaps.apiKey`) — não versionada nem
-  inventada; iOS usa Apple Maps. Web mostra placeholder.
+  Google Maps (`expo.android.config.googleMaps.apiKey`) — nunca inventada;
+  iOS usa Apple Maps. Web mostra placeholder. _(Atualização 2026-12-27: a
+  chave real foi inserida pelo proprietário em 2026-09-16 e é versionada; é de
+  cliente e se protege por restrição no Google Cloud — ver
+  `docs/security/google-client-keys.md`.)_
 - Retenção depende de execução periódica do comando de cleanup.
 
 ## Alternativas consideradas
