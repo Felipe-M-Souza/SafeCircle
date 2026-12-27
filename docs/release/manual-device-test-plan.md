@@ -922,6 +922,75 @@ Variações a repetir em cada roteiro marcado com \*:
 | 3     | Criar conta: aceitar "senha sugerida" (se oferecida)                 | Senha preenchida; oferta para salvar após o cadastro, como antes | NOT EXECUTED |
 | 4     | Conferir logs (`adb logcat`) durante os roteiros                     | Nenhuma senha ou valor de campo aparece nos logs                 | NOT EXECUTED |
 
+## 26. Patches do Expo SDK 57 — localização, TaskManager e push (issue #75)
+
+O alinhamento dos patches do SDK 57 mudou código nativo do foreground service
+de localização (`expo-location` 57.0.18 → 57.0.24), das tarefas em segundo
+plano (`expo-task-manager` 57.0.18 → 57.0.24, `expo-modules-core` 57.0.18 →
+57.0.26) e do push (`expo-notifications` 57.0.19 → 57.0.26). Manifest e
+permissões **não** mudaram. Os testes automatizados não exercitam esse código
+nativo: **nada aqui está validado até rodar no aparelho**, no **mesmo APK da
+homologação integrada**.
+
+Pré-requisitos (cada um exige autorização própria): build de teste gerado a
+partir da main com o alinhamento, API de homologação, dois aparelhos (**A**
+compartilha, **B** é membro do grupo) e só contas e grupos de teste. Em A,
+manter `adb logcat` capturando `LocationTaskService`, `LocationTaskConsumer`,
+`TaskService` e `AndroidRuntime` (crashes/ANR), e conferir que nenhuma
+coordenada ou token aparece no log do app.
+
+### EXPO-PATCH-ANDROID-01 — foreground service: liga, desliga e some
+
+| Passo | Ação                                                               | Esperado                                                                                        | AF           |
+| ----- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- | ------------ |
+| 1     | A: ligar a localização ao vivo (SOS ou trajeto) e desligar em ~1 s | A notificação do serviço aparece e **some**; nenhuma fica presa                                 | NOT EXECUTED |
+| 2     | Repetir 5 vezes seguidas, alternando SOS e trajeto                 | Nenhuma notificação presa; nenhum ANR ("não está respondendo") nem crash                        | NOT EXECUTED |
+| 3     | Ligar e manter: conferir a notificação                             | Notificação do SafeCircle sempre visível enquanto compartilha (título e texto do app)           | NOT EXECUTED |
+| 4     | Encerrar o SOS / concluir o trajeto com a localização ligada       | Notificação some em segundos; B para de receber posições                                        | NOT EXECUTED |
+| 5     | Após o passo 4, aguardar 5 min com o app em segundo plano          | **Nenhuma** coleta: sem notificação do serviço, sem posições novas em B, sem ícone de GPS ativo | NOT EXECUTED |
+
+### EXPO-PATCH-ANDROID-02 — tela bloqueada, conectividade e permissão
+
+| Passo | Ação                                                                            | Esperado                                                                                                       | AF           |
+| ----- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------ |
+| 1     | A: trajeto com localização; bloquear a tela 5 min e desbloquear                 | B continua recebendo posições durante o bloqueio; notificação do serviço visível na tela bloqueada             | NOT EXECUTED |
+| 2     | A: modo avião 2 min durante o trajeto; desligar                                 | Envio retoma sozinho (o `fetch` em segundo plano não trava); nenhum crash                                      | NOT EXECUTED |
+| 3     | A: com o compartilhamento ligado, revogar a localização em Configurações → Apps | **Sem crash** (nem agora nem ao reabrir); o serviço para; o app mostra o estado sem localização                | NOT EXECUTED |
+| 4     | A: reabrir o app depois do passo 3                                              | Não volta a coletar sozinho; pede a permissão só por ação explícita; nenhuma permissão de "sempre" é oferecida | NOT EXECUTED |
+| 5     | Conferir Configurações → Apps → SafeCircle → Permissões                         | Localização só "durante o uso"/"perguntar"; **não** existe a opção "Permitir o tempo todo"                     | NOT EXECUTED |
+
+### EXPO-PATCH-ANDROID-03 — sessão: logout e troca de conta
+
+| Passo | Ação                                                            | Esperado                                                                              | AF           |
+| ----- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------ |
+| 1     | A: compartilhando localização, fazer logout                     | Serviço e notificação somem; B deixa de receber posições                              | NOT EXECUTED |
+| 2     | A: entrar com outra conta de teste                              | Nenhum compartilhamento da conta anterior continua; nenhuma coleta até ação explícita | NOT EXECUTED |
+| 3     | A: SOS discreto configurado; abrir o app depois do logout/login | Nenhuma localização inicia sozinha; o SOS discreto só liga localização se acionado    | NOT EXECUTED |
+
+### EXPO-PATCH-ANDROID-04 — push: registro, recuperação e toque
+
+| Passo | Ação                                                                             | Esperado                                                                                            | AF           |
+| ----- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------------ |
+| 1     | B: instalação limpa, **sem internet** no primeiro login; depois ligar a internet | O registro do push se recupera **sem reiniciar o app** (nova tentativa ao voltar ao primeiro plano) | NOT EXECUTED |
+| 2     | A: acionar SOS com B de tela bloqueada                                           | B recebe o push no canal de emergência, com som/vibração, sem coordenadas no texto                  | NOT EXECUTED |
+| 3     | B: tocar no push com o app **fechado** (cold start)                              | Abre os detalhes **do mesmo** alerta, uma vez só (sem navegar duas vezes)                           | NOT EXECUTED |
+| 4     | B: tocar no push com o app em segundo plano                                      | Abre os detalhes do alerta, uma vez só                                                              | NOT EXECUTED |
+| 5     | B: depois do passo 3, voltar à Home e reabrir o app                              | **Não** reabre o alerta antigo sozinho                                                              | NOT EXECUTED |
+
+### EXPO-PATCH-ANDROID-05 — atualização do app, ANR e bateria
+
+| Passo | Ação                                                                                                             | Esperado                                                                                         | AF           |
+| ----- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------ |
+| 1     | **Ambiente isolado, mesma assinatura:** com 0.1.0 (6) instalado e compartilhando, instalar o build novo por cima | Nenhum ANR "startForegroundService() did not then call startForeground()"; nenhum crash ao abrir | NOT EXECUTED |
+| 2     | Abrir o app atualizado                                                                                           | Compartilhamento anterior **não** continua sozinho; nada coleta até ação explícita               | NOT EXECUTED |
+| 3     | Trajeto de 30 min com tela bloqueada, bateria acima de 50 %                                                      | Consumo anotado e comparado ao build anterior; sem aquecimento anormal                           | NOT EXECUTED |
+| 4     | Conferir `adb logcat` de todos os roteiros                                                                       | Nenhum `FATAL EXCEPTION`, ANR, coordenada, token ou e-mail                                       | NOT EXECUTED |
+
+Automação relacionada (não substitui o aparelho): `background-location.test.ts`
+(opções do serviço, desligar no meio do start, órfão desligado),
+`LiveLocationLifecycle.test.tsx`, `device-registration.test.ts` e
+`notifications.service.test.ts`. Acompanhamento: issue #75.
+
 ## Registro de execução
 
 | Data | Aparelho / SO | Build (profile, versionCode) | Executor | Itens PASS | Itens FAIL | Observações |

@@ -146,6 +146,36 @@ describe("Stream de localização do sistema operacional", () => {
     expect(stopUpdates).toHaveBeenCalledWith(LIVE_LOCATION_TASK);
   });
 
+  it("desligar no meio do start: o stop roda depois do start e nada fica ligado", async () => {
+    // Issue #75 (expo-location 57.0.23 corrige o serviço que ficava ligado
+    // quando o stop vinha milissegundos depois do start). Do lado do app, a
+    // fila de transições garante a ordem start → stop.
+    let finishStart: () => void = () => undefined;
+    startUpdates.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishStart = resolve;
+        }),
+    );
+    const subscribing = subscribeLocationUpdates(jest.fn());
+    // Logout/encerramento de sessão enquanto o SO ainda está iniciando.
+    const stopping = stopAllLocationUpdates();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(stopUpdates).not.toHaveBeenCalled();
+
+    hasStarted.mockResolvedValue(true);
+    finishStart();
+    await subscribing;
+    await stopping;
+
+    expect(stopUpdates).toHaveBeenCalledTimes(1);
+    expect(startUpdates.mock.invocationCallOrder[0]).toBeLessThan(
+      stopUpdates.mock.invocationCallOrder[0]!,
+    );
+    expect(activeListenerCount()).toBe(0);
+  });
+
   it("falha ao iniciar não deixa assinante pendurado", async () => {
     startUpdates.mockRejectedValueOnce(new Error("sem permissão"));
     await expect(subscribeLocationUpdates(jest.fn())).rejects.toThrow("sem permissão");
