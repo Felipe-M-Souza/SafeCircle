@@ -10,6 +10,7 @@ import {
   decodeAccessToken,
   registerUser,
   sessionIdOf,
+  signRawTestToken,
   signTestAccessToken,
 } from "../helpers/auth.js";
 import { drainOutbox } from "../helpers/outbox.js";
@@ -364,9 +365,32 @@ describe("JWT: algoritmo e claims", () => {
 
   it("claims obrigatórias ausentes ou malformadas são recusadas", async () => {
     const user = await registerUser(app);
-    // Sem iss/aud (assinado direto, sem os padrões).
-    const bare = app.jwt.sign({ sub: user.userId, sid: sessionIdOf(user) }, { expiresIn: "5m" });
-    expect((await me(app, bare)).statusCode).toBe(401);
+    const sid = sessionIdOf(user);
+    const now = Math.floor(Date.now() / 1000);
+    const valid = {
+      sub: user.userId,
+      sid,
+      iat: now,
+      exp: now + 300,
+      iss: "safecircle",
+      aud: "safecircle-app",
+    };
+    // Controle: as mesmas claims, bem formadas, passam (o segredo é o certo).
+    expect((await me(app, signRawTestToken(valid))).statusCode).toBe(200);
+    // Sem iss/aud. Montado à mão: o `app.jwt.sign` mescla os padrões.
+    const { iss: _iss, aud: _aud, ...bare } = valid;
+    expect((await me(app, signRawTestToken(bare))).statusCode).toBe(401);
+    // Emissor ou audiência de outro sistema.
+    expect((await me(app, signRawTestToken({ ...valid, iss: "outro" }))).statusCode).toBe(401);
+    expect((await me(app, signRawTestToken({ ...valid, aud: "outro" }))).statusCode).toBe(401);
+    // Sem iat (GHSA-x937-hj6v-793p: cache do verificador aceitava expirado sem iat).
+    const { iat: _iat, ...noIat } = valid;
+    expect((await me(app, signRawTestToken(noIat))).statusCode).toBe(401);
+    expect((await me(app, signRawTestToken({ ...noIat, exp: now - 60 }))).statusCode).toBe(401);
+    // Expirado (além da tolerância de relógio).
+    expect(
+      (await me(app, signRawTestToken({ ...valid, iat: now - 600, exp: now - 300 }))).statusCode,
+    ).toBe(401);
     // Sem sid.
     const noSid = app.jwt.sign({ sub: user.userId } as unknown as { sub: string; sid: string }, {
       expiresIn: "5m",

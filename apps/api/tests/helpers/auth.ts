@@ -1,5 +1,7 @@
+import { createHmac } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { JWT_AUDIENCE, JWT_ISSUER } from "../../src/plugins/auth.js";
+import { loadEnv } from "../../src/config/env.js";
+import { JWT_ALGORITHM, JWT_AUDIENCE, JWT_ISSUER } from "../../src/plugins/auth.js";
 
 export interface TestUser {
   userId: string;
@@ -61,8 +63,8 @@ export function sessionIdOf(user: TestUser): string {
 
 /**
  * Assina um access token de teste com o emissor e a audiência da API.
- * Passar opções por chamada ao `app.jwt.sign` descarta os padrões de `iss`/`aud`,
- * e a Phase 11 exige essas claims — por isso o helper as reinjeta.
+ * Desde o `@fastify/jwt` 10.2.x as opções por chamada são MESCLADAS aos padrões
+ * (antes os substituíam); o helper continua explícito para não depender disso.
  */
 export function signTestAccessToken(
   app: FastifyInstance,
@@ -74,4 +76,20 @@ export function signTestAccessToken(
     iss: options.iss ?? JWT_ISSUER,
     aud: options.aud ?? JWT_AUDIENCE,
   });
+}
+
+/**
+ * Monta um JWT HS256 com EXATAMENTE as claims dadas, com o segredo de teste,
+ * sem passar pelo `app.jwt.sign` (que mescla `iss`/`aud`/`exp`/`iat` padrão).
+ * Serve para provar que a VERIFICAÇÃO recusa tokens bem assinados mas com
+ * claims ausentes ou erradas.
+ */
+export function signRawTestToken(claims: Record<string, unknown>): string {
+  const b64 = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const head = b64({ alg: JWT_ALGORITHM, typ: "JWT" });
+  const body = b64(claims);
+  const signature = createHmac("sha256", loadEnv(process.env).jwtAccessSecret)
+    .update(`${head}.${body}`)
+    .digest("base64url");
+  return `${head}.${body}.${signature}`;
 }
