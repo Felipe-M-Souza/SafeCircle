@@ -127,6 +127,13 @@
       "when": 1798417265531,
       "tag": "0017_push_deliveries",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798475208112,
+      "tag": "0018_sos_notification_status",
+      "breakpoints": true
     }
   ]
 }

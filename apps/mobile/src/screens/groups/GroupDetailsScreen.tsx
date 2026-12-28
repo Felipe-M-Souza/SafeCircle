@@ -9,6 +9,7 @@ import { type GroupInvitation, type GroupMember, type GroupSummary } from "../..
 import { colors } from "../../theme/colors";
 import type { Nav } from "../../navigation/types";
 import { PersonName } from "../../components/PersonName";
+import { GroupNotificationReadinessNotice } from "../../components/GroupNotificationReadinessNotice";
 
 interface Confirm {
   message: string;
@@ -97,6 +98,7 @@ export function GroupDetailsScreen({
       <Text style={styles.subtitle}>
         {t.membersTitle(group.memberCount)} · {strings.roles[group.role]}
       </Text>
+      <GroupNotificationReadinessNotice readiness={group.notificationReadiness} />
 
       <Pressable
         style={styles.secondaryButton}

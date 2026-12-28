@@ -21,6 +21,10 @@ import { handleAuditEvent } from "./audit.handler.js";
 import { handleEmailEvent } from "./email.handler.js";
 import { handlePushEvent } from "./push.handler.js";
 import { handleRealtimeEvent } from "./realtime.handler.js";
+import {
+  countEligibleMembers,
+  setNotificationStatus,
+} from "../../modules/alerts/notification-status.service.js";
 
 /**
  * Despacho de eventos da outbox (Phase 10).
@@ -61,7 +65,8 @@ export interface HandlerDependencies {
  * Evento encerrado SEM entrega (expirou ou foi para DEAD). Para o reforço de
  * SOS (ADR 0019), registra o descarte da etapa e avisa os apps por realtime —
  * senão a tela, que não faz polling, continuaria mostrando "na fila". Os outros
- * tipos não têm estado de domínio a atualizar. Melhor esforço: quem chama
+ * SOS (issue #82) passa a FAILED. Os outros tipos não têm estado de domínio a
+ * atualizar. Melhor esforço: quem chama
  * captura erros para nunca travar o worker; se falhar, a reconciliação
  * periódica (issue #62) grava o mesmo descarte depois.
  *
@@ -73,6 +78,28 @@ export async function finalizeUndeliveredOutboxEvent(
   event: OutboxEvent,
   reason: "expired" | "dead",
 ): Promise<void> {
+  if (event.eventType === "PUSH_ALERT_CREATED") {
+    // Issue #82 (ADR 0024): tentativas esgotadas sem nenhum aparelho aceito.
+    // FORWARDED nunca regride, então um evento que já tinha sido aceito em
+    // parte (ADR 0023) e depois esgotou continua encaminhado.
+    const parsed = pushPayloadSchema.safeParse(event.payload);
+    if (!parsed.success) return;
+    await setNotificationStatus(
+      deps,
+      {
+        alertId: parsed.data.resourceId,
+        creatorUserId: parsed.data.actorUserId,
+        status: "FAILED",
+        eligibleMembers: await countEligibleMembers(
+          deps.db,
+          parsed.data.groupId,
+          parsed.data.actorUserId,
+        ),
+      },
+      { outboxEventId: event.id, reason },
+    );
+    return;
+  }
   if (event.eventType !== "PUSH_ALERT_ESCALATION") return;
   const parsed = pushPayloadSchema.safeParse(event.payload);
   if (!parsed.success) return;

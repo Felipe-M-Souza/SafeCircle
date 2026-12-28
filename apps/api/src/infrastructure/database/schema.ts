@@ -434,6 +434,37 @@ export const alertEscalationSteps = pgTable(
   ],
 );
 
+/**
+ * Encaminhamento das notificações de um SOS (issue #82, ADR 0024). Separado do
+ * alerta: o SOS existe com ou sem destinatários, e falhar ao gravar este estado
+ * nunca desfaz nem atrasa o alerta.
+ *
+ * - PENDING: na fila da outbox.
+ * - NO_ELIGIBLE_RECIPIENTS: nenhum outro membro com aparelho ativo (ou todos
+ *   os tokens recusados como inválidos).
+ * - FORWARDED: o serviço de push aceitou para ao menos um aparelho. NÃO é
+ *   entrega nem leitura: só a confirmação de um membro prova que alguém viu.
+ * - FAILED: tentativas esgotadas sem nenhum aparelho aceito.
+ *
+ * Guarda só totais (`eligible_members` = pessoas, não aparelhos): nunca token,
+ * aparelho ou identidade. Alertas anteriores ao recurso não têm linha.
+ */
+export const alertNotificationStatus = pgEnum("alert_notification_status", [
+  "PENDING",
+  "NO_ELIGIBLE_RECIPIENTS",
+  "FORWARDED",
+  "FAILED",
+]);
+
+export const alertNotificationStatuses = pgTable("alert_notification_statuses", {
+  alertId: uuid("alert_id")
+    .primaryKey()
+    .references(() => emergencyAlerts.id, { onDelete: "cascade" }),
+  status: alertNotificationStatus("status").notNull().default("PENDING"),
+  eligibleMembers: integer("eligible_members").notNull().default(0),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 // ------------------------------------------------------------------
 // Phase 6 — Localização ao Vivo
 // ------------------------------------------------------------------
@@ -1278,6 +1309,7 @@ export type IdempotencyKey = typeof idempotencyKeys.$inferSelect;
 export type AlertStatus = (typeof alertStatus.enumValues)[number];
 export type AlertActivationMode = (typeof alertActivationMode.enumValues)[number];
 export type AlertEscalationStepStatus = (typeof alertEscalationStepStatus.enumValues)[number];
+export type AlertNotificationStatus = (typeof alertNotificationStatus.enumValues)[number];
 export type PushDevice = typeof pushDevices.$inferSelect;
 export type PushPlatform = (typeof pushPlatform.enumValues)[number];
 export type AlertAcknowledgement = typeof alertAcknowledgements.$inferSelect;

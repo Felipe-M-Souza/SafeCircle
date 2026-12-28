@@ -14,6 +14,7 @@ import {
 } from "../../lib/api";
 import { formatTime } from "../../lib/time";
 import { AlertEscalationSection } from "../../components/AlertEscalationSection";
+import { AlertNotificationStatusSection } from "../../components/AlertNotificationStatusSection";
 import { DeviceStatusSection } from "../../components/DeviceStatusSection";
 import { isLiveLocationEvent, type RealtimeEvent } from "../../realtime/events";
 import { useRealtimeEvents } from "../../realtime/RealtimeProvider";
@@ -225,6 +226,15 @@ export function AlertDetailsScreen({
           <Row label={t.cancelledAt} value={formatTime(alert.cancelledAt)} />
         ) : null}
       </View>
+
+      {/* Issue #82: só quem pediu ajuda, e só com o alerta ativo. API antiga ou
+          alerta anterior ao recurso (sem o campo) não mostram nada. */}
+      {isCreator && isActive && alert.notificationStatus ? (
+        <AlertNotificationStatusSection
+          status={alert.notificationStatus}
+          discreet={alert.activationMode === "DISCREET"}
+        />
+      ) : null}
 
       {alert.escalation ? <AlertEscalationSection escalation={alert.escalation} /> : null}
 

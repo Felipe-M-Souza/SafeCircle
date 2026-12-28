@@ -151,6 +151,17 @@ Push **nunca** deve tornar a API not-ready: uma falha de push não bloqueia SOS.
 Sucesso parcial de um lote repete o evento **só para quem falhou** (ADR 0023).
 Exceção: o reforço de SOS, coberto pela etapa seguinte do escalonamento.
 
+**SOS sem ninguém para avisar** (ADR 0024, issue #82): o log
+`sos_no_eligible_recipients` e `safecircle_sos_notification_status_total`
+(`NO_ELIGIBLE_RECIPIENTS`, `FAILED`) mostram SOS que o grupo não pôde receber.
+O alerta continua ativo e quem pediu ajuda vê o aviso com o atalho para ligar.
+Não há reenvio automático.
+
+```sql
+SELECT status, count(*) FROM alert_notification_statuses
+ WHERE updated_at > now() - interval '1 day' GROUP BY 1;
+```
+
 ---
 
 ## 5. Scheduler parado

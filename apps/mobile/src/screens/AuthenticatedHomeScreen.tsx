@@ -26,6 +26,7 @@ import { isAlertEvent, type RealtimeEvent } from "../realtime/events";
 import { useRealtimeEvents } from "../realtime/RealtimeProvider";
 import { colors } from "../theme/colors";
 import type { Nav } from "../navigation/types";
+import { GroupNotificationReadinessNotice } from "../components/GroupNotificationReadinessNotice";
 
 type ActivationPhase = "idle" | "locating" | "sending";
 
@@ -298,6 +299,7 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
           })}
         </View>
         {groups.length > 1 ? <Text style={styles.muted}>{t.chooseGroupHint}</Text> : null}
+        <GroupNotificationReadinessNotice readiness={selectedGroup?.notificationReadiness} />
 
         {ownActiveAlert && ownActiveAlert.activationMode === "DISCREET" ? (
           // Discreto: cartão neutro, sem cor de emergência nem a palavra "alerta".

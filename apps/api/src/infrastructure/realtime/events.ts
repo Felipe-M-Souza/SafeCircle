@@ -44,6 +44,9 @@ export interface RealtimeEventDataMap {
   // horário ou estado. Exatamente um de alertId/journeyId. Clientes antigos
   // ignoram o tipo.
   ACTIVITY_DEVICE_STATUS_UPDATED: { alertId?: string; journeyId?: string; groupId: string };
+  // Encaminhamento das notificações do SOS (ADR 0024): só para quem criou o
+  // alerta e só com o ID — o estado vem do REST. Clientes antigos ignoram.
+  ALERT_NOTIFICATION_STATUS_CHANGED: { alertId: string };
 }
 
 export type RealtimeEventType = keyof RealtimeEventDataMap;
