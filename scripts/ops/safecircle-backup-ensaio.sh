@@ -214,15 +214,16 @@ construir "$SHA_ANTIGO" safecircle-ensaio:antiga
 construir "$SHA_CANDIDATO" safecircle-ensaio:candidata
 diz "Antiga ($SHA_ANTIGO) e candidata (${SHA_CANDIDATO:0:7}) construídas pelo Dockerfile do projeto"
 
-ambiente_api() {
-  echo "-e NODE_ENV=development -e HOST=127.0.0.1 -e PORT=3000 -e RATE_LIMIT_PROFILE=relaxed"
-  echo "-e SCHEDULER_POLL_INTERVAL_MS=1000 -e OUTBOX_POLL_INTERVAL_MS=100"
-  echo "-e PUSH_PROVIDER=noop -e EMAIL_PROVIDER=noop"
-  echo "-e DATABASE_URL=postgres://postgres@127.0.0.1:5432/$1"
+ambiente_api() { # $1 = banco; preenche AMB
+  AMB=(-e NODE_ENV=development -e HOST=127.0.0.1 -e PORT=3000 -e RATE_LIMIT_PROFILE=relaxed
+    -e SCHEDULER_POLL_INTERVAL_MS=1000 -e OUTBOX_POLL_INTERVAL_MS=100
+    -e PUSH_PROVIDER=noop -e EMAIL_PROVIDER=noop
+    -e "DATABASE_URL=postgres://postgres@127.0.0.1:5432/$1")
 }
 # O migrador real da candidata, na mesma transação única que o deploy usaria.
 INICIO=$SECONDS
-docker run --rm --network "container:$PG" $(ambiente_api migrado) safecircle-ensaio:candidata \
+ambiente_api migrado
+docker run --rm --network "container:$PG" "${AMB[@]}" safecircle-ensaio:candidata \
   node dist/scripts/migrate.js >/dev/null || falha "o migrador da candidata falhou na cópia."
 diz "Migrador real da candidata: 0012 a 0017 em uma transação, $((SECONDS - INICIO)) s com a subida do contêiner"
 [ "$(copia migrado -c 'select count(*) from drizzle.__drizzle_migrations')" = 18 ] || falha "histórico inesperado após migrar."
@@ -371,10 +372,10 @@ JS
 FALHAS=0
 subir() { # $1 = antiga|candidata, $2 = banco
   docker rm -f "$API" >/dev/null 2>&1 || true
-  local extra=""
-  [ "$1" = candidata ] && extra="-e PROFILE_PHOTOS_ENABLED=true"
+  ambiente_api "$2"
+  if [ "$1" = candidata ]; then AMB+=(-e PROFILE_PHOTOS_ENABLED=true); fi
   # Só o servidor: o comando padrão da imagem também aplicaria migrations.
-  docker run -d --name "$API" --network "container:$PG" $(ambiente_api "$2") $extra \
+  docker run -d --name "$API" --network "container:$PG" "${AMB[@]}" \
     "safecircle-ensaio:$1" node dist/server.js >/dev/null
   for _ in $(seq 60); do
     docker exec "$API" wget -qO- http://127.0.0.1:3000/ready >/dev/null 2>&1 && return 0
