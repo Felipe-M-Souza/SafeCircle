@@ -23,6 +23,7 @@ import {
 import {
   dispatchPush,
   loadGroupRecipientTokens,
+  type PushDispatchSummary,
 } from "../../modules/notifications/push-dispatch.js";
 import { loadJourneyPushRecipients } from "../../modules/journeys/journey-audience.js";
 import {
@@ -164,6 +165,11 @@ async function buildInvitationMessages(
   );
 }
 
+/** Vale repetir? Só se alguém falhou e a repetição não duplicar quem recebeu. */
+function shouldRetry(summary: PushDispatchSummary): boolean {
+  return summary.failed > 0 && (summary.sent === 0 || summary.retrySafe);
+}
+
 export async function handlePushEvent(
   ctx: OutboxHandlerContext,
   eventType: PushEventType,
@@ -180,8 +186,9 @@ export async function handlePushEvent(
       messages,
       { outboxEventId: ctx.eventId, groupId: payload.groupId },
       DESCRIPTIONS[eventType],
+      ctx.eventId,
     );
-    if (summary.sent === 0 && summary.failed > 0) return transient("PUSH_PROVIDER_FAILED");
+    if (shouldRetry(summary)) return transient("PUSH_PROVIDER_FAILED");
     return success;
   }
 
@@ -271,6 +278,7 @@ export async function handlePushEvent(
     messages,
     { outboxEventId: ctx.eventId, groupId: payload.groupId },
     DESCRIPTIONS[eventType],
+    ctx.eventId,
   );
 
   // Provedor totalmente indisponível: transitório, vale a pena tentar de novo.
@@ -302,6 +310,9 @@ export async function handlePushEvent(
       "dispatched",
     );
   }
-  // Sucesso total ou parcial: reenviar o lote inteiro duplicaria quem recebeu.
+  // Sucesso parcial: a repetição só alcança quem falhou (ADR 0023). O reforço
+  // de SOS fica de fora: a etapa já foi marcada como despachada, e a próxima
+  // etapa do escalonamento cobre quem falhou.
+  if (escalationStep === null && shouldRetry(summary)) return transient("PUSH_PROVIDER_FAILED");
   return success;
 }

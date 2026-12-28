@@ -16,6 +16,7 @@ import {
   deleteExpiredJourneys,
 } from "../modules/journeys/journeys.service.js";
 import { deleteExpiredOutboxEvents } from "../outbox/outbox.service.js";
+import { deleteExpiredPushDeliveries } from "../modules/notifications/push-deliveries.service.js";
 import { deleteExpiredDeviceStatusData } from "../modules/device-status/device-status.service.js";
 import {
   AUTH_SESSION_RETENTION_DAYS,
@@ -83,6 +84,11 @@ export const CLEANUP_STEPS: CleanupStep[] = [
       const summary = await deleteExpiredOutboxEvents(db, now);
       return { ...summary };
     },
+  },
+  {
+    // ADR 0023: 30 dias após o envio, como os eventos processados da outbox.
+    name: "entregas_push",
+    run: async (db, now) => ({ pushDeliveries: await deleteExpiredPushDeliveries(db, now) }),
   },
   {
     name: "autenticacao",

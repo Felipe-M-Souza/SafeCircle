@@ -132,10 +132,24 @@ grep '"event":"push_dispatch_failed"' /var/log/safecircle/api.log
    - **Ninguém registrado**: `recipients: 0` no evento
      `push_dispatch_completed` — não é falha.
 
+   - **Credencial recusada** (`push_credentials_rejected`): a Expo aceitou, mas o
+     FCM/APNs recusou. **Nenhum push está chegando.** Confira a chave FCM V1 em
+     expo.dev → projeto → Credentials. Prioridade máxima.
+   - **Recibo com erro** (`push_receipt_failed`): veja `errorCode` e
+     `safecircle_push_receipts_total` (`failed`, `unknown`).
+
+`push_dispatch_completed` com `sent` quer dizer **aceito pela Expo**, não
+entregue. O desfecho está em `push_deliveries` (ADR 0023):
+
+```sql
+SELECT status, error_code, count(*) FROM push_deliveries
+ WHERE accepted_at > now() - interval '1 day' GROUP BY 1, 2;
+```
+
 Push **nunca** deve tornar a API not-ready: uma falha de push não bloqueia SOS.
 
-Sucesso parcial de um lote **não** gera reenvio: reenviar o lote inteiro por
-causa de um token duplicaria a notificação de quem já recebeu.
+Sucesso parcial de um lote repete o evento **só para quem falhou** (ADR 0023).
+Exceção: o reforço de SOS, coberto pela etapa seguinte do escalonamento.
 
 ---
 
