@@ -230,6 +230,23 @@ export const pushFailuresTotal = register(
   }),
 );
 
+/** `result`: provider_accepted | failed | invalid_token | unknown. */
+export const pushReceiptsTotal = register(
+  new Counter({
+    name: `${METRICS_PREFIX}push_receipts_total`,
+    help: "Recibos de push resolvidos, por tipo de mensagem e resultado.",
+    labelNames: ["message_type", "result"] as const,
+  }),
+);
+
+/** Qualquer valor acima de zero = push parado para todo mundo. */
+export const pushCredentialErrorsTotal = register(
+  new Counter({
+    name: `${METRICS_PREFIX}push_credential_errors_total`,
+    help: "Recibos recusados por credencial do FCM/APNs inválida ou trocada.",
+  }),
+);
+
 export const pushDuration = register(
   new Histogram({
     name: `${METRICS_PREFIX}push_duration_seconds`,

@@ -3,6 +3,8 @@ import type { FastifyBaseLogger } from "fastify";
 import type { Database } from "../../infrastructure/database/client.js";
 import { groupMemberships, pushDevices } from "../../infrastructure/database/schema.js";
 import type { PushMessage, PushProvider } from "../../infrastructure/push/push-provider.js";
+import { loadDeliveredFingerprints, recordAcceptedDeliveries } from "./push-deliveries.service.js";
+import { fingerprintToken } from "../../infrastructure/push/push-provider.js";
 import {
   pushDispatchTotal,
   pushDuration,
@@ -19,6 +21,8 @@ import {
  *   grupo, excluindo um usuário (o autor), deduplicados por token.
  * - Tokens definitivamente inválidos (DeviceNotRegistered) são desativados;
  *   erros transitórios mantêm o token. Logs só com contagens — nunca tokens.
+ * - `sent` = aceito pela Expo. A aceitação pelo FCM/APNs vem depois, no recibo
+ *   (push-receipts.service, ADR 0023).
  */
 export interface PushDispatchContext {
   db: Database;
@@ -31,6 +35,13 @@ export interface PushDispatchSummary {
   sent: number;
   failed: number;
   invalidToken: number;
+  /**
+   * Quem foi aceito ficou registrado, então repetir o evento só alcança quem
+   * falhou. `false` = repetir poderia duplicar a notificação.
+   */
+  retrySafe: boolean;
+  /** Aparelhos que já tinham aceitado este mesmo evento em tentativa anterior. */
+  alreadyAccepted: number;
 }
 
 export async function loadGroupRecipientTokens(
@@ -51,15 +62,26 @@ export async function loadGroupRecipientTokens(
 
 export async function dispatchPush(
   ctx: PushDispatchContext,
-  messages: PushMessage[],
+  allMessages: PushMessage[],
   logContext: Record<string, unknown>,
   description: string,
+  /** Evento da outbox: liga a entrega ao recibo e evita reenvio na repetição. */
+  outboxEventId?: string,
 ): Promise<PushDispatchSummary> {
+  // Repetição do mesmo evento: quem já teve a mensagem aceita fica de fora.
+  // Falha nesta leitura propaga ANTES do envio, para não duplicar às cegas.
+  const delivered = outboxEventId
+    ? await loadDeliveredFingerprints(ctx.db, outboxEventId)
+    : new Set<string>();
+  const messages = allMessages.filter((message) => !delivered.has(fingerprintToken(message.to)));
+
   const summary: PushDispatchSummary = {
     recipients: messages.length,
     sent: 0,
     failed: 0,
     invalidToken: 0,
+    retrySafe: outboxEventId !== undefined,
+    alreadyAccepted: delivered.size,
   };
   // Tipo derivado do payload de navegação (conjunto controlado), nunca do token.
   const messageType = safeLabel(messages[0]?.data?.type, "unknown");
@@ -109,6 +131,19 @@ export async function dispatchPush(
     }
   }
 
+  // Antes de qualquer outra escrita: é o que protege contra duplicidade.
+  if (outboxEventId && summary.sent > 0) {
+    try {
+      await recordAcceptedDeliveries(ctx.db, outboxEventId, messageType, results);
+    } catch (error) {
+      summary.retrySafe = false;
+      ctx.log.error(
+        { event: "push_delivery_record_failed", err: error, ...logContext, messageType },
+        "Push aceito, mas o registro da entrega falhou (sem recibo e sem repetição)",
+      );
+    }
+  }
+
   if (invalidTokens.length > 0) {
     await ctx.db
       .update(pushDevices)
@@ -139,7 +174,7 @@ export async function dispatchPush(
 
   ctx.log.info(
     { event: "push_dispatch_completed", ...logContext, messageType, ...summary },
-    `Push processado: ${description}`,
+    `Push aceito pelo serviço de envio (recibo pendente): ${description}`,
   );
   return summary;
 }

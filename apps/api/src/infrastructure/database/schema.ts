@@ -1000,6 +1000,61 @@ export const outboxEvents = pgTable(
 );
 
 // ------------------------------------------------------------------
+// Entregas de push e recibos (ADR 0023)
+// ------------------------------------------------------------------
+
+/**
+ * ACCEPTED = a Expo aceitou (ticket). PROVIDER_ACCEPTED = o FCM/APNs aceitou
+ * (recibo). FAILED = o recibo trouxe erro. UNKNOWN = o recibo nunca apareceu.
+ * Nenhum deles prova que o aparelho mostrou a notificação.
+ */
+export const pushDeliveryStatus = pgEnum("push_delivery_status", [
+  "ACCEPTED",
+  "PROVIDER_ACCEPTED",
+  "FAILED",
+  "UNKNOWN",
+]);
+
+/**
+ * Uma linha por aparelho que teve a mensagem aceita pela Expo. Serve para
+ * consultar o recibo e para não reenviar a quem já foi atendido no mesmo
+ * evento. O token não é copiado: só a impressão digital truncada. Some junto
+ * com o aparelho (FK ON DELETE CASCADE) e, portanto, com a conta.
+ */
+export const pushDeliveries = pgTable(
+  "push_deliveries",
+  {
+    id: uuid("id")
+      .primaryKey()
+      .default(sql`gen_random_uuid()`),
+    // Sem FK: a retenção da outbox não pode travar nem apagar a entrega.
+    outboxEventId: uuid("outbox_event_id").notNull(),
+    pushDeviceId: uuid("push_device_id")
+      .notNull()
+      .references(() => pushDevices.id, { onDelete: "cascade" }),
+    tokenFingerprint: text("token_fingerprint").notNull(),
+    messageType: text("message_type").notNull(),
+    ticketId: text("ticket_id"),
+    status: pushDeliveryStatus("status").notNull().default("ACCEPTED"),
+    errorCode: text("error_code"),
+    receiptAttempts: integer("receipt_attempts").notNull().default(0),
+    // Nulo = sem recibo a consultar (já resolvida ou sem ticket).
+    nextCheckAt: timestamp("next_check_at", { withTimezone: true }),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }).notNull(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("push_deliveries_event_token_unique").on(
+      table.outboxEventId,
+      table.tokenFingerprint,
+    ),
+    index("push_deliveries_push_device_id_idx").on(table.pushDeviceId),
+    index("push_deliveries_next_check_at_idx").on(table.nextCheckAt),
+    index("push_deliveries_accepted_at_idx").on(table.acceptedAt),
+  ],
+);
+
+// ------------------------------------------------------------------
 // Foto de perfil v1 (ADR 0022)
 // ------------------------------------------------------------------
 

@@ -3,6 +3,7 @@ import type {
   PushDeliveryStatus,
   PushMessage,
   PushProvider,
+  PushReceipt,
 } from "./push-provider.js";
 
 /**
@@ -20,6 +21,13 @@ export class FakePushProvider implements PushProvider {
     string,
     { status: PushDeliveryStatus; error?: string }
   >();
+
+  private readonly receiptsByToken = new Map<string, Omit<PushReceipt, "ticketId">>();
+  private readonly tokenByTicket = new Map<string, string>();
+  private failNextReceiptsWith: Error | null = null;
+  private ticketCounter = 0;
+  /** Consultas de recibo recebidas (ids por chamada). */
+  readonly receiptRequests: string[][] = [];
 
   /** Todas as mensagens enviadas, em ordem. */
   get messages(): PushMessage[] {
@@ -41,7 +49,34 @@ export class FakePushProvider implements PushProvider {
     this.resultsByToken.set(token, { status, error });
   }
 
+  /** Define o recibo do token. Sem definição, o recibo ainda não existe. */
+  setReceipt(token: string, status: PushReceipt["status"], error?: string): void {
+    this.receiptsByToken.set(token, { status, ...(error ? { error } : {}) });
+  }
+
+  /** A próxima consulta de recibos lança este erro. */
+  failNextReceipts(error: Error = new Error("Recibos indisponíveis.")): void {
+    this.failNextReceiptsWith = error;
+  }
+
+  async getReceipts(ticketIds: string[]): Promise<PushReceipt[]> {
+    this.receiptRequests.push([...ticketIds]);
+    if (this.failNextReceiptsWith) {
+      const error = this.failNextReceiptsWith;
+      this.failNextReceiptsWith = null;
+      throw error;
+    }
+    return ticketIds.flatMap((ticketId) => {
+      const receipt = this.receiptsByToken.get(this.tokenByTicket.get(ticketId) ?? "");
+      return receipt ? [{ ticketId, ...receipt }] : [];
+    });
+  }
+
   reset(): void {
+    this.receiptsByToken.clear();
+    this.tokenByTicket.clear();
+    this.receiptRequests.length = 0;
+    this.failNextReceiptsWith = null;
     this.batches.length = 0;
     this.failNextWith = null;
     this.resultsByToken.clear();
@@ -56,9 +91,13 @@ export class FakePushProvider implements PushProvider {
     this.batches.push(messages.map((message) => ({ ...message })));
     return messages.map((message) => {
       const configured = this.resultsByToken.get(message.to);
-      return configured
-        ? { to: message.to, status: configured.status, error: configured.error }
-        : { to: message.to, status: "sent" };
+      if (configured && configured.status !== "sent") {
+        return { to: message.to, status: configured.status, error: configured.error };
+      }
+      this.ticketCounter += 1;
+      const ticketId = `fake-ticket-${this.ticketCounter}`;
+      this.tokenByTicket.set(ticketId, message.to);
+      return { to: message.to, status: "sent", ticketId };
     });
   }
 }

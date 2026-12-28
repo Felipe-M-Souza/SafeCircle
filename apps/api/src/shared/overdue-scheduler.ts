@@ -34,7 +34,12 @@ export interface OverdueSchedulerOptions<T> {
   label: string;
   /** Identificador do scheduler nas métricas (conjunto controlado). */
   metricName:
-    "checkins" | "journeys" | "sos_escalation" | "sos_escalation_reconciliation" | "device_status";
+    | "checkins"
+    | "journeys"
+    | "sos_escalation"
+    | "sos_escalation_reconciliation"
+    | "device_status"
+    | "push_receipts";
   intervalMs?: number;
   batchSize?: number;
   now?: Clock;

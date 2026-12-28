@@ -786,20 +786,24 @@ describe("Entrega a todos os grupos, uma vez por pessoa", () => {
     const journey = await created(w.ana, [w.A, w.B]);
     await expireJourney(cleaner.sql, journey.id);
     await app.journeyScheduler.runOnce();
+    for (const device of [eva, bia]) push.setResult(device.token, "failed", "Timeout");
     await drainOutbox(app);
     push.reset();
-    // Reenvio do mesmo evento (como após falha transitória).
-    await cleaner.sql`
-      UPDATE outbox_events SET status = 'PENDING', processed_at = NULL, available_at = now() - interval '1 second'
+
+    const reopen = () => cleaner.sql`
+      UPDATE outbox_events
+         SET status = 'PENDING', processed_at = NULL, available_at = now() - interval '1 second'
        WHERE event_type = 'PUSH_JOURNEY_OVERDUE'`;
-    push.failNext();
-    await drainOutbox(app);
-    expect(push.messages).toHaveLength(0);
-    await cleaner.sql`
-      UPDATE outbox_events SET available_at = now() - interval '1 second'
-       WHERE event_type = 'PUSH_JOURNEY_OVERDUE' AND status <> 'PROCESSED'`;
+    await reopen();
     await drainOutbox(app);
     expect(push.messages.map((m) => m.to).sort()).toEqual([bia.token, eva.token].sort());
+
+    // Evento já aceito e processado de novo (ex.: lease recuperado): ninguém
+    // recebe duas vezes (ADR 0023).
+    push.reset();
+    await reopen();
+    await drainOutbox(app);
+    expect(push.messages).toHaveLength(0);
   });
 
   it("revalida na entrega: quem saiu de todos os grupos do trajeto antes do envio não recebe", async () => {
