@@ -9,6 +9,7 @@
  * Uso: node scripts/android-permissions-check.mjs <manifest> [<manifest-base>]
  */
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const [manifestPath, basePath] = process.argv.slice(2);
 if (!manifestPath) {
@@ -16,14 +17,20 @@ if (!manifestPath) {
   process.exit(2);
 }
 
+// Comentários casam na primeira alternativa e saem sem nome capturado.
+const COMMENT_OR_PERMISSION =
+  /<!--[\s\S]*?-->|<uses-permission(?:-sdk-23)?\b[^>]*?android:name="([^"]+)"/g;
+
 function permissionsOf(path) {
-  const xml = readFileSync(path, "utf8").replace(/<!--[\s\S]*?-->/g, "");
-  const names = [...xml.matchAll(/<uses-permission(?:-sdk-23)?\b[^>]*?android:name="([^"]+)"/g)];
-  return [...new Set(names.map((match) => match[1]))].sort();
+  const names = [...readFileSync(path, "utf8").matchAll(COMMENT_OR_PERMISSION)]
+    .map((match) => match[1])
+    .filter(Boolean);
+  return [...new Set(names)].sort();
 }
 
 const diff = (a, b) => a.filter((item) => !b.includes(item));
-const list = (items) => (items.length ? items.map((item) => `  ${item}`).join("\n") : "  (nenhuma)");
+const list = (items) =>
+  items.length ? items.map((item) => `  ${item}`).join("\n") : "  (nenhuma)";
 
 const actual = permissionsOf(manifestPath);
 if (actual.length === 0) {
@@ -38,7 +45,7 @@ if (basePath) {
   console.log(`Entraram:\n${list(diff(actual, base))}\nSaíram:\n${list(diff(base, actual))}`);
 }
 
-const expectedFile = new URL("../apps/mobile/android-permissions.json", import.meta.url);
+const expectedFile = fileURLToPath(import.meta.resolve("../apps/mobile/android-permissions.json"));
 const expected = JSON.parse(readFileSync(expectedFile, "utf8")).release;
 const added = diff(actual, expected);
 const missing = diff(expected, actual);
