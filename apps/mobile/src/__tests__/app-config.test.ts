@@ -142,6 +142,19 @@ describe("app.json — permissões da foto de perfil", () => {
     expect(config.android.permissions).not.toContain("android.permission.CAMERA");
   });
 
+  // Vem do modelo de projeto da Expo, não de um recurso do app: deixaria o
+  // SafeCircle desenhar por cima de outros aplicativos.
+  it("bloqueia desenhar sobre outros apps e não a pede em lugar nenhum", () => {
+    expect(config.android.blockedPermissions).toContain("android.permission.SYSTEM_ALERT_WINDOW");
+    expect(config.android.permissions).not.toContain("android.permission.SYSTEM_ALERT_WINDOW");
+  });
+
+  it("não bloqueia nenhuma permissão que o próprio app declara", () => {
+    for (const permission of config.android.permissions) {
+      expect(config.android.blockedPermissions).not.toContain(permission);
+    }
+  });
+
   it("configura o expo-image-picker sem microfone e com textos em pt-BR", () => {
     const entry = config.plugins.find(
       (plugin) => Array.isArray(plugin) && plugin[0] === "expo-image-picker",

@@ -144,7 +144,17 @@ Declaradas no `app.json`: `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`,
 `POST_NOTIFICATIONS`. Adicionadas pelo plugin `expo-location` (serviço em
 primeiro plano habilitado): `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`.
 **Bloqueadas** em `blockedPermissions`: `ACCESS_BACKGROUND_LOCATION`,
-microfone, contatos, armazenamento, Bluetooth. `allowBackup=false`.
+microfone, contatos, armazenamento, Bluetooth e `SYSTEM_ALERT_WINDOW`.
+`allowBackup=false`.
+
+`SYSTEM_ALERT_WINDOW` (desenhar sobre outros apps) vem do modelo de projeto da
+Expo, que a marca como opcional; nenhum recurso do SafeCircle a usa. **O AAB
+0.1.0 (6) ainda a contém.** Só as variantes de debug continuam com ela, para o
+painel de desempenho do React Native.
+
+A lista completa e conferida do manifest final de release está em
+`apps/mobile/android-permissions.json`. O workflow `Manifest Android` mescla o
+manifest pelo Gradle e falha se uma permissão entrar ou sair sem revisão.
 
 **Foto de perfil (ADR 0022) — muda esta seção quando for publicada:** a
 **câmera (`CAMERA`) deixa de ser bloqueada**. Ela é declarada pelo

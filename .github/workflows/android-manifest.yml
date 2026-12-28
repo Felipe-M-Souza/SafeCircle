@@ -1,0 +1,75 @@
+name: Manifest Android
+
+# Mescla o manifest da variante release e confere as permissões. NÃO gera APK
+# nem AAB e não usa credencial: para na tarefa de manifest do Gradle.
+on:
+  pull_request:
+    paths:
+      - "apps/mobile/app.json"
+      - "apps/mobile/package.json"
+      - "apps/mobile/android-permissions.json"
+      - "pnpm-lock.yaml"
+      - "scripts/android-permissions-check.mjs"
+      - ".github/workflows/android-manifest.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-manifest-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  permissions:
+    name: Permissões do manifest final
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CI: "1"
+      EXPO_NO_TELEMETRY: "1"
+      EXPO_NO_GIT_STATUS: "1"
+      MANIFEST: android/app/build/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Configurar pnpm
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Instalar dependências
+        run: pnpm install --frozen-lockfile
+
+      - name: Expo Doctor
+        working-directory: apps/mobile
+        run: npx --yes expo-doctor@latest
+
+      - name: Manifest da base
+        working-directory: apps/mobile
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          cp app.json "$RUNNER_TEMP/app.head.json"
+          git show "$BASE_SHA:apps/mobile/app.json" > app.json
+          npx expo prebuild --platform android --clean --no-install
+          (cd android && ./gradlew :app:processReleaseMainManifest --no-daemon --console=plain -q)
+          cp "$MANIFEST" "$RUNNER_TEMP/base.xml"
+          cp "$RUNNER_TEMP/app.head.json" app.json
+
+      - name: Manifest deste PR
+        working-directory: apps/mobile
+        run: |
+          npx expo prebuild --platform android --clean --no-install
+          (cd android && ./gradlew :app:processReleaseMainManifest --no-daemon --console=plain -q)
+          cp "$MANIFEST" "$RUNNER_TEMP/head.xml"
+
+      - name: Conferir permissões
+        run: node scripts/android-permissions-check.mjs "$RUNNER_TEMP/head.xml" "$RUNNER_TEMP/base.xml"
