@@ -231,7 +231,7 @@ describe("SOS com tentativas esgotadas", () => {
   });
 });
 
-describe("Evento expirado (recuperação após queda do worker)", () => {
+describe("Recuperação após queda do worker (aceite já persistido)", () => {
   async function setup() {
     const owner = await registerUser(app);
     const member = await registerUser(app);
@@ -252,6 +252,19 @@ describe("Evento expirado (recuperação após queda do worker)", () => {
       VALUES (${event.id}, ${device.id}, 'fp-teste', 'ALERT_CREATED', now())
     `;
     await cleaner.sql`UPDATE outbox_events SET expires_at = now() - interval '1 second' WHERE id = ${event.id}`;
+    await drainOutbox(app);
+    expect(push.messages).toHaveLength(0);
+    expect((await statusRow(alert.id))?.status).toBe("FORWARDED");
+  });
+
+  it("nova tentativa sem destinatários, mas com aceite anterior: FORWARDED", async () => {
+    const { alert, event, device } = await setup();
+    await cleaner.sql`
+      INSERT INTO push_deliveries (outbox_event_id, push_device_id, token_fingerprint, message_type, accepted_at)
+      VALUES (${event.id}, ${device.id}, 'fp-teste', 'ALERT_CREATED', now())
+    `;
+    // O último aparelho saiu antes da recuperação: zero destinatários agora.
+    await cleaner.sql`UPDATE push_devices SET is_active = false WHERE id = ${device.id}`;
     await drainOutbox(app);
     expect(push.messages).toHaveLength(0);
     expect((await statusRow(alert.id))?.status).toBe("FORWARDED");

@@ -20,6 +20,7 @@ import {
 } from "../../observability/metrics.js";
 import {
   countEligibleMembers,
+  hasPersistedAcceptance,
   setNotificationStatus,
   type NotificationStatusChange,
 } from "../../modules/alerts/notification-status.service.js";
@@ -299,8 +300,17 @@ export async function handlePushEvent(
   if (recipients.length === 0) {
     // Ninguém com dispositivo ativo: não é erro de entrega, mas no SOS quem
     // pediu ajuda precisa saber (issue #82).
-    if (isSos) await recordSosNotificationStatus(ctx, payload, "NO_ELIGIBLE_RECIPIENTS", 0);
-    else if (escalationStep === null) countNoRecipients(eventType, payload);
+    // Numa nova tentativa, o aceite de uma tentativa anterior que caiu antes
+    // de gravar o estado continua valendo (o último aparelho pode ter saído).
+    if (isSos) {
+      const accepted = await hasPersistedAcceptance(ctx.db, ctx.eventId);
+      await recordSosNotificationStatus(
+        ctx,
+        payload,
+        accepted ? "FORWARDED" : "NO_ELIGIBLE_RECIPIENTS",
+        accepted ? undefined : 0,
+      );
+    } else if (escalationStep === null) countNoRecipients(eventType, payload);
     if (escalationStep !== null) {
       sosEscalationDeliveryTotal.inc({ result: "no_devices" });
       await markEscalationDelivery(

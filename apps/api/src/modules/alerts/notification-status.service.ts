@@ -4,6 +4,7 @@ import type { Database } from "../../infrastructure/database/client.js";
 import {
   alertNotificationStatuses,
   groupMemberships,
+  pushDeliveries,
   pushDevices,
   type AlertNotificationStatus,
 } from "../../infrastructure/database/schema.js";
@@ -126,6 +127,21 @@ export async function setNotificationStatus(
     // Realtime é acelerador: a tela também recarrega ao voltar ao primeiro plano.
   }
   return true;
+}
+
+/**
+ * O serviço de push já aceitou este evento para algum aparelho (ADR 0023)?
+ * O aceite persistido é a fonte da verdade do FORWARDED: cobre a recuperação
+ * depois de uma queda entre gravar o aceite e gravar o estado — por evento
+ * expirado ou por nova tentativa que já não acha destinatários.
+ */
+export async function hasPersistedAcceptance(db: Db, outboxEventId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: pushDeliveries.id })
+    .from(pushDeliveries)
+    .where(eq(pushDeliveries.outboxEventId, outboxEventId))
+    .limit(1);
+  return row !== undefined;
 }
 
 /**

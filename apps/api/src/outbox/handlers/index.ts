@@ -3,8 +3,7 @@ import type { Database } from "../../infrastructure/database/client.js";
 import type { EmailProvider } from "../../infrastructure/email/email-provider.js";
 import type { PushProvider } from "../../infrastructure/push/push-provider.js";
 import type { RealtimePublisher } from "../../infrastructure/realtime/realtime-publisher.js";
-import { eq } from "drizzle-orm";
-import { pushDeliveries, type OutboxEvent } from "../../infrastructure/database/schema.js";
+import type { OutboxEvent } from "../../infrastructure/database/schema.js";
 import { markEscalationDelivery } from "../../modules/alerts/escalation.service.js";
 import { sosEscalationDeliveryTotal } from "../../observability/metrics.js";
 import {
@@ -24,6 +23,7 @@ import { handlePushEvent } from "./push.handler.js";
 import { handleRealtimeEvent } from "./realtime.handler.js";
 import {
   countEligibleMembers,
+  hasPersistedAcceptance,
   setNotificationStatus,
 } from "../../modules/alerts/notification-status.service.js";
 
@@ -87,11 +87,7 @@ export async function finalizeUndeliveredOutboxEvent(
     // nunca regride quando já estava gravado.
     const parsed = pushPayloadSchema.safeParse(event.payload);
     if (!parsed.success) return;
-    const [accepted] = await deps.db
-      .select({ id: pushDeliveries.id })
-      .from(pushDeliveries)
-      .where(eq(pushDeliveries.outboxEventId, event.id))
-      .limit(1);
+    const accepted = await hasPersistedAcceptance(deps.db, event.id);
     await setNotificationStatus(
       deps,
       {
