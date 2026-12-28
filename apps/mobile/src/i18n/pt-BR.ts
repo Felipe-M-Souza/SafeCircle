@@ -647,6 +647,26 @@ export const ptBR = {
     cancelledMessage: "O alerta foi cancelado.",
     loadError: "Não foi possível carregar o alerta.",
   },
+  /**
+   * Encaminhamento das notificações do SOS (issue #82). Nunca dizer
+   * "entregue", "recebido" ou "grupo avisado": o aceite do serviço de push não
+   * prova que alguém viu — só a resposta de um membro prova.
+   */
+  notificationStatus: {
+    PENDING: "Alerta criado. Avisando o grupo...",
+    NO_ELIGIBLE_RECIPIENTS:
+      "Alerta criado, mas ninguém do grupo pode receber notificações agora. Ligue para alguém ou para o serviço de emergência.",
+    FORWARDED: "Notificação encaminhada. Isso não confirma que alguém viu.",
+    FAILED:
+      "Alerta criado, mas não foi possível avisar o grupo. Ligue para alguém ou para o serviço de emergência.",
+    UNCONFIRMED:
+      "Alerta criado, mas não foi possível confirmar se o grupo foi avisado. Ligue para alguém ou para o serviço de emergência.",
+    callEmergency: "Ligar para o 190",
+    callEmergencyHint: "Abre o discador com o número da Polícia Militar (190).",
+  },
+  notificationReadiness: {
+    none: "Ninguém deste grupo pode receber notificações agora. Peça para abrirem o app e ativarem as notificações.",
+  },
   roles: {
     OWNER: "Proprietário",
     ADMIN: "Administrador",

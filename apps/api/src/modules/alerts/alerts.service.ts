@@ -8,6 +8,7 @@ import {
   trustedGroups,
   users,
   type AlertActivationMode,
+  type AlertNotificationStatus,
   type AlertStatus,
 } from "../../infrastructure/database/schema.js";
 import {
@@ -20,6 +21,10 @@ import { hashRequestPayload } from "../../shared/idempotency.js";
 import { findMembershipRole, requireMembership } from "../groups/authorization.js";
 import type { CreateAlertInput } from "./alerts.schemas.js";
 import { stopActiveSessionForAlert } from "./live-location.service.js";
+import {
+  loadNotificationStatuses,
+  recordPendingNotificationStatus,
+} from "./notification-status.service.js";
 import { stopDeviceStatusForActivity } from "../device-status/device-status.service.js";
 import {
   loadEscalationViews,
@@ -72,6 +77,12 @@ export interface AlertView {
    * anterior ao recurso) — resposta idêntica à de antes para esses casos.
    */
   escalation: EscalationView | null;
+  /**
+   * Encaminhamento das notificações (issue #82, ADR 0024). Só para QUEM CRIOU o
+   * alerta; `null` para os demais membros e para alertas anteriores ao recurso
+   * ("sem informação"). `FORWARDED` não é entrega nem leitura.
+   */
+  notificationStatus: AlertNotificationStatus | null;
 }
 
 type Db = Database | Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -168,6 +179,8 @@ async function toViews(db: Db, rows: AlertRow[], viewerUserId: string): Promise<
     db,
     rows.map((row) => row.id),
   );
+  const ownAlertIds = rows.filter((row) => row.createdById === viewerUserId).map((row) => row.id);
+  const notificationStatuses = await loadNotificationStatuses(db, ownAlertIds);
   const escalations = await loadEscalationViews(
     db,
     rows.map((row) => ({ id: row.id, status: row.status, createdById: row.createdById })),
@@ -184,6 +197,8 @@ async function toViews(db: Db, rows: AlertRow[], viewerUserId: string): Promise<
     location: locations.get(row.id) ?? null,
     activationMode: row.createdById === viewerUserId ? row.activationMode : null,
     escalation: escalations.get(row.id) ?? null,
+    notificationStatus:
+      row.createdById === viewerUserId ? (notificationStatuses.get(row.id) ?? null) : null,
   }));
 }
 
@@ -364,6 +379,10 @@ export async function createAlert(
         activationMode,
         requestId: options.requestId ?? null,
       });
+
+      // Issue #82: estado inicial do encaminhamento, num SAVEPOINT — se falhar,
+      // só ele é desfeito; o SOS segue e o handler grava o desfecho depois.
+      await recordPendingNotificationStatus(tx, alert.id);
 
       // ADR 0019: as etapas nascem com o alerta, no MESMO COMMIT. Replay
       // idempotente não passa por aqui, então nunca reinicia a contagem.

@@ -21,6 +21,13 @@ import { handleAuditEvent } from "./audit.handler.js";
 import { handleEmailEvent } from "./email.handler.js";
 import { handlePushEvent } from "./push.handler.js";
 import { handleRealtimeEvent } from "./realtime.handler.js";
+import {
+  countEligibleMembers,
+  finishSosDispatch,
+  hasPersistedAcceptance,
+  hasUnfinishedDispatch,
+  setNotificationStatus,
+} from "../../modules/alerts/notification-status.service.js";
 
 /**
  * Despacho de eventos da outbox (Phase 10).
@@ -61,7 +68,8 @@ export interface HandlerDependencies {
  * Evento encerrado SEM entrega (expirou ou foi para DEAD). Para o reforço de
  * SOS (ADR 0019), registra o descarte da etapa e avisa os apps por realtime —
  * senão a tela, que não faz polling, continuaria mostrando "na fila". Os outros
- * tipos não têm estado de domínio a atualizar. Melhor esforço: quem chama
+ * SOS (issue #82) passa a FAILED. Os outros tipos não têm estado de domínio a
+ * atualizar. Melhor esforço: quem chama
  * captura erros para nunca travar o worker; se falhar, a reconciliação
  * periódica (issue #62) grava o mesmo descarte depois.
  *
@@ -73,6 +81,35 @@ export async function finalizeUndeliveredOutboxEvent(
   event: OutboxEvent,
   reason: "expired" | "dead",
 ): Promise<void> {
+  if (event.eventType === "PUSH_ALERT_CREATED") {
+    // Issue #82 (ADR 0024): evento encerrado sem entrega. O aceite já
+    // persistido em push_deliveries (ADR 0023) manda: se o worker caiu entre
+    // gravar o aceite e gravar FORWARDED, e o evento expirou antes da
+    // recuperação, o desfecho real é FORWARDED, não FAILED. FORWARDED também
+    // nunca regride quando já estava gravado.
+    const parsed = pushPayloadSchema.safeParse(event.payload);
+    if (!parsed.success) return;
+    const accepted = await hasPersistedAcceptance(deps.db, event.id);
+    // A última tentativa caiu no meio do envio e nada ficou registrado: pode
+    // ter havido aceite. Incerteza em vez de um FAILED que pode ser falso.
+    const unfinished = !accepted && (await hasUnfinishedDispatch(deps.db, parsed.data.resourceId));
+    await setNotificationStatus(
+      deps,
+      {
+        alertId: parsed.data.resourceId,
+        creatorUserId: parsed.data.actorUserId,
+        status: accepted ? "FORWARDED" : unfinished ? "UNCONFIRMED" : "FAILED",
+        eligibleMembers: await countEligibleMembers(
+          deps.db,
+          parsed.data.groupId,
+          parsed.data.actorUserId,
+        ),
+      },
+      { outboxEventId: event.id, reason },
+    );
+    await finishSosDispatch(deps.db, parsed.data.resourceId);
+    return;
+  }
   if (event.eventType !== "PUSH_ALERT_ESCALATION") return;
   const parsed = pushPayloadSchema.safeParse(event.payload);
   if (!parsed.success) return;
