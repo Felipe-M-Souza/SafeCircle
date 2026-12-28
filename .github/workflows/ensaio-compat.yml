@@ -1,0 +1,148 @@
+name: Ensaio de compatibilidade (PostgreSQL 18)
+
+# Ensaio do deploy (Estabilização 04.9) com dados 100% sintéticos: a matriz
+# API antiga / candidata × esquema original / migrado, no PostgreSQL 18 da
+# produção, e o próprio script de backup contra uma "produção" de mentira.
+# Não acessa a produção, não usa segredo e não publica nada.
+on:
+  push:
+    branches: [chore/ensaio-backup-compat-pg18]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SHA_ANTIGO: 3abb8ff1d8d2732e6f58bf75f221492d47a82d23
+  SHA_CANDIDATO: e09203fde138122ffe7641a75c1c0e52402b0ec0
+
+jobs:
+  suites:
+    name: Suítes completas da API no PostgreSQL 18
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: safecircle
+          POSTGRES_PASSWORD: safecircle
+          POSTGRES_DB: safecircle
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U safecircle"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://safecircle:safecircle@localhost:5432/safecircle
+      BASE: postgres://safecircle:safecircle@localhost:5432
+    steps:
+      - name: Checkout da candidata
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.SHA_CANDIDATO }}
+          path: candidata
+      - name: Checkout da antiga
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.SHA_ANTIGO }}
+          path: antiga
+      - name: Configurar pnpm
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        with:
+          package_json_file: candidata/package.json
+      - name: Configurar Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Instalar dependências da API
+        run: |
+          (cd candidata && pnpm install --frozen-lockfile --filter @safecircle/api)
+          (cd antiga && pnpm install --frozen-lockfile --filter @safecircle/api)
+      - name: Preparar bancos
+        run: |
+          psql "$BASE/postgres" -c 'create database antiga_migrado_test' -c 'create database antiga_migrado_e2e'
+          for b in antiga_migrado_test antiga_migrado_e2e; do
+            (cd antiga/apps/api && DATABASE_URL="$BASE/$b" pnpm db:migrate)
+            (cd candidata/apps/api && DATABASE_URL="$BASE/$b" pnpm db:migrate)
+            psql "$BASE/$b" -Atc 'select count(*) from drizzle.__drizzle_migrations'
+          done
+      - name: A. Antiga sobre o esquema original
+        if: ${{ !cancelled() }}
+        working-directory: antiga/apps/api
+        run: |
+          TEST_DATABASE_URL="$BASE/antiga_original_test" pnpm test
+          E2E_DATABASE_URL="$BASE/antiga_original_e2e" pnpm e2e
+      - name: B. Antiga sobre o esquema migrado (testes)
+        if: ${{ !cancelled() }}
+        working-directory: antiga/apps/api
+        run: TEST_DATABASE_URL="$BASE/antiga_migrado_test" pnpm test
+      - name: B. Antiga sobre o esquema migrado (E2E)
+        if: ${{ !cancelled() }}
+        working-directory: antiga/apps/api
+        run: E2E_DATABASE_URL="$BASE/antiga_migrado_e2e" pnpm e2e
+      - name: C. Candidata sobre o esquema migrado
+        if: ${{ !cancelled() }}
+        working-directory: candidata/apps/api
+        run: |
+          TEST_DATABASE_URL="$BASE/candidata_test" pnpm test
+          pnpm e2e
+      - name: Histórico de migrations intacto em B
+        if: ${{ !cancelled() }}
+        run: |
+          for b in antiga_migrado_test antiga_migrado_e2e; do
+            test "$(psql "$BASE/$b" -Atc 'select count(*) from drizzle.__drizzle_migrations')" = 18
+          done
+
+  script:
+    name: Script de backup e ensaio com Docker real
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: ShellCheck
+        run: shellcheck -S warning scripts/ops/safecircle-backup-ensaio.sh
+      - name: Produção de mentira (PostgreSQL 18, dados sintéticos)
+        run: |
+          docker run -d --name origem -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=railway \
+            -e RAILWAY_PROJECT_ID=08a4e356-9c80-4852-9152-26f574e6fb64 \
+            -e RAILWAY_ENVIRONMENT_NAME=production -e RAILWAY_SERVICE_NAME=Postgres postgres:18
+          until docker exec origem pg_isready -q -h 127.0.0.1 -U postgres; do sleep 1; done
+          git archive --format=tar "$SHA_ANTIGO" | docker build -q -f apps/api/Dockerfile -t antiga -
+          docker run --rm --network container:origem -e NODE_ENV=development \
+            -e DATABASE_URL=postgres://postgres@127.0.0.1:5432/railway antiga node dist/scripts/migrate.js
+          docker exec -i origem psql -q -v ON_ERROR_STOP=1 -U postgres -d railway <<'SQL'
+          insert into users(id,name,email,password_hash) select ('00000000-0000-4000-8000-00000000000'||g)::uuid,'P'||g,'p'||g||'@safecircle.test','x' from generate_series(1,7) g;
+          insert into trusted_groups(id,name) select ('00000000-0000-4000-8000-0000000000a'||g)::uuid,'G'||g from generate_series(1,5) g;
+          insert into group_memberships(group_id,user_id,role) select ('00000000-0000-4000-8000-0000000000a'||g)::uuid,('00000000-0000-4000-8000-00000000000'||g)::uuid,'OWNER' from generate_series(1,5) g;
+          insert into safe_journeys(user_id,group_id,status,expected_arrival_at,cancelled_at,arrived_at) select '00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-0000000000a1',(case when g<=19 then 'CANCELLED' else 'ARRIVED' end)::journey_status,now()-interval '3 day',case when g<=19 then now() end,case when g>19 then now() end from generate_series(1,26) g;
+          insert into outbox_events(event_type,aggregate_type,payload,max_attempts,status) select 'PUSH_ALERT_CREATED','alert','{}',8,(case when g<=6979 then 'PROCESSED' else 'DEAD' end)::outbox_status from generate_series(1,6981) g;
+          SQL
+          mkdir -p "$RUNNER_TEMP/bin"
+          cat > "$RUNNER_TEMP/bin/railway" <<'SH'
+          #!/usr/bin/env bash
+          while [ "$1" != -- ]; do shift; done; shift
+          echo "aviso qualquer da CLI"
+          exec docker exec -i ${ORIGEM_ENV:-} origem "$@"
+          SH
+          chmod +x "$RUNNER_TEMP/bin/railway"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Executar o script completo
+        run: SAFECIRCLE_BACKUP_DIR="$RUNNER_TEMP/bk" bash scripts/ops/safecircle-backup-ensaio.sh "$PWD"
+      - name: Conferir que a origem não mudou e que nada sobrou
+        run: |
+          test "$(docker exec origem psql -U postgres -d railway -Atc 'select count(*) from drizzle.__drizzle_migrations')" = 12
+          test "$(docker exec origem psql -U postgres -d railway -Atc 'select count(*) from users')" = 7
+          test -z "$(docker ps -aq --filter name=safecircle-ensaio)"
+          git diff --exit-code
+      - name: Recusar origem errada e pasta sincronizada
+        run: |
+          export SAFECIRCLE_BACKUP_DIR="$RUNNER_TEMP/bk2"
+          if ORIGEM_ENV='-e RAILWAY_SERVICE_NAME=Outro' bash scripts/ops/safecircle-backup-ensaio.sh "$PWD" 2>erro.txt; then exit 1; fi
+          grep 'não é o Postgres de produção' erro.txt
+          test -z "$(find "$RUNNER_TEMP/bk2" -name '*.dump')"
+          if SAFECIRCLE_BACKUP_DIR="$RUNNER_TEMP/OneDrive/bk" bash scripts/ops/safecircle-backup-ensaio.sh "$PWD" 2>erro.txt; then exit 1; fi
+          grep 'sincronizada' erro.txt
