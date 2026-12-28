@@ -52,6 +52,9 @@ trap limpar EXIT
 # ------------------------------------------------------------ preparação ---
 REPO="${1:-}"
 [ -n "$REPO" ] || falha "informe a pasta do repositório SafeCircle."
+# Windows: com a conversão de caminhos desligada, o git.exe nativo precisa de C:/...
+paraosnativo() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
+REPO="$(paraosnativo "$REPO")"
 for c in railway docker git base64 sha256sum awk comm df; do
   command -v "$c" >/dev/null || falha "não encontrei o comando '$c'."
 done
@@ -68,7 +71,7 @@ case "$(echo "$BASE" | tr '[:upper:]' '[:lower:]')" in
 esac
 DESTINO="$BASE/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$DESTINO"
-if git -C "$DESTINO" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+if git -C "$(paraosnativo "$DESTINO")" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   falha "a pasta de destino está dentro de um repositório git."
 fi
 if command -v icacls >/dev/null 2>&1 && command -v cygpath >/dev/null 2>&1; then
@@ -78,6 +81,14 @@ if command -v icacls >/dev/null 2>&1 && command -v cygpath >/dev/null 2>&1; then
 fi
 LIVRE="$(df -Pm "$DESTINO" | awk 'NR==2{print $4}')"
 [ "$LIVRE" -ge "$LIVRE_MINIMO_MB" ] || falha "só há $LIVRE MB livres no disco de destino."
+
+# Windows: o railway ssh só procura id_ed25519/id_rsa; outra chave já
+# registrada na conta pode ser indicada aqui (sem senha, ou carregada no agente).
+CHAVE_SSH=()
+if [ -n "${SAFECIRCLE_SSH_KEY:-}" ]; then
+  [ -r "$SAFECIRCLE_SSH_KEY" ] || falha "não consigo ler a chave SSH indicada."
+  CHAVE_SSH=(-i "$(cygpath -m "$SAFECIRCLE_SSH_KEY" 2>/dev/null || echo "$SAFECIRCLE_SSH_KEY")")
+fi
 
 DUMP="$DESTINO/safecircle-producao.dump"
 REL="$DESTINO/relatorio.txt"
@@ -94,7 +105,7 @@ remoto() {
     echo "$1"
     echo ')'
     echo 'echo "@@FIM:$?@@"'
-  } | railway ssh -p "$PROJETO" -e "$AMBIENTE" -s "$SERVICO" -- bash -s 2>/dev/null |
+  } | railway ssh "${CHAVE_SSH[@]}" -p "$PROJETO" -e "$AMBIENTE" -s "$SERVICO" -- bash -s 2>/dev/null |
     tr -d '\r' |
     awk '/^@@INICIO@@$/{dentro=1;next} /^@@FIM:[0-9]+@@$/{ok=($0=="@@FIM:0@@");dentro=0;next} dentro{print} END{exit ok?0:1}'
 }
