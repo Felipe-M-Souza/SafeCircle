@@ -1,7 +1,8 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, countDistinct, eq, inArray, ne, sql } from "drizzle-orm";
 import type { Database } from "../../infrastructure/database/client.js";
 import {
   groupMemberships,
+  pushDevices,
   trustedGroups,
   userProfilePhotos,
   users,
@@ -18,12 +19,47 @@ import { findMembershipRole, requireGroupRole, requireMembership } from "./autho
 import { stopDeviceStatusForUserInGroup } from "../device-status/device-status.service.js";
 import { detachJourneysOnMembershipLoss } from "../journeys/journeys.service.js";
 
+/**
+ * Quantos dos OUTROS membros podem receber notificações agora (issue #82,
+ * ADR 0024): `NONE`, `SOME` ou `ALL`, contados por pessoa com ao menos um
+ * aparelho ativo. Nunca diz quem. Limite aceito: num grupo de duas pessoas,
+ * `NONE`/`ALL` revela a situação da outra — priorizado pela segurança.
+ */
+export type NotificationReadiness = "NONE" | "SOME" | "ALL";
+
 export interface GroupSummary {
   id: string;
   name: string;
   role: GroupRole;
   memberCount: number;
   createdAt: string;
+  notificationReadiness: NotificationReadiness;
+}
+
+function readiness(others: number, reachable: number): NotificationReadiness {
+  if (reachable === 0) return "NONE";
+  return reachable >= others ? "ALL" : "SOME";
+}
+
+/** Outros membros com aparelho ativo, por grupo (pessoas, não aparelhos). */
+async function countReachableOthers(
+  db: Database,
+  groupIds: string[],
+  viewerUserId: string,
+): Promise<Map<string, number>> {
+  if (groupIds.length === 0) return new Map();
+  const rows = await db
+    .select({ groupId: groupMemberships.groupId, count: countDistinct(pushDevices.userId) })
+    .from(groupMemberships)
+    .innerJoin(
+      pushDevices,
+      and(eq(pushDevices.userId, groupMemberships.userId), eq(pushDevices.isActive, true)),
+    )
+    .where(
+      and(inArray(groupMemberships.groupId, groupIds), ne(groupMemberships.userId, viewerUserId)),
+    )
+    .groupBy(groupMemberships.groupId);
+  return new Map(rows.map((row) => [row.groupId, Number(row.count)]));
 }
 
 export interface GroupMemberView {
@@ -79,6 +115,8 @@ export async function createGroup(
       role: "OWNER" as const,
       memberCount: 1,
       createdAt: group.createdAt.toISOString(),
+      // Grupo recém-criado: ainda não há mais ninguém para avisar.
+      notificationReadiness: "NONE" as const,
     };
   });
 }
@@ -107,14 +145,19 @@ export async function listMyGroups(db: Database, userId: string): Promise<GroupS
     .groupBy(groupMemberships.groupId);
 
   const countByGroup = new Map(counts.map((c) => [c.groupId, c.count]));
+  const reachableByGroup = await countReachableOthers(db, ids, userId);
 
-  return rows.map((row) => ({
-    id: row.id,
-    name: row.name,
-    role: row.role,
-    memberCount: countByGroup.get(row.id) ?? 0,
-    createdAt: row.createdAt.toISOString(),
-  }));
+  return rows.map((row) => {
+    const memberCount = countByGroup.get(row.id) ?? 0;
+    return {
+      id: row.id,
+      name: row.name,
+      role: row.role,
+      memberCount,
+      createdAt: row.createdAt.toISOString(),
+      notificationReadiness: readiness(memberCount - 1, reachableByGroup.get(row.id) ?? 0),
+    };
+  });
 }
 
 export async function getGroupDetails(
@@ -134,12 +177,15 @@ export async function getGroupDetails(
     throw errors.groupNotFound();
   }
 
+  const memberCount = await countMembers(db, groupId);
+  const reachable = (await countReachableOthers(db, [groupId], userId)).get(groupId) ?? 0;
   return {
     id: group.id,
     name: group.name,
     role,
-    memberCount: await countMembers(db, groupId),
+    memberCount,
     createdAt: group.createdAt.toISOString(),
+    notificationReadiness: readiness(memberCount - 1, reachable),
   };
 }
 

@@ -93,6 +93,21 @@ describe("AuthenticatedHomeScreen (Phase 3)", () => {
     expect(screen.getByText("SEGURE PARA PEDIR AJUDA")).toBeOnTheScreen();
   });
 
+  it("issue #82: aviso preventivo segue o grupo selecionado e não bloqueia o SOS", async () => {
+    const api = createMockApi({
+      listGroups: jest.fn(async () => [
+        { ...familia, notificationReadiness: "NONE" as const },
+        { ...amigos, notificationReadiness: "ALL" as const },
+      ]),
+    });
+    await renderWithAuth(<AuthenticatedHomeScreen nav={createMockNav()} />, { api });
+    expect(await screen.findByTestId("group-readiness-none")).toBeOnTheScreen();
+    expect(screen.getByTestId("sos-button")).toBeEnabled();
+
+    await fireEvent.press(screen.getByRole("radio", { name: "Amigos" }));
+    expect(screen.queryByTestId("group-readiness-none")).not.toBeOnTheScreen();
+  });
+
   it("press-and-hold não aciona antes do tempo e soltar cancela", async () => {
     const api = createMockApi({ listGroups: jest.fn(async () => [familia]) });
     await renderWithAuth(<AuthenticatedHomeScreen nav={createMockNav()} />, { api });

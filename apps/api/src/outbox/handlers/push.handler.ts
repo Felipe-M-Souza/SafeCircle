@@ -13,7 +13,20 @@ import {
   decideEscalationDelivery,
   markEscalationDelivery,
 } from "../../modules/alerts/escalation.service.js";
-import { sosEscalationDeliveryTotal } from "../../observability/metrics.js";
+import {
+  pushMessagesTotal,
+  safeLabel,
+  sosEscalationDeliveryTotal,
+} from "../../observability/metrics.js";
+import {
+  countEligibleMembers,
+  beginSosDispatch,
+  finishSosDispatch,
+  hasPersistedAcceptance,
+  hasUnfinishedDispatch,
+  setNotificationStatus,
+  type NotificationStatusChange,
+} from "../../modules/alerts/notification-status.service.js";
 import { buildInvitationPushMessage } from "../../modules/groups/invitation-notifications.service.js";
 import { buildCheckinOverdueMessage } from "../../modules/checkins/checkin-notifications.service.js";
 import {
@@ -165,6 +178,47 @@ async function buildInvitationMessages(
   );
 }
 
+/**
+ * Issue #82 (ADR 0024): grava o desfecho do encaminhamento do SOS. Melhor
+ * esforço: uma falha aqui é logada e nunca muda o resultado da entrega — o SOS
+ * já existe e o push já saiu (ou não) independentemente disto.
+ */
+async function recordSosNotificationStatus(
+  ctx: OutboxHandlerContext,
+  payload: PushPayload,
+  status: NotificationStatusChange["status"],
+  eligibleMembers?: number,
+): Promise<void> {
+  try {
+    await setNotificationStatus(
+      ctx,
+      {
+        alertId: payload.resourceId,
+        creatorUserId: payload.actorUserId,
+        status,
+        eligibleMembers:
+          eligibleMembers ??
+          (await countEligibleMembers(ctx.db, payload.groupId, payload.actorUserId)),
+      },
+      { outboxEventId: ctx.eventId },
+    );
+  } catch (error) {
+    ctx.log.error(
+      { event: "sos_notification_status_write_failed", err: error, alertId: payload.resourceId },
+      "Falha ao gravar o estado do encaminhamento do SOS (o alerta não é afetado)",
+    );
+  }
+}
+
+/** Nenhum destinatário em avisos que não são SOS: só a métrica, sem estado. */
+function countNoRecipients(eventType: PushEventType, payload: PushPayload): void {
+  const sample = BUILDERS[eventType]("", { id: payload.resourceId, groupId: payload.groupId });
+  pushMessagesTotal.inc({
+    message_type: safeLabel(sample.data?.type, "unknown"),
+    result: "no_recipients",
+  });
+}
+
 /** Vale repetir? Só se alguém falhou e a repetição não duplicar quem recebeu. */
 function shouldRetry(summary: PushDispatchSummary): boolean {
   return summary.failed > 0 && (summary.sent === 0 || summary.retrySafe);
@@ -180,7 +234,10 @@ export async function handlePushEvent(
 
   if (eventType === "PUSH_GROUP_INVITATION_CREATED") {
     const messages = await buildInvitationMessages(ctx, payload);
-    if (messages.length === 0) return success;
+    if (messages.length === 0) {
+      countNoRecipients(eventType, payload);
+      return success;
+    }
     const summary = await dispatchPush(
       { db: ctx.db, pushProvider: ctx.pushProvider, log: ctx.log },
       messages,
@@ -242,8 +299,25 @@ export async function handlePushEvent(
     : (await loadGroupRecipientTokens(ctx.db, payload.groupId, payload.actorUserId)).map(
         (token) => ({ token, groupId: payload.groupId }),
       );
+  const isSos = eventType === "PUSH_ALERT_CREATED";
   if (recipients.length === 0) {
-    // Ninguém com dispositivo ativo: nada a fazer, e não é erro.
+    // Ninguém com dispositivo ativo: não é erro de entrega, mas no SOS quem
+    // pediu ajuda precisa saber (issue #82).
+    // Numa nova tentativa, o aceite de uma tentativa anterior que caiu antes
+    // de gravar o estado continua valendo (o último aparelho pode ter saído).
+    // Sem aceite registrado, mas com um envio anterior interrompido, não dá
+    // para afirmar que ninguém foi avisado: o estado é de incerteza.
+    if (isSos) {
+      const accepted = await hasPersistedAcceptance(ctx.db, ctx.eventId);
+      const unfinished = !accepted && (await hasUnfinishedDispatch(ctx.db, payload.resourceId));
+      await recordSosNotificationStatus(
+        ctx,
+        payload,
+        accepted ? "FORWARDED" : unfinished ? "UNCONFIRMED" : "NO_ELIGIBLE_RECIPIENTS",
+        accepted || unfinished ? undefined : 0,
+      );
+      await finishSosDispatch(ctx.db, payload.resourceId);
+    } else if (escalationStep === null) countNoRecipients(eventType, payload);
     if (escalationStep !== null) {
       sosEscalationDeliveryTotal.inc({ result: "no_devices" });
       await markEscalationDelivery(
@@ -273,6 +347,10 @@ export async function handlePushEvent(
           )
         : build(token, { id: payload.resourceId, groupId }),
   );
+  // SOS: marca o envio em andamento antes de chamar o serviço de push. Se uma
+  // tentativa anterior deixou o marcador, ela caiu no meio do envio e pode ter
+  // tido aceite que não ficou registrado (ex.: aparelho removido no meio).
+  const unfinished = isSos ? await beginSosDispatch(ctx.db, payload.resourceId) : false;
   const summary = await dispatchPush(
     { db: ctx.db, pushProvider: ctx.pushProvider, log: ctx.log },
     messages,
@@ -284,6 +362,24 @@ export async function handlePushEvent(
   // Conta também a tentativa anterior: se o processo caiu entre o envio e a
   // marcação da etapa, o reforço saiu e não pode constar como descartado.
   const accepted = summary.sent + summary.alreadyAccepted;
+
+  if (isSos) {
+    // Aceito para ao menos um aparelho (nesta tentativa ou numa anterior que
+    // caiu antes de marcar o evento): encaminhado. Nenhum aceito e nenhuma
+    // falha transitória = todos os tokens recusados como inválidos. Falha
+    // transitória fica PENDING; esgotadas as tentativas, vira FAILED.
+    // Envio anterior interrompido sem aceite registrado: incerteza, nunca
+    // "ninguém pôde ser avisado".
+    if (accepted > 0 || (await hasPersistedAcceptance(ctx.db, ctx.eventId))) {
+      await recordSosNotificationStatus(ctx, payload, "FORWARDED");
+    } else if (unfinished) {
+      await recordSosNotificationStatus(ctx, payload, "UNCONFIRMED");
+    } else if (summary.failed === 0) {
+      await recordSosNotificationStatus(ctx, payload, "NO_ELIGIBLE_RECIPIENTS");
+    }
+    // Desfecho desta tentativa conhecido (mesmo que seja "tentar de novo").
+    await finishSosDispatch(ctx.db, payload.resourceId);
+  }
 
   // Provedor totalmente indisponível: transitório, vale a pena tentar de novo.
   if (accepted === 0 && summary.failed > 0) {

@@ -352,6 +352,19 @@ export const sosEscalationStepsTotal = register(
  * already_dispatched, no_devices}. `dispatched` = aceito pelo provedor para
  * ao menos um aparelho — não é entrega nem leitura comprovada.
  */
+/**
+ * Encaminhamento das notificações de SOS (issue #82, ADR 0024). `status` ∈
+ * {NO_ELIGIBLE_RECIPIENTS, FORWARDED, FAILED}; conta só mudanças de estado.
+ * Alerta operacional: qualquer NO_ELIGIBLE_RECIPIENTS ou FAILED.
+ */
+export const sosNotificationStatusTotal = register(
+  new Counter({
+    name: `${METRICS_PREFIX}sos_notification_status_total`,
+    help: "Desfecho do encaminhamento das notificações de SOS, por estado.",
+    labelNames: ["status"] as const,
+  }),
+);
+
 export const sosEscalationDeliveryTotal = register(
   new Counter({
     name: `${METRICS_PREFIX}sos_escalation_delivery_total`,

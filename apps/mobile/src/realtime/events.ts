@@ -41,6 +41,9 @@ export const REALTIME_EVENT_TYPES = [
   // Status de bateria e conectividade (ADR 0020) — só IDs (alertId OU
   // journeyId, groupId); o estado vem do REST. Não é evento "de alerta".
   "ACTIVITY_DEVICE_STATUS_UPDATED",
+  // Encaminhamento das notificações do SOS (issue #82) — só para quem criou e
+  // só com o alertId; o estado vem do REST.
+  "ALERT_NOTIFICATION_STATUS_CHANGED",
 ] as const;
 
 export type RealtimeEventType = (typeof REALTIME_EVENT_TYPES)[number];

@@ -225,12 +225,19 @@ async function doFetch<T>(path: string, init: RequestInit): Promise<T> {
 
 export type GroupRole = "OWNER" | "ADMIN" | "MEMBER";
 
+/**
+ * Quantos dos OUTROS membros podem receber notificações (issue #82): só o
+ * agregado, nunca quem. Ausente em APIs anteriores ao recurso.
+ */
+export type NotificationReadiness = "NONE" | "SOME" | "ALL";
+
 export interface GroupSummary {
   id: string;
   name: string;
   role: GroupRole;
   memberCount: number;
   createdAt: string;
+  notificationReadiness?: NotificationReadiness;
 }
 
 export interface GroupMember {
@@ -301,7 +308,21 @@ export interface EmergencyAlert {
    * alerta antigo ou API anterior ao recurso).
    */
   escalation?: AlertEscalation | null;
+  /**
+   * Encaminhamento das notificações (issue #82). Só quem criou recebe; `null`
+   * para os demais, para alertas antigos e ausente em APIs anteriores.
+   * `FORWARDED` NÃO quer dizer que alguém viu.
+   */
+  notificationStatus?: AlertNotificationStatus | null;
 }
+
+export type AlertNotificationStatus =
+  | "PENDING"
+  | "NO_ELIGIBLE_RECIPIENTS"
+  | "FORWARDED"
+  | "FAILED"
+  // O envio foi interrompido e não dá para confirmar se chegou ao serviço de push.
+  | "UNCONFIRMED";
 
 /**
  * Três níveis que nunca se confundem (ADR 0019): QUEUED = na fila de envio;
