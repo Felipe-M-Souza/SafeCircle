@@ -98,8 +98,15 @@ validação pós-deploy da Estabilização 04.10 usou trajetos de um grupo só.
   uma janela de observação de 24 h antes da próxima.
 - Ligar exige criar a variável no serviço `api` e fazer redeploy. O Railway
   aplica a mudança de variável com um novo deploy.
-- **Rollback**: voltar a variável para `false` e reiniciar. Nenhuma das quatro
-  apaga dados ao ser desligada.
+- **Rollback**: voltar a variável para `false` e reiniciar. Foto de perfil,
+  reforço de SOS e trajeto com vários grupos não apagam dados ao serem
+  desligados.
+- **Exceção, bateria e conectividade:** desligar
+  `ACTIVITY_DEVICE_STATUS_ENABLED` com compartilhamentos ativos faz a varredura
+  da subida encerrá-los como `DISABLED` e apagar a última amostra de cada um.
+  Religar **não** restaura as amostras nem reativa os compartilhamentos: cada
+  pessoa precisa ativar o compartilhamento de novo (ADR 0020 §12 e runbook
+  §17.2). Avise as pessoas antes de desligar.
 - Antes de ligar: backup, `/health` e `/ready` OK, e nenhum SOS ativo.
 
 ### Ordem sugerida e testes obrigatórios
