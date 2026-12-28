@@ -13,7 +13,11 @@ export const EMERGENCY_PHONE_URL = "tel:190";
  *   de push não prova que alguém viu.
  * - Sem ninguém para avisar, ou com as tentativas esgotadas, oferece o atalho
  *   para ligar. O aviso nunca bloqueia nem atrasa o SOS: ele já existe.
- * - SOS discreto (ADR 0018): mesmo texto, sem cor de emergência nem destaque.
+ * - SOS discreto (ADR 0018): mesmo texto, sem cor de emergência nem destaque, e
+ *   sem anúncio automático do leitor de tela (a mudança não é verbalizada
+ *   sozinha; o texto continua acessível ao navegar até ele).
+ * - `UNCONFIRMED`: o envio foi interrompido e não dá para afirmar nem negar que
+ *   o grupo foi avisado. Mostra a incerteza e o atalho, nunca "ninguém".
  */
 export function AlertNotificationStatusSection({
   status,
@@ -23,7 +27,8 @@ export function AlertNotificationStatusSection({
   discreet: boolean;
 }): React.JSX.Element {
   const t = strings.notificationStatus;
-  const needsCall = status === "NO_ELIGIBLE_RECIPIENTS" || status === "FAILED";
+  const needsCall =
+    status === "NO_ELIGIBLE_RECIPIENTS" || status === "FAILED" || status === "UNCONFIRMED";
   const message =
     status === "PENDING"
       ? t.PENDING
@@ -31,7 +36,9 @@ export function AlertNotificationStatusSection({
         ? t.NO_ELIGIBLE_RECIPIENTS
         : status === "FORWARDED"
           ? t.FORWARDED
-          : t.FAILED;
+          : status === "UNCONFIRMED"
+            ? t.UNCONFIRMED
+            : t.FAILED;
 
   return (
     <View
@@ -40,7 +47,7 @@ export function AlertNotificationStatusSection({
     >
       <Text
         style={[styles.text, needsCall && !discreet ? styles.textWarning : null]}
-        accessibilityLiveRegion={needsCall ? "assertive" : "polite"}
+        accessibilityLiveRegion={discreet ? "none" : needsCall ? "assertive" : "polite"}
         testID="alert-notification-status-text"
       >
         {message}

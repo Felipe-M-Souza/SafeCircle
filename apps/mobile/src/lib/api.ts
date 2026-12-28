@@ -316,7 +316,13 @@ export interface EmergencyAlert {
   notificationStatus?: AlertNotificationStatus | null;
 }
 
-export type AlertNotificationStatus = "PENDING" | "NO_ELIGIBLE_RECIPIENTS" | "FORWARDED" | "FAILED";
+export type AlertNotificationStatus =
+  | "PENDING"
+  | "NO_ELIGIBLE_RECIPIENTS"
+  | "FORWARDED"
+  | "FAILED"
+  // O envio foi interrompido e não dá para confirmar se chegou ao serviço de push.
+  | "UNCONFIRMED";
 
 /**
  * Três níveis que nunca se confundem (ADR 0019): QUEUED = na fila de envio;

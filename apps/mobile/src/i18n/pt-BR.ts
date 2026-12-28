@@ -659,6 +659,8 @@ export const ptBR = {
     FORWARDED: "Notificação encaminhada. Isso não confirma que alguém viu.",
     FAILED:
       "Alerta criado, mas não foi possível avisar o grupo. Ligue para alguém ou para o serviço de emergência.",
+    UNCONFIRMED:
+      "Alerta criado, mas não foi possível confirmar se o grupo foi avisado. Ligue para alguém ou para o serviço de emergência.",
     callEmergency: "Ligar para o 190",
     callEmergencyHint: "Abre o discador com o número da Polícia Militar (190).",
   },

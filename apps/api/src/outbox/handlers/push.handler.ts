@@ -20,7 +20,10 @@ import {
 } from "../../observability/metrics.js";
 import {
   countEligibleMembers,
+  beginSosDispatch,
+  finishSosDispatch,
   hasPersistedAcceptance,
+  hasUnfinishedDispatch,
   setNotificationStatus,
   type NotificationStatusChange,
 } from "../../modules/alerts/notification-status.service.js";
@@ -302,14 +305,18 @@ export async function handlePushEvent(
     // pediu ajuda precisa saber (issue #82).
     // Numa nova tentativa, o aceite de uma tentativa anterior que caiu antes
     // de gravar o estado continua valendo (o último aparelho pode ter saído).
+    // Sem aceite registrado, mas com um envio anterior interrompido, não dá
+    // para afirmar que ninguém foi avisado: o estado é de incerteza.
     if (isSos) {
       const accepted = await hasPersistedAcceptance(ctx.db, ctx.eventId);
+      const unfinished = !accepted && (await hasUnfinishedDispatch(ctx.db, payload.resourceId));
       await recordSosNotificationStatus(
         ctx,
         payload,
-        accepted ? "FORWARDED" : "NO_ELIGIBLE_RECIPIENTS",
-        accepted ? undefined : 0,
+        accepted ? "FORWARDED" : unfinished ? "UNCONFIRMED" : "NO_ELIGIBLE_RECIPIENTS",
+        accepted || unfinished ? undefined : 0,
       );
+      await finishSosDispatch(ctx.db, payload.resourceId);
     } else if (escalationStep === null) countNoRecipients(eventType, payload);
     if (escalationStep !== null) {
       sosEscalationDeliveryTotal.inc({ result: "no_devices" });
@@ -340,6 +347,10 @@ export async function handlePushEvent(
           )
         : build(token, { id: payload.resourceId, groupId }),
   );
+  // SOS: marca o envio em andamento antes de chamar o serviço de push. Se uma
+  // tentativa anterior deixou o marcador, ela caiu no meio do envio e pode ter
+  // tido aceite que não ficou registrado (ex.: aparelho removido no meio).
+  const unfinished = isSos ? await beginSosDispatch(ctx.db, payload.resourceId) : false;
   const summary = await dispatchPush(
     { db: ctx.db, pushProvider: ctx.pushProvider, log: ctx.log },
     messages,
@@ -357,10 +368,17 @@ export async function handlePushEvent(
     // caiu antes de marcar o evento): encaminhado. Nenhum aceito e nenhuma
     // falha transitória = todos os tokens recusados como inválidos. Falha
     // transitória fica PENDING; esgotadas as tentativas, vira FAILED.
-    if (accepted > 0) await recordSosNotificationStatus(ctx, payload, "FORWARDED");
-    else if (summary.failed === 0) {
+    // Envio anterior interrompido sem aceite registrado: incerteza, nunca
+    // "ninguém pôde ser avisado".
+    if (accepted > 0 || (await hasPersistedAcceptance(ctx.db, ctx.eventId))) {
+      await recordSosNotificationStatus(ctx, payload, "FORWARDED");
+    } else if (unfinished) {
+      await recordSosNotificationStatus(ctx, payload, "UNCONFIRMED");
+    } else if (summary.failed === 0) {
       await recordSosNotificationStatus(ctx, payload, "NO_ELIGIBLE_RECIPIENTS");
     }
+    // Desfecho desta tentativa conhecido (mesmo que seja "tentar de novo").
+    await finishSosDispatch(ctx.db, payload.resourceId);
   }
 
   // Provedor totalmente indisponível: transitório, vale a pena tentar de novo.

@@ -76,7 +76,9 @@ export interface NotificationStatusChange {
  * Grava o desfecho sem nunca regredir: `FORWARDED` é definitivo (uma repetição
  * depois de um reinício do processo não volta a "ninguém pode receber"), e o
  * mesmo estado não é regravado. `NO_ELIGIBLE_RECIPIENTS` e `FAILED` podem virar
- * `FORWARDED` se uma tentativa posterior for aceita.
+ * `FORWARDED` se uma tentativa posterior for aceita. `UNCONFIRMED` (pode ter
+ * havido aceite que não ficou registrado) só dá lugar a `FORWARDED`: nunca vira
+ * "ninguém pôde ser avisado" nem "tentativas esgotadas".
  *
  * Devolve `true` só quando o estado mudou; aí conta a métrica e avisa quem
  * pediu ajuda pelo realtime (só o ID do alerta: a tela busca o estado no REST).
@@ -100,7 +102,7 @@ export async function setNotificationStatus(
         eligibleMembers: change.eligibleMembers,
         updatedAt: sql`now()`,
       },
-      setWhere: sql`${alertNotificationStatuses.status} <> 'FORWARDED' and ${alertNotificationStatuses.status} <> ${change.status}`,
+      setWhere: sql`${alertNotificationStatuses.status} <> 'FORWARDED' and ${alertNotificationStatuses.status} <> ${change.status} and not (${alertNotificationStatuses.status} = 'UNCONFIRMED' and ${change.status} in ('NO_ELIGIBLE_RECIPIENTS', 'FAILED'))`,
     })
     .returning({ alertId: alertNotificationStatuses.alertId });
   if (rows.length === 0) return false;
@@ -111,6 +113,11 @@ export async function setNotificationStatus(
     deps.log.warn(
       { event: "sos_no_eligible_recipients", alertId: change.alertId, ...logContext },
       "SOS sem nenhum destinatário apto a receber push",
+    );
+  } else if (change.status === "UNCONFIRMED") {
+    deps.log.warn(
+      { event: "sos_notification_unconfirmed", alertId: change.alertId, ...logContext },
+      "SOS: envio interrompido sem aceite registrado; o encaminhamento não pode ser confirmado",
     );
   } else if (change.status === "FAILED") {
     deps.log.warn(
@@ -127,6 +134,64 @@ export async function setNotificationStatus(
     // Realtime é acelerador: a tela também recarrega ao voltar ao primeiro plano.
   }
   return true;
+}
+
+/**
+ * Marca, antes de chamar o serviço de push, que um envio do SOS está em
+ * andamento, e devolve se uma tentativa ANTERIOR deixou o marcador para trás
+ * (o processo caiu no meio do envio). Nesse caso pode ter havido aceite que não
+ * ficou registrado: por exemplo, o aparelho foi removido durante o envio, e a
+ * linha de push_deliveries nunca foi gravada ou saiu em cascata.
+ *
+ * Melhor esforço: uma falha aqui devolve `false` e não impede o envio.
+ */
+export async function beginSosDispatch(db: Db, alertId: string): Promise<boolean> {
+  try {
+    const rows = await db.transaction(async (tx) => {
+      const [previous] = await tx
+        .select({ startedAt: alertNotificationStatuses.dispatchStartedAt })
+        .from(alertNotificationStatuses)
+        .where(eq(alertNotificationStatuses.alertId, alertId))
+        .for("update");
+      await tx
+        .insert(alertNotificationStatuses)
+        .values({ alertId, status: "PENDING", dispatchStartedAt: sql`now()` })
+        .onConflictDoUpdate({
+          target: alertNotificationStatuses.alertId,
+          set: { dispatchStartedAt: sql`now()` },
+        });
+      return previous;
+    });
+    return rows?.startedAt != null;
+  } catch {
+    return false;
+  }
+}
+
+/** Uma tentativa anterior caiu no meio do envio (marcador ainda gravado)? */
+export async function hasUnfinishedDispatch(db: Db, alertId: string): Promise<boolean> {
+  try {
+    const [row] = await db
+      .select({ startedAt: alertNotificationStatuses.dispatchStartedAt })
+      .from(alertNotificationStatuses)
+      .where(eq(alertNotificationStatuses.alertId, alertId))
+      .limit(1);
+    return row?.startedAt != null;
+  } catch {
+    return false;
+  }
+}
+
+/** Desfecho registrado: o envio terminou e o marcador sai. Melhor esforço. */
+export async function finishSosDispatch(db: Db, alertId: string): Promise<void> {
+  try {
+    await db
+      .update(alertNotificationStatuses)
+      .set({ dispatchStartedAt: null })
+      .where(eq(alertNotificationStatuses.alertId, alertId));
+  } catch {
+    // Sem o marcador limpo, uma repetição mostraria incerteza: nunca um falso "avisado".
+  }
 }
 
 /**

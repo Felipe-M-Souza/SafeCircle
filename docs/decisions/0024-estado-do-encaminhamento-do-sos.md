@@ -19,7 +19,7 @@ inválidos, ou quando o provedor ficava fora até as tentativas esgotarem.
    gravado em melhor esforço. O estado inicial é gravado num SAVEPOINT dentro da
    criação do alerta, e a leitura também tolera falhas: um erro ali só remove a
    informação, nunca o SOS.
-2. **Quatro estados**, só para o alerta de criação (`PUSH_ALERT_CREATED`):
+2. **Cinco estados**, só para o alerta de criação (`PUSH_ALERT_CREATED`):
    - `PENDING`: o envio está na fila, ou teve uma falha transitória e vai ser
      tentado de novo;
    - `NO_ELIGIBLE_RECIPIENTS`: nenhum outro membro tem aparelho ativo, ou todos
@@ -28,15 +28,36 @@ inválidos, ou quando o provedor ficava fora até as tentativas esgotarem.
      entrega nem leitura** (ADR 0023). É definitivo: nunca regride, nem quando o
      evento esgota depois de um aceite parcial;
    - `FAILED`: as tentativas esgotaram (evento DEAD ou expirado) sem nenhum
-     aceite.
+     aceite;
+   - `UNCONFIRMED`: uma tentativa chegou ao serviço de push e o processo caiu
+     antes de registrar o desfecho, e nenhum aceite ficou gravado. O aceite pode
+     ter acontecido e se perdido: `push_deliveries` só grava aparelhos que ainda
+     existem e sai em cascata com eles, então um aparelho removido durante o
+     envio leva a prova junto. Em vez de afirmar "ninguém pôde ser avisado" ou
+     "tentativas esgotadas", o estado assume a incerteza. Só `FORWARDED` o
+     substitui.
+
+   **Marcador de envio.** Antes de chamar o serviço de push, o worker grava
+   `dispatch_started_at` e lê o valor anterior. Ele limpa o marcador quando o
+   desfecho da tentativa fica conhecido, inclusive "tentar de novo". Se o
+   marcador sobrou de uma tentativa anterior e não há aceite gravado, o
+   desfecho é `UNCONFIRMED`. Sem queda, o aceite da própria tentativa decide, e
+   um aparelho removido no meio não muda nada. Uma falha ao gravar o marcador
+   não impede o envio.
+
 3. **Só quem criou o alerta vê o estado.** Os demais membros recebem `null`.
    Alertas anteriores ao recurso também recebem `null`, que o app trata como "sem
    informação". A mudança de estado chega por realtime só para quem criou, e só
    com o `alertId`: o app relê o estado pelo REST.
 4. **Textos neutros.** O app nunca diz "entregue", "recebido" ou "grupo
-   avisado". Para `NO_ELIGIBLE_RECIPIENTS` e `FAILED`, oferece um atalho para
-   ligar para o 190. No SOS discreto (ADR 0018) o texto e o atalho são os mesmos,
-   sem cor de emergência.
+   avisado". Para `NO_ELIGIBLE_RECIPIENTS`, `FAILED` e `UNCONFIRMED`, oferece
+   um atalho para ligar para o 190. O atalho só abre o discador. No SOS
+   discreto (ADR 0018) o texto e o atalho são os mesmos, sem cor de emergência.
+   O leitor de tela não anuncia a mudança sozinho
+   (`accessibilityLiveRegion="none"`): o texto continua acessível ao navegar
+   até ele, mas não é falado em voz alta sem a pessoa pedir. No SOS comum, os
+   avisos que pedem ligação são anunciados com prioridade (`assertive`), e os
+   demais sem interromper (`polite`).
 5. **Prontidão do grupo, antes da emergência.** `GroupSummary` ganha
    `notificationReadiness` (`NONE`, `SOME` ou `ALL`). O valor conta **pessoas**
    entre os outros membros com ao menos um aparelho ativo, e exclui quem
@@ -59,7 +80,8 @@ aparelho ou identidade é exposto.
 
 ## Consequências
 
-- A migration 0018 é aditiva: um tipo enum e uma tabela com FK em cascata. Uma
+- A migration 0018 é aditiva: um tipo enum e uma tabela (com o marcador
+  `dispatch_started_at`) com FK em cascata. Uma
   API anterior ignora a tabela; um app anterior ignora os campos novos.
 - O estado vale apenas para o alerta de criação. O reforço (ADR 0019) continua
   com o acompanhamento próprio.

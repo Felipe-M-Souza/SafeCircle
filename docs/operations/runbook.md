@@ -157,6 +157,11 @@ Exceção: o reforço de SOS, coberto pela etapa seguinte do escalonamento.
 O alerta continua ativo e quem pediu ajuda vê o aviso com o atalho para ligar.
 Não há reenvio automático.
 
+`UNCONFIRMED` (log `sos_notification_unconfirmed`) indica uma tentativa
+interrompida (queda do processo no meio do envio) sem aceite registrado.
+Investigue reinícios do container nesse horário. O estado só muda para
+`FORWARDED`, se uma nova tentativa for aceita.
+
 ```sql
 SELECT status, count(*) FROM alert_notification_statuses
  WHERE updated_at > now() - interval '1 day' GROUP BY 1;

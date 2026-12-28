@@ -454,6 +454,9 @@ export const alertNotificationStatus = pgEnum("alert_notification_status", [
   "NO_ELIGIBLE_RECIPIENTS",
   "FORWARDED",
   "FAILED",
+  // Uma tentativa chegou ao serviço de push e o processo caiu antes de gravar o
+  // desfecho, sem aceite persistido: pode ter havido aceite (issue #82).
+  "UNCONFIRMED",
 ]);
 
 export const alertNotificationStatuses = pgTable("alert_notification_statuses", {
@@ -463,6 +466,10 @@ export const alertNotificationStatuses = pgTable("alert_notification_statuses", 
   status: alertNotificationStatus("status").notNull().default("PENDING"),
   eligibleMembers: integer("eligible_members").notNull().default(0),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  // Marcador de envio em andamento: gravado antes de chamar o serviço de push e
+  // limpo quando o desfecho fica registrado. Sobrou de uma tentativa anterior =
+  // o processo caiu no meio do envio.
+  dispatchStartedAt: timestamp("dispatch_started_at", { withTimezone: true }),
 });
 
 // ------------------------------------------------------------------

@@ -23,7 +23,9 @@ import { handlePushEvent } from "./push.handler.js";
 import { handleRealtimeEvent } from "./realtime.handler.js";
 import {
   countEligibleMembers,
+  finishSosDispatch,
   hasPersistedAcceptance,
+  hasUnfinishedDispatch,
   setNotificationStatus,
 } from "../../modules/alerts/notification-status.service.js";
 
@@ -88,12 +90,15 @@ export async function finalizeUndeliveredOutboxEvent(
     const parsed = pushPayloadSchema.safeParse(event.payload);
     if (!parsed.success) return;
     const accepted = await hasPersistedAcceptance(deps.db, event.id);
+    // A última tentativa caiu no meio do envio e nada ficou registrado: pode
+    // ter havido aceite. Incerteza em vez de um FAILED que pode ser falso.
+    const unfinished = !accepted && (await hasUnfinishedDispatch(deps.db, parsed.data.resourceId));
     await setNotificationStatus(
       deps,
       {
         alertId: parsed.data.resourceId,
         creatorUserId: parsed.data.actorUserId,
-        status: accepted ? "FORWARDED" : "FAILED",
+        status: accepted ? "FORWARDED" : unfinished ? "UNCONFIRMED" : "FAILED",
         eligibleMembers: await countEligibleMembers(
           deps.db,
           parsed.data.groupId,
@@ -102,6 +107,7 @@ export async function finalizeUndeliveredOutboxEvent(
       },
       { outboxEventId: event.id, reason },
     );
+    await finishSosDispatch(deps.db, parsed.data.resourceId);
     return;
   }
   if (event.eventType !== "PUSH_ALERT_ESCALATION") return;

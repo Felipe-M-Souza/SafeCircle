@@ -1,5 +1,5 @@
 {
-  "id": "488f3bf6-9ec1-4e88-844d-7f54bb77a2b9",
+  "id": "e764d681-d37b-40af-bcbb-6758e5a63bd1",
   "prevId": "baeb5ed2-03a7-4d1b-b117-194e5886f720",
   "version": "7",
   "dialect": "postgresql",
@@ -971,6 +971,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "dispatch_started_at": {
+          "name": "dispatch_started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -3780,7 +3786,8 @@
         "PENDING",
         "NO_ELIGIBLE_RECIPIENTS",
         "FORWARDED",
-        "FAILED"
+        "FAILED",
+        "UNCONFIRMED"
       ]
     },
     "public.alert_status": {

@@ -279,6 +279,122 @@ describe("Recuperação após queda do worker (aceite já persistido)", () => {
   });
 });
 
+describe("Envio interrompido sem aceite registrado: incerteza, nunca falsa confirmação", () => {
+  async function setup() {
+    const owner = await registerUser(app);
+    const member = await registerUser(app);
+    const groupId = await createGroup(app, owner, "Família");
+    await addMember(app, owner, groupId, member);
+    const device = await registerActiveDevice(app, member);
+    await drainOutbox(app);
+    const alert = await createAlert(app, owner, groupId);
+    const [event] = await outboxRows(cleaner.sql, "PUSH_ALERT_CREATED");
+    return { owner, alert, event: event!, device, groupId };
+  }
+
+  /** O worker marcou o envio, a Expo aceitou e o processo caiu antes de registrar. */
+  async function simulateCrashMidDispatch(alertId: string) {
+    await cleaner.sql`
+      UPDATE alert_notification_statuses SET dispatch_started_at = now() WHERE alert_id = ${alertId}
+    `;
+  }
+
+  async function marker(alertId: string) {
+    const [row] = await cleaner.sql<{ dispatch_started_at: Date | null }[]>`
+      SELECT dispatch_started_at FROM alert_notification_statuses WHERE alert_id = ${alertId}
+    `;
+    return row?.dispatch_started_at ?? null;
+  }
+
+  it("aparelho removido DURANTE o envio, sem queda: FORWARDED pelo aceite da própria tentativa", async () => {
+    const { alert, device } = await setup();
+    const original = push.send.bind(push);
+    push.send = async (messages) => {
+      // A pessoa sai da conta no aparelho enquanto a Expo processa o lote.
+      await cleaner.sql`DELETE FROM push_devices WHERE id = ${device.id}`;
+      return original(messages);
+    };
+    try {
+      await drainOutbox(app);
+    } finally {
+      push.send = original;
+    }
+    const [deliveries] = await cleaner.sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM push_deliveries
+    `;
+    expect(deliveries?.n).toBe(0); // o aceite não pôde ser registrado
+    expect((await statusRow(alert.id))?.status).toBe("FORWARDED");
+    expect(await marker(alert.id)).toBeNull();
+  });
+
+  it("queda no meio do envio e aparelho removido: a nova tentativa sem destinatários dá UNCONFIRMED", async () => {
+    const { owner, alert, device } = await setup();
+    await simulateCrashMidDispatch(alert.id);
+    await cleaner.sql`DELETE FROM push_devices WHERE id = ${device.id}`; // levou o aceite junto
+    await drainOutbox(app);
+    expect(push.messages).toHaveLength(0);
+    expect((await statusRow(alert.id))?.status).toBe("UNCONFIRMED");
+    expect((await getAlert(owner, alert.id)).json().notificationStatus).toBe("UNCONFIRMED");
+    expect(await marker(alert.id)).toBeNull();
+  });
+
+  it("queda no meio do envio e evento expirado sem aceite registrado: UNCONFIRMED, não FAILED", async () => {
+    const { alert, event } = await setup();
+    await simulateCrashMidDispatch(alert.id);
+    await cleaner.sql`UPDATE outbox_events SET expires_at = now() - interval '1 second' WHERE id = ${event.id}`;
+    await drainOutbox(app);
+    expect((await statusRow(alert.id))?.status).toBe("UNCONFIRMED");
+  });
+
+  it("queda no meio do envio e tokens agora recusados: UNCONFIRMED, não NO_ELIGIBLE_RECIPIENTS", async () => {
+    const { alert, device } = await setup();
+    await simulateCrashMidDispatch(alert.id);
+    push.setResult(device.token, "invalidToken", "DeviceNotRegistered");
+    await drainOutbox(app);
+    expect(push.messages).toHaveLength(1);
+    expect((await statusRow(alert.id))?.status).toBe("UNCONFIRMED");
+  });
+
+  it("queda no meio do envio e nova tentativa aceita: FORWARDED", async () => {
+    const { alert } = await setup();
+    await simulateCrashMidDispatch(alert.id);
+    await drainOutbox(app);
+    expect((await statusRow(alert.id))?.status).toBe("FORWARDED");
+    expect(await marker(alert.id)).toBeNull();
+  });
+
+  it("UNCONFIRMED nunca vira FAILED nem NO_ELIGIBLE_RECIPIENTS; só FORWARDED o substitui", async () => {
+    const { alert, event, device } = await setup();
+    await simulateCrashMidDispatch(alert.id);
+    push.setResult(device.token, "invalidToken", "DeviceNotRegistered");
+    await drainOutbox(app);
+    expect((await statusRow(alert.id))?.status).toBe("UNCONFIRMED");
+
+    // O mesmo evento esgota depois (ex.: reprocessado e expirado).
+    await cleaner.sql`UPDATE outbox_events SET status = 'PENDING', available_at = now(), expires_at = now() - interval '1 second' WHERE id = ${event.id}`;
+    await drainOutbox(app);
+    expect((await statusRow(alert.id))?.status).toBe("UNCONFIRMED");
+  });
+
+  it("falha transitória SEM queda: o desfecho é conhecido, o marcador sai e o estado fica PENDING", async () => {
+    const { alert } = await setup();
+    push.failNext();
+    await drainOutbox(app);
+    expect((await statusRow(alert.id))?.status).toBe("PENDING");
+    expect(await marker(alert.id)).toBeNull();
+  });
+
+  it("SOS sem ninguém, sem queda anterior: continua NO_ELIGIBLE_RECIPIENTS (sem falsa incerteza)", async () => {
+    const owner = await registerUser(app);
+    const groupId = await createGroup(app, owner, "Sozinha");
+    await drainOutbox(app);
+    const alert = await createAlert(app, owner, groupId);
+    await drainOutbox(app);
+    expect((await statusRow(alert.id))?.status).toBe("NO_ELIGIBLE_RECIPIENTS");
+    expect(await marker(alert.id)).toBeNull();
+  });
+});
+
 describe("Falha ao gravar o estado não afeta o SOS", () => {
   it("sem a tabela de estado, o SOS é criado, o push sai e o evento é processado", async () => {
     const owner = await registerUser(app);

@@ -36,6 +36,8 @@ const TEXTS: Record<AlertNotificationStatus, string> = {
   FORWARDED: "Notificação encaminhada. Isso não confirma que alguém viu.",
   FAILED:
     "Alerta criado, mas não foi possível avisar o grupo. Ligue para alguém ou para o serviço de emergência.",
+  UNCONFIRMED:
+    "Alerta criado, mas não foi possível confirmar se o grupo foi avisado. Ligue para alguém ou para o serviço de emergência.",
 };
 
 describe("AlertDetailsScreen — encaminhamento das notificações", () => {
@@ -49,7 +51,7 @@ describe("AlertDetailsScreen — encaminhamento das notificações", () => {
     );
   });
 
-  it.each(["NO_ELIGIBLE_RECIPIENTS", "FAILED"] as const)(
+  it.each(["NO_ELIGIBLE_RECIPIENTS", "FAILED", "UNCONFIRMED"] as const)(
     "%s: atalho de ligação abre o discador",
     async (status) => {
       const open = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
@@ -83,6 +85,37 @@ describe("AlertDetailsScreen — encaminhamento das notificações", () => {
       notificationStatus: "NO_ELIGIBLE_RECIPIENTS",
     });
     expect(screen.queryByTestId("alert-notification-status")).not.toBeOnTheScreen();
+  });
+
+  it('UNCONFIRMED: incerteza, nunca "ninguém" nem "encaminhada"', async () => {
+    await renderFor({ createdBy: me, notificationStatus: "UNCONFIRMED" });
+    const text = await screen.findByTestId("alert-notification-status-text");
+    expect(text).toHaveTextContent(/não foi possível confirmar/);
+    expect(text).not.toHaveTextContent(/ninguém|encaminhada/i);
+  });
+
+  it.each(["NO_ELIGIBLE_RECIPIENTS", "FAILED", "UNCONFIRMED", "PENDING", "FORWARDED"] as const)(
+    "SOS discreto (%s): sem anúncio automático do leitor de tela, texto ainda acessível",
+    async (status) => {
+      await renderFor({ createdBy: me, activationMode: "DISCREET", notificationStatus: status });
+      const text = await screen.findByTestId("alert-notification-status-text");
+      expect(text.props.accessibilityLiveRegion).toBe("none");
+      expect(text).toHaveTextContent(TEXTS[status]);
+    },
+  );
+
+  it("SOS comum: aviso que pede ligação é anunciado com prioridade; os demais, sem interromper", async () => {
+    await renderFor({ createdBy: me, notificationStatus: "FAILED" });
+    expect(
+      (await screen.findByTestId("alert-notification-status-text")).props.accessibilityLiveRegion,
+    ).toBe("assertive");
+  });
+
+  it("SOS comum encaminhado: anúncio educado (polite)", async () => {
+    await renderFor({ createdBy: me, notificationStatus: "FORWARDED" });
+    expect(
+      (await screen.findByTestId("alert-notification-status-text")).props.accessibilityLiveRegion,
+    ).toBe("polite");
   });
 
   it("SOS discreto: mesmo texto e atalho, sem cor de emergência", async () => {
