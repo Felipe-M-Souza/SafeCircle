@@ -150,7 +150,7 @@ Sem IP, sem User-Agent, sem coordenada, sem token, sem e-mail. `actor_user_id`
 
 ## Dados que **não** coletamos
 
-- IP e User-Agent persistidos (só aparecem no log da requisição, com o requestId, por 30 dias de log — política de logs é da infraestrutura).
+- IP e User-Agent persistidos. O log da aplicação (`http_request_completed`) leva rota, status, duração, `userId` e `requestId`, sem IP nem User-Agent; o rate limit usa o IP só em memória. Os provedores de infraestrutura (Railway, para a API; Cloudflare, para o site) podem registrá-los nos próprios logs, com a retenção deles.
 - Contatos do aparelho e agenda. A galeria **não** é lida: o seletor do sistema entrega só a foto que a pessoa escolher para o perfil (ADR 0022).
 - Identificadores de publicidade ou de hardware.
 - Localização em segundo plano.
@@ -172,3 +172,13 @@ CASCADE`), e a prévia da exclusão informa `profilePhoto`. Cópias em backup
   (`GET /me/privacy/export`) em Base64, já sem metadados.
 - Prazos ainda não definidos estão marcados como **pendência** acima e
   consolidados em `retention-policy.md`.
+- **Limpeza periódica não agendada em produção** (constatado em 2026-12-28):
+  o projeto Railway não tem serviço de cron e `privacy:cleanup` não roda
+  sozinho. Havia dados além dos prazos (localização de trajetos com mais de
+  30 dias, trajetos finalizados com mais de 90 dias, sessões encerradas com
+  mais de 30 dias). A varredura de bateria (a cada minuto, dentro da API) não
+  depende do cron. A política de privacidade só pode afirmar a rotina
+  periódica depois que ela estiver agendada.
+- **Prestadores**: hospedagem da API e do banco na Railway (região
+  `us-west2`, Estados Unidos); push via Expo e Firebase Cloud Messaging; e-mail
+  via Resend; site na Cloudflare; mapas pelo SDK do Google Maps no aparelho.
