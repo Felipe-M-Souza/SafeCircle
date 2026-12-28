@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   EXPO_PUSH_API_URL,
   EXPO_PUSH_CHUNK_SIZE,
+  EXPO_RECEIPTS_API_URL,
   ExpoPushProvider,
 } from "../src/infrastructure/push/expo-push-provider.js";
 import { fingerprintToken, type PushMessage } from "../src/infrastructure/push/push-provider.js";
@@ -50,7 +51,7 @@ describe("ExpoPushProvider", () => {
     ]);
 
     expect(results).toEqual([
-      { to: "ExponentPushToken[t1]", status: "sent" },
+      { to: "ExponentPushToken[t1]", status: "sent", ticketId: "ticket-1" },
       { to: "ExponentPushToken[t2]", status: "invalidToken", error: "DeviceNotRegistered" },
       { to: "ExponentPushToken[t3]", status: "failed", error: "MessageRateExceeded" },
       { to: "ExponentPushToken[t4]", status: "failed", error: "UnknownError" },
@@ -122,6 +123,90 @@ describe("ExpoPushProvider", () => {
     expect(await broken.send([message("ExponentPushToken[t1]")])).toEqual([
       { to: "ExponentPushToken[t1]", status: "failed", error: "NetworkError" },
     ]);
+  });
+
+  it("tokens de projetos Expo diferentes: separa por projeto e entrega aos dois", async () => {
+    const oldProject = ["ExponentPushToken[velho]"];
+    const newProject = ["ExponentPushToken[novo1]", "ExponentPushToken[novo2]"];
+    const accepted: string[][] = [];
+    const provider = new ExpoPushProvider({
+      fetchImpl: async (_url, init) => {
+        const to = (JSON.parse(String(init?.body)) as Array<{ to: string }>).map((m) => m.to);
+        if (to.some((t) => oldProject.includes(t)) && to.some((t) => newProject.includes(t))) {
+          return jsonResponse(400, {
+            errors: [
+              {
+                code: "PUSH_TOO_MANY_EXPERIENCE_IDS",
+                details: { "@antiga/safecircle": oldProject, "@nova/safecircle": newProject },
+              },
+            ],
+          });
+        }
+        accepted.push(to);
+        return jsonResponse(200, { data: to.map((t) => ({ status: "ok", id: `ticket-${t}` })) });
+      },
+    });
+
+    const results = await provider.send(
+      ["ExponentPushToken[novo1]", ...oldProject, "ExponentPushToken[novo2]"].map(message),
+    );
+
+    // Ordem de entrada preservada e ninguém recebe duas vezes.
+    expect(results.map((r) => [r.to, r.status])).toEqual([
+      ["ExponentPushToken[novo1]", "sent"],
+      ["ExponentPushToken[velho]", "sent"],
+      ["ExponentPushToken[novo2]", "sent"],
+    ]);
+    expect(accepted).toHaveLength(2);
+    expect(accepted.flat().sort()).toEqual([...oldProject, ...newProject].sort());
+  });
+
+  it("mistura de projetos sem detalhes: divide ao meio até isolar, sem repetir ninguém", async () => {
+    const accepted: string[] = [];
+    const provider = new ExpoPushProvider({
+      fetchImpl: async (_url, init) => {
+        const to = (JSON.parse(String(init?.body)) as Array<{ to: string }>).map((m) => m.to);
+        const old = to.filter((t) => t.includes("velho")).length;
+        if (old > 0 && old < to.length) {
+          return jsonResponse(400, { errors: [{ code: "PUSH_TOO_MANY_EXPERIENCE_IDS" }] });
+        }
+        accepted.push(...to);
+        return jsonResponse(200, { data: to.map(() => ({ status: "ok", id: "t" })) });
+      },
+    });
+    const tokens = ["n1", "velho", "n2", "n3", "n4"].map((t) => `ExponentPushToken[${t}]`);
+    const results = await provider.send(tokens.map(message));
+    expect(results.every((r) => r.status === "sent")).toBe(true);
+    expect(accepted.sort()).toEqual([...tokens].sort());
+  });
+
+  it("recibos: mapeia ok e erros, omite os que ainda não existem", async () => {
+    const calls: Array<{ url: string; body: unknown }> = [];
+    const provider = new ExpoPushProvider({
+      fetchImpl: async (url, init) => {
+        calls.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+        return jsonResponse(200, {
+          data: {
+            a: { status: "ok" },
+            b: { status: "error", message: "bruta", details: { error: "InvalidCredentials" } },
+            c: { status: "error", details: { error: "DeviceNotRegistered" } },
+          },
+        });
+      },
+    });
+    expect(await provider.getReceipts(["a", "b", "c", "d"])).toEqual([
+      { ticketId: "a", status: "ok" },
+      { ticketId: "b", status: "failed", error: "InvalidCredentials" },
+      { ticketId: "c", status: "invalidToken", error: "DeviceNotRegistered" },
+    ]);
+    expect(calls).toEqual([{ url: EXPO_RECEIPTS_API_URL, body: { ids: ["a", "b", "c", "d"] } }]);
+  });
+
+  it("recibos: falha HTTP ou resposta inválida lança, para tentar de novo depois", async () => {
+    const down = new ExpoPushProvider({ fetchImpl: async () => jsonResponse(503, {}) });
+    await expect(down.getReceipts(["a"])).rejects.toThrow("HTTP_503");
+    const odd = new ExpoPushProvider({ fetchImpl: async () => jsonResponse(200, {}) });
+    await expect(odd.getReceipts(["a"])).rejects.toThrow("InvalidResponse");
   });
 
   it("fingerprintToken não revela o token", () => {

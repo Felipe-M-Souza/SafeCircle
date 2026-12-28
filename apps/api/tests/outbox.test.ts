@@ -497,7 +497,7 @@ describe("Idempotência sob entrega at-least-once", () => {
 // ==================================================================
 
 describe("Handler de push", () => {
-  it("sucesso parcial conclui o evento: reenviar o lote duplicaria quem recebeu", async () => {
+  it("sucesso parcial repete só para quem falhou, sem duplicar quem recebeu", async () => {
     const other = await registerUser(app);
     await addMember(app, owner, groupId, other);
     const otherToken = (await registerActiveDevice(app, other)).token;
@@ -509,9 +509,15 @@ describe("Handler de push", () => {
     await app.outboxWorker.runOnce();
 
     const row = await outboxRow(cleaner.sql, id);
-    expect(row?.status).toBe("PROCESSED");
-    expect(row?.attempt_count).toBe(0);
+    expect(row?.status).toBe("PENDING");
+    expect(row?.attempt_count).toBe(1);
     expect(push.recipients.sort()).toEqual([memberToken, otherToken].sort());
+
+    push.reset();
+    await makeClaimable(cleaner.sql, id);
+    await app.outboxWorker.runOnce();
+    expect(push.recipients).toEqual([otherToken]);
+    expect((await outboxRow(cleaner.sql, id))?.status).toBe("PROCESSED");
   });
 
   it("grupo sem dispositivo ativo conclui sem envio e sem erro", async () => {

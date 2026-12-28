@@ -1,10 +1,13 @@
 import fp from "fastify-plugin";
 import type { FastifyInstance } from "fastify";
 import { OutboxWorker } from "../outbox/outbox-worker.js";
+import { PushReceiptChecker } from "../modules/notifications/push-receipts.service.js";
 
 declare module "fastify" {
   interface FastifyInstance {
     outboxWorker: OutboxWorker;
+    /** Consulta dos recibos de push (ADR 0023). */
+    pushReceiptChecker: PushReceiptChecker;
   }
 }
 
@@ -52,9 +55,19 @@ export const outboxPlugin = fp(
 
     app.decorate("outboxWorker", worker);
 
+    // Acompanha o worker: sem envio não há recibo, e uma falha aqui nunca
+    // atrasa a entrega (é outro ciclo, sobre outra tabela).
+    const receiptChecker = new PushReceiptChecker({
+      db: app.db,
+      pushProvider: app.pushProvider,
+      log: app.log,
+    });
+    app.decorate("pushReceiptChecker", receiptChecker);
+
     app.addHook("onReady", async () => {
       if (options.autoStart) {
         worker.start();
+        receiptChecker.start();
       } else {
         app.log.warn(
           { event: "outbox_worker_disabled" },
@@ -63,6 +76,7 @@ export const outboxPlugin = fp(
       }
     });
     app.addHook("onClose", async () => {
+      receiptChecker.stop();
       await worker.stop();
     });
   },

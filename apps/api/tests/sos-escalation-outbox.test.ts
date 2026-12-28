@@ -141,6 +141,24 @@ describe("Entrega parada enquanto o scheduler segue", () => {
     expect((await delivery(alertId)).map((d) => d.dispatched)).toEqual([false, false, true]);
   });
 
+  it("queda entre o envio e a marcação: a etapa vira despachada, sem reenviar", async () => {
+    const alertId = await createSos();
+    await schedulerAt(31);
+    await drainOutbox(app);
+    expect(reinforcementTitles()).toEqual([ESCALATION_MESSAGES[1].title]);
+    push.reset();
+    // Estado deixado pela queda: entrega registrada, etapa e evento em aberto.
+    await cleaner.sql`
+      UPDATE alert_escalation_steps SET dispatched_at = NULL WHERE alert_id = ${alertId}`;
+    await cleaner.sql`
+      UPDATE outbox_events
+         SET status = 'PENDING', processed_at = NULL, available_at = now() - interval '1 second'
+       WHERE event_type = 'PUSH_ALERT_ESCALATION'`;
+    await drainOutbox(app);
+    expect(push.messages).toHaveLength(0);
+    expect((await delivery(alertId))[0]).toMatchObject({ dispatched: true, discarded: false });
+  });
+
   it("dois workers concorrentes na recuperação: um único reforço (o mais recente)", async () => {
     await createSos();
     await schedulerAt(31);
