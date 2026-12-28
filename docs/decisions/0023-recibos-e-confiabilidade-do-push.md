@@ -21,7 +21,8 @@ antigo ainda ativo em um grupo bloquearia o aviso para todos os membros.
    `PROVIDER_ACCEPTED` (FCM/APNs aceitou), `FAILED` e `UNKNOWN` (o recibo nunca
    apareceu). Nenhum deles prova que o aparelho mostrou a notificação.
 2. **Consulta assíncrona dos recibos**: 30 s após o envio e, sem recibo, depois
-   de 2 min, 15 min, 1 h e a cada 6 h, até 23 h. O estado vive no banco e
+   de 2 min, 15 min, 1 h e a cada 6 h, com a última consulta em 23 h (a Expo
+   apaga o recibo em 24 h). O estado vive no banco e
    sobrevive a restart.
 3. **Projetos misturados**: o lote é separado pelos `details` da resposta ou, sem
    eles, dividido ao meio até isolar os grupos. Como a requisição recusada não

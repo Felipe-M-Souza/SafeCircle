@@ -281,14 +281,18 @@ export async function handlePushEvent(
     ctx.eventId,
   );
 
+  // Conta também a tentativa anterior: se o processo caiu entre o envio e a
+  // marcação da etapa, o reforço saiu e não pode constar como descartado.
+  const accepted = summary.sent + summary.alreadyAccepted;
+
   // Provedor totalmente indisponível: transitório, vale a pena tentar de novo.
-  if (summary.sent === 0 && summary.failed > 0) {
+  if (accepted === 0 && summary.failed > 0) {
     if (escalationStep !== null) sosEscalationDeliveryTotal.inc({ result: "failed" });
     return transient("PUSH_PROVIDER_FAILED");
   }
   // Nenhum aparelho aceitou e nenhum falhou de forma transitória (ex.: todos
   // os tokens inválidos): não há retry possível, então o desfecho é descarte.
-  if (escalationStep !== null && summary.sent === 0) {
+  if (escalationStep !== null && accepted === 0) {
     sosEscalationDeliveryTotal.inc({ result: "no_devices" });
     await markEscalationDelivery(
       ctx.db,
@@ -300,7 +304,7 @@ export async function handlePushEvent(
     return success;
   }
   // Reforço aceito pelo provedor para ao menos um aparelho (não é leitura).
-  if (escalationStep !== null && summary.sent > 0) {
+  if (escalationStep !== null) {
     sosEscalationDeliveryTotal.inc({ result: "dispatched" });
     await markEscalationDelivery(
       ctx.db,

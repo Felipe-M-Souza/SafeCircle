@@ -12,6 +12,7 @@ import { fingerprintToken } from "../src/infrastructure/push/push-provider.js";
 import { deleteExpiredPushDeliveries } from "../src/modules/notifications/push-deliveries.service.js";
 import {
   checkDueReceipts,
+  nextReceiptCheckAt,
   RECEIPT_GIVE_UP_MS,
 } from "../src/modules/notifications/push-receipts.service.js";
 
@@ -159,6 +160,29 @@ describe("Recibos de push", () => {
     const late = new Date(Date.now() + RECEIPT_GIVE_UP_MS + 60_000);
     expect(await check(late)).toMatchObject([{ result: "unknown", errorCode: "ReceiptNotFound" }]);
     expect((await deliveries())[0]).toMatchObject({ status: "UNKNOWN" });
+  });
+
+  it("a última consulta cai antes de a Expo apagar o recibo, mesmo após várias falhas", async () => {
+    const acceptedAt = new Date("2026-12-27T00:00:00Z");
+    const deadline = acceptedAt.getTime() + RECEIPT_GIVE_UP_MS;
+    let now = new Date(acceptedAt.getTime() + 30_000);
+    for (let attempts = 0; now.getTime() < deadline; attempts += 1) {
+      const next = nextReceiptCheckAt(acceptedAt, attempts, now);
+      expect(next.getTime()).toBeGreaterThan(now.getTime());
+      now = next;
+    }
+    expect(now.getTime()).toBe(deadline);
+  });
+
+  it("Expo fora do ar na última consulta: insiste e ainda aproveita o recibo", async () => {
+    await sendAlert();
+    push.setReceipt(token, "failed", "InvalidCredentials");
+    push.failNextReceipts();
+    const last = new Date(Date.now() + RECEIPT_GIVE_UP_MS + 60_000);
+    expect(await check(last)).toEqual([]);
+    expect(await check(new Date(last.getTime() + 3 * 60_000))).toMatchObject([
+      { result: "failed", errorCode: "InvalidCredentials" },
+    ]);
   });
 
   it("duas consultas simultâneas não resolvem a mesma entrega duas vezes", async () => {

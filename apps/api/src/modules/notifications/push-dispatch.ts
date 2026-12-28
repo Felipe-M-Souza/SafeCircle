@@ -40,6 +40,8 @@ export interface PushDispatchSummary {
    * falhou. `false` = repetir poderia duplicar a notificação.
    */
   retrySafe: boolean;
+  /** Aparelhos que já tinham aceitado este mesmo evento em tentativa anterior. */
+  alreadyAccepted: number;
 }
 
 export async function loadGroupRecipientTokens(
@@ -79,6 +81,7 @@ export async function dispatchPush(
     failed: 0,
     invalidToken: 0,
     retrySafe: outboxEventId !== undefined,
+    alreadyAccepted: delivered.size,
   };
   // Tipo derivado do payload de navegação (conjunto controlado), nunca do token.
   const messageType = safeLabel(messages[0]?.data?.type, "unknown");

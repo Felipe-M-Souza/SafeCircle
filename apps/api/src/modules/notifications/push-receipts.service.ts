@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import type { Database } from "../../infrastructure/database/client.js";
 import { pushDeliveries, pushDevices } from "../../infrastructure/database/schema.js";
@@ -41,8 +41,19 @@ export const RECEIPT_RECHECK_DELAYS_MS: readonly number[] = [
   HOUR,
   6 * HOUR,
 ];
-/** A Expo apaga o recibo em 24 h; depois disto não adianta perguntar. */
+/** A Expo apaga o recibo em 24 h; a última consulta fica antes disso. */
 export const RECEIPT_GIVE_UP_MS = 23 * HOUR;
+const RECEIPT_EXPIRES_MS = 24 * HOUR;
+
+/** Próxima consulta: espera crescente, sem passar da última útil. */
+export function nextReceiptCheckAt(acceptedAt: Date, attempts: number, now: Date): Date {
+  const last = RECEIPT_RECHECK_DELAYS_MS.length - 1;
+  const delay = RECEIPT_RECHECK_DELAYS_MS[Math.min(attempts, last)] ?? HOUR;
+  const deadline = acceptedAt.getTime() + RECEIPT_GIVE_UP_MS;
+  // Já na última hora (consulta anterior falhou): insiste em intervalos curtos.
+  if (now.getTime() >= deadline) return new Date(now.getTime() + 2 * MINUTE);
+  return new Date(Math.min(now.getTime() + delay, deadline));
+}
 
 /** O problema é da credencial, não do aparelho: afeta todos os envios. */
 export const CREDENTIAL_ERRORS = new Set(["InvalidCredentials", "MismatchSenderId"]);
@@ -97,20 +108,14 @@ async function claimDue(db: Database, now: Date, batchSize: number): Promise<Due
       .limit(batchSize)
       .for("update", { skipLocked: true });
 
-    const idsByAttempts = new Map<number, string[]>();
     for (const row of due) {
-      idsByAttempts.set(row.receiptAttempts, [
-        ...(idsByAttempts.get(row.receiptAttempts) ?? []),
-        row.id,
-      ]);
-    }
-    for (const [attempts, ids] of idsByAttempts) {
-      const last = RECEIPT_RECHECK_DELAYS_MS.length - 1;
-      const delay = RECEIPT_RECHECK_DELAYS_MS[Math.min(attempts, last)] ?? HOUR;
       await tx
         .update(pushDeliveries)
-        .set({ receiptAttempts: attempts + 1, nextCheckAt: new Date(now.getTime() + delay) })
-        .where(inArray(pushDeliveries.id, ids));
+        .set({
+          receiptAttempts: row.receiptAttempts + 1,
+          nextCheckAt: nextReceiptCheckAt(row.acceptedAt, row.receiptAttempts, now),
+        })
+        .where(eq(pushDeliveries.id, row.id));
     }
     return due.flatMap(({ receiptAttempts: _attempts, ticketId, ...row }) =>
       ticketId ? [{ ...row, ticketId }] : [],
@@ -140,6 +145,7 @@ async function resolve(
   db: Database,
   delivery: DueDelivery,
   receipt: PushReceipt | undefined,
+  giveUpMs: number,
   now: Date,
 ): Promise<ResolvedDelivery | null> {
   const base = { id: delivery.id, messageType: delivery.messageType };
@@ -152,7 +158,7 @@ async function resolve(
       result: receipt.status === "invalidToken" ? "invalid_token" : "failed",
       errorCode: receipt.error ?? "UnknownError",
     };
-  } else if (now.getTime() - delivery.acceptedAt.getTime() >= RECEIPT_GIVE_UP_MS) {
+  } else if (now.getTime() - delivery.acceptedAt.getTime() >= giveUpMs) {
     resolved = { ...base, result: "unknown", errorCode: "ReceiptNotFound" };
   } else {
     return null; // Ainda sem recibo: a próxima consulta já está agendada.
@@ -186,10 +192,12 @@ export async function checkDueReceipts(
   if (due.length === 0) return [];
 
   let receipts: PushReceipt[] = [];
+  let giveUpMs = RECEIPT_GIVE_UP_MS;
   try {
     receipts = await deps.pushProvider.getReceipts(due.map((delivery) => delivery.ticketId));
   } catch (error) {
-    // Segue adiante: quem já passou do prazo ainda precisa virar UNKNOWN.
+    // Sem resposta, o recibo ainda pode existir: insiste até a Expo apagá-lo.
+    giveUpMs = RECEIPT_EXPIRES_MS;
     deps.log.warn(
       { event: "push_receipts_unavailable", err: error, pending: due.length },
       "Consulta de recibos de push falhou; nova tentativa agendada",
@@ -199,7 +207,13 @@ export async function checkDueReceipts(
 
   const resolved: ResolvedDelivery[] = [];
   for (const delivery of due) {
-    const item = await resolve(deps.db, delivery, receiptByTicket.get(delivery.ticketId), now);
+    const item = await resolve(
+      deps.db,
+      delivery,
+      receiptByTicket.get(delivery.ticketId),
+      giveUpMs,
+      now,
+    );
     if (item) resolved.push(item);
   }
   return resolved;
