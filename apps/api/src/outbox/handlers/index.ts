@@ -3,7 +3,8 @@ import type { Database } from "../../infrastructure/database/client.js";
 import type { EmailProvider } from "../../infrastructure/email/email-provider.js";
 import type { PushProvider } from "../../infrastructure/push/push-provider.js";
 import type { RealtimePublisher } from "../../infrastructure/realtime/realtime-publisher.js";
-import type { OutboxEvent } from "../../infrastructure/database/schema.js";
+import { eq } from "drizzle-orm";
+import { pushDeliveries, type OutboxEvent } from "../../infrastructure/database/schema.js";
 import { markEscalationDelivery } from "../../modules/alerts/escalation.service.js";
 import { sosEscalationDeliveryTotal } from "../../observability/metrics.js";
 import {
@@ -79,17 +80,24 @@ export async function finalizeUndeliveredOutboxEvent(
   reason: "expired" | "dead",
 ): Promise<void> {
   if (event.eventType === "PUSH_ALERT_CREATED") {
-    // Issue #82 (ADR 0024): tentativas esgotadas sem nenhum aparelho aceito.
-    // FORWARDED nunca regride, então um evento que já tinha sido aceito em
-    // parte (ADR 0023) e depois esgotou continua encaminhado.
+    // Issue #82 (ADR 0024): evento encerrado sem entrega. O aceite já
+    // persistido em push_deliveries (ADR 0023) manda: se o worker caiu entre
+    // gravar o aceite e gravar FORWARDED, e o evento expirou antes da
+    // recuperação, o desfecho real é FORWARDED, não FAILED. FORWARDED também
+    // nunca regride quando já estava gravado.
     const parsed = pushPayloadSchema.safeParse(event.payload);
     if (!parsed.success) return;
+    const [accepted] = await deps.db
+      .select({ id: pushDeliveries.id })
+      .from(pushDeliveries)
+      .where(eq(pushDeliveries.outboxEventId, event.id))
+      .limit(1);
     await setNotificationStatus(
       deps,
       {
         alertId: parsed.data.resourceId,
         creatorUserId: parsed.data.actorUserId,
-        status: "FAILED",
+        status: accepted ? "FORWARDED" : "FAILED",
         eligibleMembers: await countEligibleMembers(
           deps.db,
           parsed.data.groupId,

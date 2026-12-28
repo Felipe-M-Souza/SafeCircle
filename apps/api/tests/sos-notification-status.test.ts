@@ -231,6 +231,41 @@ describe("SOS com tentativas esgotadas", () => {
   });
 });
 
+describe("Evento expirado (recuperação após queda do worker)", () => {
+  async function setup() {
+    const owner = await registerUser(app);
+    const member = await registerUser(app);
+    const groupId = await createGroup(app, owner, "Família");
+    await addMember(app, owner, groupId, member);
+    const device = await registerActiveDevice(app, member);
+    await drainOutbox(app);
+    const alert = await createAlert(app, owner, groupId);
+    const [event] = await outboxRows(cleaner.sql, "PUSH_ALERT_CREATED");
+    return { alert, event: event!, device };
+  }
+
+  it("aceite já persistido antes da queda: FORWARDED, não FAILED", async () => {
+    const { alert, event, device } = await setup();
+    // O worker gravou o aceite da Expo e caiu antes de gravar FORWARDED.
+    await cleaner.sql`
+      INSERT INTO push_deliveries (outbox_event_id, push_device_id, token_fingerprint, message_type, accepted_at)
+      VALUES (${event.id}, ${device.id}, 'fp-teste', 'ALERT_CREATED', now())
+    `;
+    await cleaner.sql`UPDATE outbox_events SET expires_at = now() - interval '1 second' WHERE id = ${event.id}`;
+    await drainOutbox(app);
+    expect(push.messages).toHaveLength(0);
+    expect((await statusRow(alert.id))?.status).toBe("FORWARDED");
+  });
+
+  it("expirado sem nenhum aceite: FAILED", async () => {
+    const { alert, event } = await setup();
+    await cleaner.sql`UPDATE outbox_events SET expires_at = now() - interval '1 second' WHERE id = ${event.id}`;
+    await drainOutbox(app);
+    expect(push.messages).toHaveLength(0);
+    expect((await statusRow(alert.id))?.status).toBe("FAILED");
+  });
+});
+
 describe("Falha ao gravar o estado não afeta o SOS", () => {
   it("sem a tabela de estado, o SOS é criado, o push sai e o evento é processado", async () => {
     const owner = await registerUser(app);
