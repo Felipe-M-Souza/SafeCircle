@@ -45,6 +45,15 @@ describe("Avatar (ADR 0022)", () => {
     expect(screen.getByTestId("av-image")).toHaveProp("source", { uri: PHOTO });
   });
 
+  it("fora do mapa mantém a transição padrão; 'instant' a desliga", async () => {
+    enableWith(async () => ({ status: 200, dataUri: PHOTO, version: null }));
+    const view = await render(<Avatar userId="bia" name="Bia" testID="av" />);
+    await act(async () => undefined);
+    expect(screen.getByTestId("av-image").props.fadeDuration).toBeUndefined();
+    await view.rerender(<Avatar userId="bia" name="Bia" testID="av" instant />);
+    expect(screen.getByTestId("av-image")).toHaveProp("fadeDuration", 0);
+  });
+
   it("erro ao decodificar a imagem: volta às iniciais", async () => {
     enableWith(async () => ({ status: 200, dataUri: PHOTO, version: null }));
     await render(<Avatar userId="bia" name="Bia" testID="av" />);

@@ -16,6 +16,12 @@ export interface AvatarProps {
   /** Borda de estado (ex.: marcador ativo/desatualizado no mapa). */
   borderColor?: string;
   borderWidth?: number;
+  /**
+   * Mostra a foto sem a transição de entrada do Android (300 ms). O marcador
+   * do mapa vira um bitmap: com a transição, a captura pegava a foto ainda
+   * transparente e o marcador ficava só com o anel.
+   */
+  instant?: boolean;
   /** A imagem (ou as iniciais) terminou de desenhar — usado pelo marcador do mapa. */
   onRendered?: () => void;
   style?: StyleProp<ViewStyle>;
@@ -35,6 +41,7 @@ export const Avatar = memo(function Avatar({
   previewUri,
   borderColor,
   borderWidth = 0,
+  instant = false,
   onRendered,
   style,
   testID,
@@ -71,6 +78,7 @@ export const Avatar = memo(function Avatar({
           onError={() => setFailedUri(uri)}
           // Android: sem cache em disco do Fresco para `data:` (só memória).
           resizeMode="cover"
+          fadeDuration={instant ? 0 : undefined}
         />
       </View>
     );
