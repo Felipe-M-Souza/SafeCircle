@@ -32,5 +32,6 @@
     "com.sonymobile.home.permission.PROVIDER_INSERT_BADGE",
     "me.everything.badger.permission.BADGE_COUNT_READ",
     "me.everything.badger.permission.BADGE_COUNT_WRITE"
-  ]
+  ],
+  "optionalFeatures": ["android.hardware.camera", "android.hardware.camera.autofocus"]
 }

@@ -8,6 +8,7 @@ on:
       - "apps/mobile/app.json"
       - "apps/mobile/package.json"
       - "apps/mobile/android-permissions.json"
+      - "apps/mobile/plugins/**"
       - "pnpm-lock.yaml"
       - "scripts/android-permissions-check.mjs"
       - ".github/workflows/android-manifest.yml"
