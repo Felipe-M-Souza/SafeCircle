@@ -9,12 +9,15 @@ import {
   PROFILE_PHOTO_OUTPUT_SIZE,
   ProcessingGate,
 } from "./image-processing.js";
+import { registerGroupPhotoRoutes } from "../group-photos/group-photos.routes.js";
+import { parseEtag, uploadPrecondition } from "./photo-http.js";
 import {
   deleteProfilePhoto,
   readProfilePhoto,
   saveProfilePhoto,
-  type UploadPrecondition,
 } from "./profile-photos.service.js";
+
+export { parseEtag } from "./photo-http.js";
 
 export interface ProfilePhotosRoutesOptions {
   appConfig: Config;
@@ -28,28 +31,6 @@ export interface ProfilePhotosRoutesOptions {
 const UPLOAD_CONTENT_TYPES = ["image/jpeg", "image/png", "image/webp", "application/octet-stream"];
 
 const uuid = z.string().uuid();
-/** Versão = token base64url de 16..64 caracteres (ver `newPhotoVersion`). */
-const VERSION_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
-
-/** `"abc"` → `abc`. Só ETag forte e único; qualquer outra forma é inválida. */
-export function parseEtag(header: unknown): string | null {
-  if (typeof header !== "string") return null;
-  const match = /^\s*"([A-Za-z0-9_-]{16,64})"\s*$/.exec(header);
-  return match?.[1] ?? null;
-}
-
-function uploadPrecondition(request: FastifyRequest): UploadPrecondition {
-  const ifNoneMatch = request.headers["if-none-match"];
-  const ifMatch = request.headers["if-match"];
-  if (ifMatch !== undefined) {
-    const version = parseEtag(ifMatch);
-    if (!version || !VERSION_PATTERN.test(version)) throw errors.profilePhotoConflict();
-    return { kind: "match", version };
-  }
-  if (typeof ifNoneMatch === "string" && ifNoneMatch.trim() === "*") return { kind: "absent" };
-  throw errors.profilePhotoPreconditionRequired();
-}
-
 /**
  * Foto de perfil (ADR 0022):
  *
@@ -86,6 +67,10 @@ export async function profilePhotosRoutes(
   const requireEnabled = () => {
     if (!enabled) throw errors.profilePhotosUnavailable();
   };
+
+  // Missão 05.03: a foto do grupo usa este mesmo plugin (parser, fila, limites
+  // e interruptor).
+  registerGroupPhotoRoutes(app, { enabled, gate, profile });
 
   const requestIdOf = (request: FastifyRequest) =>
     typeof request.id === "string" ? request.id : null;

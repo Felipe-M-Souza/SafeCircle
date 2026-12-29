@@ -32,6 +32,14 @@ export const transferOwnershipSchema = z.object({
   userId: z.string().uuid("Membro inválido."),
 });
 
+/**
+ * Exclusão do grupo (missão 05.03): a pessoa redigita o nome do grupo. Evita
+ * exclusão por toque acidental e por tela desatualizada (nome trocado).
+ */
+export const deleteGroupSchema = z.object({
+  confirmName: z.string().trim().min(1).max(80),
+});
+
 export type CreateGroupInput = z.infer<typeof createGroupSchema>;
 export type UpdateGroupInput = z.infer<typeof updateGroupSchema>;
 export type CreateInvitationInput = z.infer<typeof createInvitationSchema>;

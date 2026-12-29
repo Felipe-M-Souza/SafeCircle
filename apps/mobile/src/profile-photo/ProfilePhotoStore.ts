@@ -419,3 +419,10 @@ export class ProfilePhotoStore {
 
 /** Instância única do app (como os controladores de localização). */
 export const profilePhotoStore = new ProfilePhotoStore();
+
+/**
+ * Fotos de GRUPO (missão 05.03): a mesma loja — só em memória, com TTL,
+ * limites, downloads concorrentes limitados e descarte no logout — com a
+ * chave sendo o id do grupo e o download apontando para `/groups/:id/photo`.
+ */
+export const groupPhotoStore = new ProfilePhotoStore();

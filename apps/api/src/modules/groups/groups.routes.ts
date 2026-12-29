@@ -7,6 +7,7 @@ import {
   changeRoleSchema,
   createGroupSchema,
   createInvitationSchema,
+  deleteGroupSchema,
   transferOwnershipSchema,
   updateGroupSchema,
 } from "./groups.schemas.js";
@@ -21,6 +22,7 @@ import {
   transferOwnership,
   updateGroupName,
 } from "./groups.service.js";
+import { deleteGroup, getGroupDeletionPreview } from "./group-deletion.service.js";
 import { createInvitation, listGroupInvitations, revokeInvitation } from "./invitations.service.js";
 
 export interface GroupsRoutesOptions {
@@ -81,6 +83,32 @@ export async function groupsRoutes(
     );
     const input = updateGroupSchema.parse(request.body);
     return updateGroupName(app.db, request.auth.userId, groupId, input.name);
+  });
+
+  // Missão 05.03: exclusão do grupo. Só OWNER; confirmação pelo nome; bloqueada
+  // por SOS, check-in ou trajeto em andamento.
+  app.get("/groups/:groupId/deletion-preview", async (request) => {
+    const groupId = parseUuid(
+      (request.params as { groupId: string }).groupId,
+      errors.groupNotFound,
+    );
+    return getGroupDeletionPreview(app.db, request.auth.userId, groupId);
+  });
+
+  app.delete("/groups/:groupId", async (request, reply) => {
+    const groupId = parseUuid(
+      (request.params as { groupId: string }).groupId,
+      errors.groupNotFound,
+    );
+    const input = deleteGroupSchema.parse(request.body ?? {});
+    await deleteGroup(
+      app.db,
+      request.auth.userId,
+      groupId,
+      input.confirmName,
+      actionOptions(request),
+    );
+    return reply.status(204).send();
   });
 
   app.get("/groups/:groupId/members", async (request) => {

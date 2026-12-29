@@ -1,0 +1,147 @@
+import { useCallback, useEffect, useState } from "react";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { useAuth } from "../../auth/AuthContext";
+import { PrimaryButton } from "../../components/PrimaryButton";
+import { Screen } from "../../components/Screen";
+import { TextField } from "../../components/TextField";
+import { strings, translateApiError } from "../../i18n/pt-BR";
+import { ApiError, type GroupDeletionPreview } from "../../lib/api";
+import type { Nav } from "../../navigation/types";
+import { groupPhotoStore } from "../../profile-photo/ProfilePhotoStore";
+import { colors } from "../../theme/colors";
+
+/** Mesma regra do servidor: ignora espaços extras e maiúsculas, nunca outro nome. */
+export function confirmationMatches(groupName: string, typed: string): boolean {
+  const normalize = (value: string) => value.trim().replace(/\s+/g, " ").toLocaleLowerCase("pt-BR");
+  return typed.trim().length > 0 && normalize(groupName) === normalize(typed);
+}
+
+/**
+ * Exclusão do grupo (missão 05.03), só para o OWNER. Sem dark patterns: as
+ * consequências aparecem antes, o botão só habilita com o nome digitado e um
+ * SOS, check-in ou trajeto em andamento bloqueia (o servidor confere tudo de
+ * novo). Depois de excluir, volta para a lista de grupos.
+ */
+export function DeleteGroupScreen({
+  nav,
+  groupId,
+  groupName,
+}: {
+  nav: Nav;
+  groupId: string;
+  groupName: string;
+}): React.JSX.Element {
+  const { api } = useAuth();
+  const t = strings.deleteGroup;
+  const [preview, setPreview] = useState<GroupDeletionPreview | null>(null);
+  const [typed, setTyped] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [forbidden, setForbidden] = useState(false);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      setPreview(await api.getGroupDeletionPreview(groupId));
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "INSUFFICIENT_GROUP_ROLE") setForbidden(true);
+      else setError(translateApiError(e, strings.common.genericError));
+    }
+  }, [api, groupId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function submit() {
+    if (deleting || !confirmationMatches(groupName, typed)) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await api.deleteGroup(groupId, typed);
+      groupPhotoStore.removeOwn(groupId);
+      nav.reset({ name: "groups" });
+    } catch (e) {
+      setDeleting(false);
+      setError(translateApiError(e, strings.common.genericError));
+      // Bloqueio surgiu agora (ex.: SOS acabou de começar): atualiza o resumo.
+      if (e instanceof ApiError && e.code === "GROUP_DELETION_BLOCKED_BY_ACTIVE_RESOURCES") {
+        void load();
+      }
+    }
+  }
+
+  const blocked = preview !== null && !preview.canDelete;
+  const matches = confirmationMatches(groupName, typed);
+
+  return (
+    <Screen title={t.title} onBack={() => nav.goBack()}>
+      {forbidden ? (
+        <Text style={styles.body}>{t.onlyOwner}</Text>
+      ) : !preview ? (
+        error ? (
+          <Text style={styles.error}>{error}</Text>
+        ) : (
+          <ActivityIndicator color={colors.primary} />
+        )
+      ) : (
+        <>
+          <Text style={styles.title}>{t.intro(groupName)}</Text>
+          <Text style={styles.danger}>{t.permanent}</Text>
+          <Text style={styles.subtitle}>{t.consequencesTitle}</Text>
+          <View style={styles.list} testID="delete-group-consequences">
+            {t.consequences(preview.memberCount, preview.pendingInvitations).map((line) => (
+              <Text key={line} style={styles.body}>
+                • {line}
+              </Text>
+            ))}
+          </View>
+          {blocked ? (
+            <View style={styles.blocked} testID="delete-group-blocked">
+              <Text style={styles.subtitle}>{t.blockedTitle}</Text>
+              <Text style={styles.body}>
+                {t.blocked(preview.active.alerts, preview.active.checkins, preview.active.journeys)}
+              </Text>
+            </View>
+          ) : (
+            <>
+              <TextField
+                label={t.typeNameLabel}
+                value={typed}
+                onChangeText={setTyped}
+                editable={!deleting}
+                autoCapitalize="none"
+                autoCorrect={false}
+                testID="delete-group-name"
+              />
+              <PrimaryButton
+                label={deleting ? t.deleting : t.submit}
+                onPress={() => void submit()}
+                disabled={!matches || deleting}
+                loading={deleting}
+                testID="delete-group-submit"
+              />
+            </>
+          )}
+          {error ? <Text style={styles.error}>{error}</Text> : null}
+        </>
+      )}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  title: { color: colors.primaryText, fontSize: 17, fontWeight: "700" },
+  subtitle: { color: colors.primaryText, fontSize: 15, fontWeight: "700", marginTop: 6 },
+  body: { color: colors.primaryText, fontSize: 15, lineHeight: 22 },
+  danger: { color: colors.danger, fontSize: 15, fontWeight: "700" },
+  list: { gap: 6 },
+  blocked: {
+    gap: 6,
+    borderWidth: 1,
+    borderColor: colors.danger,
+    borderRadius: 12,
+    padding: 14,
+  },
+  error: { color: colors.danger, fontSize: 14 },
+});

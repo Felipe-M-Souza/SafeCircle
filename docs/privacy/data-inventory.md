@@ -55,12 +55,13 @@ Não guardamos IP nem User-Agent das sessões (anti-fingerprinting).
 
 ## Grupos, memberships e convites
 
-| Dado               | Tabela / coluna                        | Finalidade                               | Quem acessa                                         | Retenção                                                  | Cleanup | Sensibilidade | Compartilhamento externo |
-| ------------------ | -------------------------------------- | ---------------------------------------- | --------------------------------------------------- | --------------------------------------------------------- | ------- | ------------- | ------------------------ |
-| Nome do grupo      | `trusted_groups.name`                  | Identificar o círculo                    | Membros                                             | Enquanto o grupo existir                                  | —       | média         | Não                      |
-| Membership e papel | `group_memberships`                    | Autorização (a fronteira de privacidade) | Membros veem quem está no grupo e o papel           | Enquanto durar                                            | —       | alta          | Não                      |
-| E-mail convidado   | `group_invitations.invited_email`      | Entregar o convite à conta certa         | OWNER/ADMIN do grupo (listagem) e o convidado       | Sem prazo definido — **pendência** (ver retention-policy) | —       | alta          | Não                      |
-| Quem convidou      | `group_invitations.invited_by_user_id` | Contexto do convite                      | OWNER/ADMIN; **não** exposto ao convidado no export | Idem                                                      | —       | média         | Não                      |
+| Dado                  | Tabela / coluna                                                      | Finalidade                               | Quem acessa                                                       | Retenção                                                                                              | Cleanup | Sensibilidade              | Compartilhamento externo                                                    |
+| --------------------- | -------------------------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------- | -------------------------- | --------------------------------------------------------------------------- |
+| Nome do grupo         | `trusted_groups.name`                                                | Identificar o círculo                    | Membros                                                           | Enquanto o grupo existir                                                                              | —       | média                      | Não                                                                         |
+| Foto do grupo (05.03) | `trusted_group_photos` (JPEG 256×256 ≤ 128 KiB, versão, quem enviou) | Reconhecer o grupo                       | Membros atuais (`GET` autenticado, `no-store`); nunca URL pública | Até OWNER/ADMIN remover ou o grupo ser excluído (cascade); conta de quem enviou excluída → autor nulo | cascade | média (pode conter rostos) | **Nunca** (só a versão em listas; nem push, realtime, outbox, audit ou log) |
+| Membership e papel    | `group_memberships`                                                  | Autorização (a fronteira de privacidade) | Membros veem quem está no grupo e o papel                         | Enquanto durar                                                                                        | —       | alta                       | Não                                                                         |
+| E-mail convidado      | `group_invitations.invited_email`                                    | Entregar o convite à conta certa         | OWNER/ADMIN do grupo (listagem) e o convidado                     | Sem prazo definido — **pendência** (ver retention-policy)                                             | —       | alta                       | Não                                                                         |
+| Quem convidou         | `group_invitations.invited_by_user_id`                               | Contexto do convite                      | OWNER/ADMIN; **não** exposto ao convidado no export               | Idem                                                                                                  | —       | média                      | Não                                                                         |
 
 ## Alertas (SOS)
 
@@ -185,3 +186,27 @@ CASCADE`), e a prévia da exclusão informa `profilePhoto`. Cópias em backup
 - **Prestadores**: hospedagem da API e do banco na Railway (região
   `us-west2`, Estados Unidos); push via Expo e Firebase Cloud Messaging; e-mail
   via Resend; site na Cloudflare; mapas pelo SDK do Google Maps no aparelho.
+
+### Exclusão de grupo e foto do grupo (missão 05.03)
+
+- **Exclusão de grupo** (`DELETE /groups/:id`, só OWNER): exclusão **física**,
+  a mesma que a exclusão de conta já aplica ao grupo de uma pessoa só (ADR 0012).
+  - Vão em cascata: memberships, convites (os pendentes deixam de valer), foto,
+    alertas, check-ins e trajetos **encerrados** do grupo, com seus pontos e
+    sessões.
+  - Fica bloqueada enquanto houver SOS, check-in ou trajeto em andamento.
+  - Um trajeto que também está em outro grupo é preservado nesse outro grupo
+    (ADR 0021).
+  - A trilha de auditoria fica, sem vínculo ao grupo, só com contagens
+    (`GROUP_DELETED`: membros e convites revogados).
+- **Foto do grupo:** tratada como dado do grupo, não da pessoa.
+  - Não entra na exportação individual: todos os membros podem vê-la e baixá-la
+    no app enquanto ela existir.
+  - Some ao ser removida ou com o grupo.
+  - É processada no servidor (recorte, redução, JPEG novo **sem EXIF, GPS, XMP
+    ou ICC**).
+  - **Data Safety:** "Fotos" já é declarado para a foto de perfil (enviada pela
+    pessoa, compartilhada com os grupos). A foto do grupo cabe na mesma
+    declaração. Recomenda-se citar "foto do grupo" na política de privacidade.
+  - Nenhuma permissão Android nova: o seletor de fotos do sistema dispensa
+    acesso ao armazenamento; a câmera é pedida só no toque.

@@ -60,6 +60,20 @@ export function createMockApi(overrides: Partial<ApiClient> = {}): jest.Mocked<A
       version: "versaoSintetica000001",
       updatedAt: "2026-12-26T12:00:00.000Z",
     })),
+    // Missão 05.03: foto e exclusão do grupo.
+    downloadGroupPhoto: jest.fn(async () => ({ status: 404 })),
+    uploadGroupPhoto: jest.fn(async () => ({
+      version: "versaoGrupoSintetica01",
+      updatedAt: "2026-12-29T12:00:00.000Z",
+    })),
+    deleteGroupPhoto: jest.fn(async () => undefined),
+    getGroupDeletionPreview: jest.fn(async () => ({
+      memberCount: 1,
+      pendingInvitations: 0,
+      active: { alerts: 0, checkins: 0, journeys: 0 },
+      canDelete: true,
+    })),
+    deleteGroup: jest.fn(async () => undefined),
     createInvitation: jest.fn(),
     listGroupInvitations: jest.fn(),
     revokeInvitation: jest.fn(),

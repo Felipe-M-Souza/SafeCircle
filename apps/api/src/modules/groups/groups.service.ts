@@ -3,6 +3,7 @@ import type { Database } from "../../infrastructure/database/client.js";
 import {
   groupMemberships,
   pushDevices,
+  trustedGroupPhotos,
   trustedGroups,
   userProfilePhotos,
   users,
@@ -34,6 +35,11 @@ export interface GroupSummary {
   memberCount: number;
   createdAt: string;
   notificationReadiness: NotificationReadiness;
+  /**
+   * Foto do grupo (missão 05.03): só a VERSÃO (ou `null`). A imagem sai em
+   * `GET /groups/:id/photo`, autorizada a cada leitura.
+   */
+  photoVersion: string | null;
 }
 
 function readiness(others: number, reachable: number): NotificationReadiness {
@@ -117,6 +123,7 @@ export async function createGroup(
       createdAt: group.createdAt.toISOString(),
       // Grupo recém-criado: ainda não há mais ninguém para avisar.
       notificationReadiness: "NONE" as const,
+      photoVersion: null,
     };
   });
 }
@@ -128,9 +135,11 @@ export async function listMyGroups(db: Database, userId: string): Promise<GroupS
       name: trustedGroups.name,
       role: groupMemberships.role,
       createdAt: trustedGroups.createdAt,
+      photoVersion: trustedGroupPhotos.version,
     })
     .from(groupMemberships)
     .innerJoin(trustedGroups, eq(trustedGroups.id, groupMemberships.groupId))
+    .leftJoin(trustedGroupPhotos, eq(trustedGroupPhotos.groupId, trustedGroups.id))
     .where(eq(groupMemberships.userId, userId));
 
   if (rows.length === 0) {
@@ -156,6 +165,7 @@ export async function listMyGroups(db: Database, userId: string): Promise<GroupS
       memberCount,
       createdAt: row.createdAt.toISOString(),
       notificationReadiness: readiness(memberCount - 1, reachableByGroup.get(row.id) ?? 0),
+      photoVersion: row.photoVersion ?? null,
     };
   });
 }
@@ -168,8 +178,14 @@ export async function getGroupDetails(
   const role = await requireMembership(db, groupId, userId);
 
   const [group] = await db
-    .select({ id: trustedGroups.id, name: trustedGroups.name, createdAt: trustedGroups.createdAt })
+    .select({
+      id: trustedGroups.id,
+      name: trustedGroups.name,
+      createdAt: trustedGroups.createdAt,
+      photoVersion: trustedGroupPhotos.version,
+    })
     .from(trustedGroups)
+    .leftJoin(trustedGroupPhotos, eq(trustedGroupPhotos.groupId, trustedGroups.id))
     .where(eq(trustedGroups.id, groupId))
     .limit(1);
 
@@ -186,6 +202,7 @@ export async function getGroupDetails(
     memberCount,
     createdAt: group.createdAt.toISOString(),
     notificationReadiness: readiness(memberCount - 1, reachable),
+    photoVersion: group.photoVersion ?? null,
   };
 }
 

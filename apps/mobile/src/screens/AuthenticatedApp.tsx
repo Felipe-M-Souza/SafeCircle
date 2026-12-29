@@ -18,6 +18,7 @@ import { AuthenticatedHomeScreen } from "./AuthenticatedHomeScreen";
 import { GroupsListScreen } from "./groups/GroupsListScreen";
 import { CreateGroupScreen } from "./groups/CreateGroupScreen";
 import { GroupDetailsScreen } from "./groups/GroupDetailsScreen";
+import { DeleteGroupScreen } from "./groups/DeleteGroupScreen";
 import { InviteScreen } from "./groups/InviteScreen";
 import { ReceivedInvitationsScreen } from "./groups/ReceivedInvitationsScreen";
 import { ActiveAlertsScreen } from "./alerts/ActiveAlertsScreen";
@@ -199,6 +200,10 @@ function renderScreen(current: Screen, nav: Nav): React.JSX.Element {
       return <CreateGroupScreen nav={nav} />;
     case "groupDetails":
       return <GroupDetailsScreen nav={nav} groupId={current.groupId} />;
+    case "deleteGroup":
+      return (
+        <DeleteGroupScreen nav={nav} groupId={current.groupId} groupName={current.groupName} />
+      );
     case "invite":
       return <InviteScreen nav={nav} groupId={current.groupId} groupName={current.groupName} />;
     case "invitations":

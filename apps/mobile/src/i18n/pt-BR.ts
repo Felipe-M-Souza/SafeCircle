@@ -777,6 +777,65 @@ export const ptBR = {
       `Tornar ${name} proprietário do grupo? Você passa a ser administrador.`,
     cancel: "Cancelar",
     confirm: "Confirmar",
+    // Missão 05.03 — gestão do grupo
+    manageTitle: "Gerenciar grupo",
+    groupPhotoLabel: (name: string) => `Foto do grupo ${name}`,
+    genericGroupIcon: (name: string) => `Grupo ${name}, sem foto`,
+    addPhoto: "Adicionar foto do grupo",
+    changePhoto: "Alterar foto do grupo",
+    removePhoto: "Remover foto do grupo",
+    confirmRemovePhoto: "Remover a foto do grupo? Todos os membros voltam a ver o ícone padrão.",
+    photoFromGallery: "Escolher da galeria",
+    photoFromCamera: "Tirar foto",
+    photoPreviewHint: "Assim a foto vai aparecer para os membros do grupo.",
+    photoSave: "Salvar foto",
+    photoUploading: (percent: number) => `Enviando… ${percent}%`,
+    photoSaved: "Foto do grupo atualizada.",
+    photoRemoved: "Foto do grupo removida.",
+    photoPrivacy:
+      "Só os membros do grupo veem esta foto. Ela é recortada e reduzida, e dados como localização e data são removidos antes de salvar.",
+    photoStale: "A foto foi alterada por outra pessoa. Mostrando a versão atual.",
+    deleteGroup: "Excluir grupo",
+    groupGone: "Este grupo não existe mais ou você não participa mais dele.",
+  },
+  deleteGroup: {
+    title: "Excluir grupo",
+    intro: (name: string) => `Você está prestes a excluir o grupo "${name}".`,
+    permanent: "Esta ação é permanente e não pode ser desfeita.",
+    consequencesTitle: "O que acontece:",
+    consequences: (members: number, invitations: number) => [
+      members <= 1
+        ? "Você é o único membro: o grupo deixa de existir."
+        : `As ${members} pessoas do grupo, incluindo você, perdem o acesso a ele imediatamente.`,
+      "O histórico de alertas, check-ins e trajetos deste grupo é apagado.",
+      "Trajetos que também foram compartilhados com outros grupos continuam nesses grupos.",
+      invitations > 0
+        ? `${invitations === 1 ? "1 convite pendente deixa" : `${invitations} convites pendentes deixam`} de valer.`
+        : "Convites pendentes deixam de valer.",
+      "A foto do grupo é apagada.",
+      "Se este era seu grupo do SOS discreto, escolha outro em Perfil → Preferências de segurança.",
+      "Seus outros grupos não mudam.",
+    ],
+    blockedTitle: "Não é possível excluir agora",
+    blocked: (alerts: number, checkins: number, journeys: number) =>
+      [
+        alerts > 0
+          ? `${alerts === 1 ? "1 alerta de SOS ativo" : `${alerts} alertas de SOS ativos`}`
+          : null,
+        checkins > 0
+          ? `${checkins === 1 ? "1 check-in em andamento" : `${checkins} check-ins em andamento`}`
+          : null,
+        journeys > 0
+          ? `${journeys === 1 ? "1 trajeto em andamento" : `${journeys} trajetos em andamento`}`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(", ") + ". Aguarde o encerramento e tente de novo.",
+    typeNameLabel: "Para confirmar, digite o nome do grupo",
+    submit: "Excluir grupo definitivamente",
+    deleting: "Excluindo…",
+    deleted: "Grupo excluído.",
+    onlyOwner: "Só quem é proprietário do grupo pode excluí-lo.",
   },
   invite: {
     title: (groupName: string) => `Convidar para ${groupName}`,
@@ -983,6 +1042,12 @@ export const ptBR = {
     PROFILE_PHOTO_INVALID: "Não foi possível usar esta imagem. Escolha outra foto.",
     PROFILE_PHOTO_PRECONDITION_REQUIRED: "Atualize a tela e tente de novo.",
     PROFILE_PHOTO_CONFLICT: "Sua foto mudou em outro aparelho. Atualize e tente de novo.",
+    // Missão 05.03 — exclusão e foto do grupo
+    GROUP_DELETE_CONFIRMATION_MISMATCH:
+      "O nome digitado não confere com o nome do grupo. Confira e tente de novo.",
+    GROUP_DELETION_BLOCKED_BY_ACTIVE_RESOURCES:
+      "Há um alerta, check-in ou trajeto em andamento neste grupo. Aguarde o encerramento para excluir.",
+    GROUP_PHOTO_NOT_FOUND: "Foto do grupo não encontrada.",
     PROFILE_PHOTO_BUSY: "Muitas fotos sendo enviadas agora. Tente novamente em instantes.",
   } as Record<string, string>,
 } as const;

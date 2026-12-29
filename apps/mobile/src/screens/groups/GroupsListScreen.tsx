@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "../../auth/AuthContext";
+import { GroupAvatar } from "../../components/GroupAvatar";
 import { PrimaryButton } from "../../components/PrimaryButton";
 import { Icon } from "../../components/ui/Icon";
 import { ErrorText, ListGroup, ListRow, SectionHeader } from "../../components/ui/primitives";
@@ -10,6 +11,8 @@ import { type GroupSummary } from "../../lib/api";
 import { colors } from "../../theme/colors";
 import { radius, spacing, typography } from "../../theme/tokens";
 import type { Nav } from "../../navigation/types";
+import { useRealtimeEvents } from "../../realtime/RealtimeProvider";
+import type { RealtimeEvent } from "../../realtime/events";
 
 /**
  * Grupos (aba): convites recebidos com contador, meus grupos (membros e
@@ -42,6 +45,16 @@ export function GroupsListScreen({ nav }: { nav: Nav }): React.JSX.Element {
     void load();
   }, [load]);
 
+  // Missão 05.03: grupo excluído (ou entrada/saída) por outra pessoa atualiza a lista.
+  const onEvent = useCallback(
+    (event: RealtimeEvent) => {
+      if (event.type === "GROUP_MEMBERSHIP_CHANGED") void load();
+    },
+    [load],
+  );
+  const onResync = useCallback(() => void load(), [load]);
+  useRealtimeEvents(onEvent, onResync);
+
   return (
     <TabScreen title={t.listTitle} testID="groups-screen">
       <ListGroup>
@@ -70,9 +83,19 @@ export function GroupsListScreen({ nav }: { nav: Nav }): React.JSX.Element {
               accessibilityRole="button"
               accessibilityLabel={`${group.name}. ${t.memberCount(group.memberCount)}. ${t.youAre(group.role)}`}
             >
-              <View style={styles.groupIcon}>
-                <Icon name="groups" size={22} color={colors.info} />
-              </View>
+              {group.photoVersion ? (
+                <GroupAvatar
+                  groupId={group.id}
+                  name={group.name}
+                  photoVersion={group.photoVersion}
+                  size={44}
+                  testID={`group-avatar-${group.id}`}
+                />
+              ) : (
+                <View style={styles.groupIcon}>
+                  <Icon name="groups" size={22} color={colors.info} />
+                </View>
+              )}
               <View style={styles.itemText}>
                 <Text style={styles.name}>{group.name}</Text>
                 <Text style={styles.meta}>{t.memberCount(group.memberCount)}</Text>

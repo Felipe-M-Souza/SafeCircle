@@ -50,6 +50,11 @@ Regra geral: **deny by default**. Tudo que não está marcado ✅ é negado.
 | `GET /groups` (meus grupos)                           | 401  | ✅    | ✅    | ✅     | ✅ (lista vazia do que não é seu) |
 | `GET /groups/:groupId`                                | 401  | ✅    | ✅    | ✅     | 404                               |
 | `PATCH /groups/:groupId` (renomear)                   | 401  | ✅    | ✅    | 403    | 404                               |
+| `GET /groups/:groupId/deletion-preview` (05.03)       | 401  | ✅    | 403   | 403    | 404                               |
+| `DELETE /groups/:groupId` (excluir, 05.03)            | 401  | ✅    | 403   | 403    | 404                               |
+| `GET /groups/:groupId/photo` (05.03)                  | 401  | ✅    | ✅    | ✅     | 404                               |
+| `PUT /groups/:groupId/photo` (05.03)                  | 401  | ✅    | ✅    | 403    | 404                               |
+| `DELETE /groups/:groupId/photo` (05.03)               | 401  | ✅    | ✅    | 403    | 404                               |
 | `GET /groups/:groupId/members`                        | 401  | ✅    | ✅    | ✅     | 404                               |
 | `DELETE /groups/:groupId/members/me` (sair)           | 401  | 403¹  | ✅    | ✅     | 404                               |
 | `DELETE /groups/:groupId/members/:userId`             | 401  | ✅²   | ✅³   | 403    | 404                               |
