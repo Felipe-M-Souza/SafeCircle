@@ -387,7 +387,10 @@
             <tbody>
               <tr>
                 <td>Localização, de alertas e de compartilhamentos</td>
-                <td>30 dias após o encerramento</td>
+                <td>
+                  30 dias após o encerramento. Num trajeto em que a chegada não foi confirmada, a
+                  localização é apagada junto com o trajeto, 90 dias depois do prazo
+                </td>
               </tr>
               <tr>
                 <td>Check-ins e trajetos finalizados</td>
@@ -439,8 +442,9 @@
           </table>
         </div>
         <p>
-          A remoção dos dados vencidos é feita por uma rotina periódica de limpeza. A última leitura
-          de bateria tem a própria verificação, feita pelo servidor a cada minuto.
+          A remoção dos dados vencidos é feita por uma rotina automática de limpeza, executada uma
+          vez por dia; por isso, um dado pode permanecer até um dia além do prazo indicado. A última
+          leitura de bateria tem a própria verificação, feita pelo servidor a cada minuto.
         </p>
 
         <h2>8. Seus direitos</h2>
