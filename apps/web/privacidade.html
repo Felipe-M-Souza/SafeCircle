@@ -36,7 +36,7 @@
       <div class="container">
         <h1>Política de privacidade</h1>
         <p class="updated">
-          Versão do aplicativo 0.1.0 · Última atualização: 16 de dezembro de 2026
+          Versão do aplicativo 0.1.0 · Última atualização: 28 de dezembro de 2026
         </p>
 
         <h2>1. Quem é responsável pelos seus dados</h2>
@@ -54,6 +54,12 @@
         <p>
           Esta política explica o que acontece com as suas informações quando você usa o aplicativo.
           Ela descreve o comportamento real do sistema, item por item.
+        </p>
+        <p>
+          O SafeCircle ajuda pessoas próximas a se avisarem e se acompanharem.
+          <strong>Ele não substitui os serviços oficiais de emergência</strong> e não garante que
+          toda notificação chegue: a entrega depende do aparelho, da conexão e dos serviços de
+          notificação do sistema.
         </p>
 
         <h2>2. Quais dados coletamos e por quê</h2>
@@ -90,6 +96,11 @@
                 <td>Definir quem pode ver o quê</td>
               </tr>
               <tr>
+                <td>Foto de perfil (opcional)</td>
+                <td>Quando você escolhe ou tira uma foto para o perfil</td>
+                <td>Os membros dos seus grupos reconhecerem você nas listas e no mapa</td>
+              </tr>
+              <tr>
                 <td>Alertas de emergência</td>
                 <td>Ao acionar</td>
                 <td>Avisar seu grupo e registrar quando começou e terminou</td>
@@ -100,7 +111,7 @@
                 <td>Mostrar ao seu grupo onde você está ou onde pediu ajuda</td>
               </tr>
               <tr>
-                <td>Check-ins e trajetos</td>
+                <td>Check-ins e trajetos, incluindo os grupos escolhidos para cada trajeto</td>
                 <td>Ao criar</td>
                 <td>Avisar seu grupo se o prazo passar sem confirmação</td>
               </tr>
@@ -108,6 +119,11 @@
                 <td>Locais Seguros (nome, ponto no mapa e raio)</td>
                 <td>Quando você cadastra um local</td>
                 <td>Usar como destino de um trajeto e avisar seu grupo quando você chegar perto</td>
+              </tr>
+              <tr>
+                <td>Nível de bateria e estado de carregamento (opcional)</td>
+                <td>Só durante um alerta ou trajeto, e só se você autorizar</td>
+                <td>Seu grupo saber se o seu celular ainda tem carga enquanto a atividade dura</td>
               </tr>
               <tr>
                 <td>Confirmações do grupo</td>
@@ -122,7 +138,18 @@
               <tr>
                 <td>Identificador da instalação</td>
                 <td>Primeira abertura</td>
-                <td>Reconhecer este aparelho para gerenciar as notificações</td>
+                <td>
+                  Reconhecer este aparelho para gerenciar as notificações. É um código aleatório
+                  criado pelo aplicativo, não um identificador do aparelho
+                </td>
+              </tr>
+              <tr>
+                <td>Registros de entrega das notificações</td>
+                <td>A cada aviso enviado</td>
+                <td>
+                  Saber se o serviço de notificações aceitou o aviso e mostrar ao seu grupo se ele
+                  foi encaminhado
+                </td>
               </tr>
               <tr>
                 <td>Sessões</td>
@@ -140,9 +167,13 @@
 
         <h3>O que não coletamos</h3>
         <p>
-          Seus contatos, fotos, câmera, microfone, Bluetooth, endereço IP guardado, identificadores
-          de publicidade, identificadores de hardware como IMEI ou MAC, e nenhum tipo de analytics
-          de uso. O aplicativo não tem anúncios.
+          Seus contatos, microfone, Bluetooth, nome da rede Wi-Fi, tipo de conexão, operadora,
+          identificadores de publicidade, identificadores de hardware como IMEI ou MAC, histórico de
+          bateria e nenhum tipo de analytics de uso. O aplicativo não tem anúncios.
+          <strong>Não lemos a sua galeria:</strong> o seletor do sistema entrega ao aplicativo só a
+          foto que você escolher. O aplicativo não guarda seu endereço IP nem o identificador do
+          navegador ou aparelho (User-Agent) no banco de dados nem nos registros técnicos dele; veja
+          na seção 4 o que os provedores de infraestrutura podem registrar.
         </p>
 
         <h2>3. Localização, em detalhe</h2>
@@ -167,6 +198,13 @@
             Sua posição é visível apenas aos membros do grupo daquele alerta ou trajeto, enquanto
             ele durar e por até 30 dias depois. Nunca aparece no texto das notificações.
           </li>
+          <li>
+            <strong>Trajetos com vários grupos.</strong> Você pode escolher mais de um grupo para o
+            mesmo trajeto. Quem participa de qualquer um desses grupos vê o trajeto e a sua
+            localização, mas cada pessoa só vê os grupos de que ela própria faz parte. Se você tira
+            um grupo do trajeto, os membros desse grupo deixam de ver o trajeto na hora; os demais
+            grupos continuam vendo.
+          </li>
           <li>Você pode parar o compartilhamento a qualquer momento, com um toque.</li>
           <li>
             <strong>Locais Seguros</strong> (como "Casa") ficam visíveis só para você. Quando um
@@ -177,10 +215,93 @@
           </li>
         </ul>
 
-        <h2>4. Com quem compartilhamos</h2>
+        <h2>4. Foto de perfil</h2>
+        <ul>
+          <li>A foto é <strong>opcional</strong>. Sem foto, o aplicativo mostra suas iniciais.</li>
+          <li>
+            O aplicativo acessa <strong>somente</strong> a imagem que você escolhe no seletor de
+            fotos do sistema ou a que você tira voluntariamente. A câmera só é usada quando você
+            toca em "Tirar foto", e a permissão é pedida nesse momento.
+          </li>
+          <li>
+            <strong>No seu aparelho</strong>, a foto é recortada em formato quadrado e reduzida
+            antes do envio, sem que o aplicativo leia os metadados da câmera.
+          </li>
+          <li>
+            <strong>No nosso servidor</strong>, a imagem recebida é verificada e gerada de novo: a
+            versão guardada tem <strong>256 × 256 pixels</strong>, em JPEG, e
+            <strong>não contém metadados EXIF nem localização (GPS)</strong>. A imagem enviada não é
+            guardada: só a versão processada é gravada.
+          </li>
+          <li>
+            Quem vê a foto: você e as pessoas que estão <strong>agora</strong> em pelo menos um
+            grupo com você. Quando deixa de existir um grupo em comum, por exemplo porque alguém
+            saiu, foi removido ou o grupo acabou, essa pessoa deixa de receber a sua foto.
+          </li>
+          <li>
+            Nos aparelhos dos outros membros, a sua foto fica só na memória do aplicativo e é
+            descartada quando a pessoa sai da conta. Não conseguimos apagar capturas de tela ou
+            cópias que outras pessoas tenham feito por conta própria.
+          </li>
+          <li>
+            No mapa, o marcador com a sua foto é desenhado no próprio aparelho; o serviço de mapas
+            recebe apenas a imagem do marcador para exibi-la.
+          </li>
+          <li>
+            Você pode <strong>trocar ou remover</strong> a foto quando quiser. Removida, ela sai do
+            banco de dados na hora. Cópias de segurança seguem o prazo descrito na seção 6.
+          </li>
+          <li>Não fazemos reconhecimento facial nem análise do conteúdo da foto.</li>
+        </ul>
+
+        <h2>5. Bateria e conexão durante alertas e trajetos</h2>
+        <ul>
+          <li>
+            O compartilhamento é <strong>opcional e vem desligado</strong>. Ele só começa depois do
+            seu consentimento, dado em uma tela que explica o que é enviado e quem vê.
+          </li>
+          <li>
+            Funciona <strong>só durante um alerta de emergência ou um Trajeto Seguro</strong> em
+            andamento. Fora disso, nada é enviado.
+          </li>
+          <li>
+            O que é compartilhado: o <strong>nível de bateria</strong>, o
+            <strong>estado de carregamento</strong> e o
+            <strong>horário da última comunicação</strong>
+            que o nosso servidor recebeu do seu aparelho. Não coletamos o tipo de conexão, o nome da
+            rede nem a operadora.
+          </li>
+          <li>
+            As atualizações são periódicas e dependem do estado do aplicativo: com ele aberto, mais
+            ou menos a cada 30 segundos e quando o carregador é ligado ou desligado; com a tela
+            bloqueada, só enquanto o compartilhamento de localização estiver ligado.
+          </li>
+          <li>
+            A falta de comunicação recente <strong>não prova</strong> que o aparelho esteja
+            desligado, sem bateria ou sem conexão. O aplicativo mostra a informação como
+            desatualizada, sem tirar conclusões.
+          </li>
+          <li>
+            Quem vê: os membros dos grupos daquele alerta ou trajeto, enquanto ele estiver aberto.
+            Esses dados nunca vão para o texto das notificações.
+          </li>
+          <li>
+            Guardamos <strong>só a última leitura</strong>. Ela é apagada quando o alerta ou trajeto
+            termina, quando você para de compartilhar ou depois de 24 horas sem nova leitura. O
+            registro de que o compartilhamento começou e terminou, sem nenhuma leitura de bateria, é
+            mantido por até 30 dias.
+          </li>
+          <li>
+            Você pode parar de compartilhar a qualquer momento, sem encerrar o alerta ou trajeto.
+          </li>
+        </ul>
+
+        <h2>6. Com quem compartilhamos</h2>
         <p>
-          Não vendemos seus dados e não os cedemos para publicidade. Há apenas estes terceiros,
-          todos necessários para o aplicativo funcionar:
+          Não vendemos seus dados e não os cedemos para publicidade. Os dados de que você escolhe
+          compartilhar (nome, foto, localização, bateria, alertas e trajetos) ficam visíveis para os
+          membros dos seus grupos, nas condições descritas acima. Além deles, há apenas estes
+          prestadores de serviço, necessários para o aplicativo e o site funcionarem:
         </p>
         <div class="table-wrap">
           <table>
@@ -193,32 +314,68 @@
             </thead>
             <tbody>
               <tr>
-                <td>Expo, Apple e Google</td>
+                <td>Railway (Estados Unidos)</td>
                 <td>
-                  O identificador de notificação do aparelho e o texto do aviso, que é fixo e
-                  genérico. Nunca seu nome, sua localização ou seu e-mail
+                  Todos os dados guardados pelo SafeCircle, porque hospeda o servidor e o banco de
+                  dados. Como qualquer provedor de hospedagem, pode registrar o endereço IP e o
+                  User-Agent das conexões em registros próprios de infraestrutura
+                </td>
+                <td>Hospedar o serviço</td>
+              </tr>
+              <tr>
+                <td>Expo e Google (Firebase Cloud Messaging); Apple, no iPhone</td>
+                <td>
+                  O identificador de notificação do aparelho e o texto do aviso. Avisos de alerta,
+                  atraso e check-in têm texto fixo e genérico. O aviso de chegada perto do destino
+                  traz o seu nome e o nome do Local Seguro, e o aviso de convite traz o primeiro
+                  nome de quem convidou e o nome do grupo. Nenhum aviso traz localização, endereço
+                  ou e-mail
                 </td>
                 <td>Entregar as notificações ao seu celular</td>
               </tr>
               <tr>
-                <td>Google Maps e Apple Maps</td>
-                <td>As requisições que o seu próprio aparelho faz para desenhar o mapa</td>
+                <td>Google Maps (Android) e Apple Maps (iPhone)</td>
+                <td>
+                  As requisições que o seu próprio aparelho faz para desenhar o mapa, como acontece
+                  em qualquer aplicativo de mapas
+                </td>
                 <td>Mostrar o mapa da localização ao vivo</td>
               </tr>
               <tr>
-                <td>Provedor de envio de e-mail</td>
-                <td>O endereço de quem você convida e o texto do convite</td>
+                <td>Resend (envio de e-mail)</td>
+                <td>
+                  O endereço de quem você convida, o seu nome, o nome do grupo e o texto do convite
+                </td>
                 <td>Entregar o convite para um grupo</td>
+              </tr>
+              <tr>
+                <td>Cloudflare</td>
+                <td>
+                  Os acessos a este site, como endereço IP e User-Agent de quem o visita. O site não
+                  usa cookies nem analytics
+                </td>
+                <td>Hospedar o site</td>
+              </tr>
+              <tr>
+                <td>Google Play</td>
+                <td>
+                  As informações que a própria loja trata ao instalar e atualizar o aplicativo
+                </td>
+                <td>Distribuir o aplicativo</td>
               </tr>
             </tbody>
           </table>
         </div>
         <p>
+          Alguns desses prestadores ficam fora do Brasil, principalmente nos Estados Unidos. A
+          transferência internacional acontece só para executar o serviço que você usa.
+        </p>
+        <p>
           Não usamos ferramentas de análise de uso, de atribuição de instalação nem de relatório de
           falhas nesta versão.
         </p>
 
-        <h2>5. Por quanto tempo guardamos</h2>
+        <h2>7. Por quanto tempo guardamos</h2>
         <div class="table-wrap">
           <table>
             <thead>
@@ -230,7 +387,10 @@
             <tbody>
               <tr>
                 <td>Localização, de alertas e de compartilhamentos</td>
-                <td>30 dias após o encerramento</td>
+                <td>
+                  30 dias após o encerramento. Num trajeto em que a chegada não foi confirmada, a
+                  localização é apagada junto com o trajeto, 90 dias depois do prazo
+                </td>
               </tr>
               <tr>
                 <td>Check-ins e trajetos finalizados</td>
@@ -239,6 +399,25 @@
               <tr>
                 <td>Locais Seguros</td>
                 <td>Até você excluir o local ou a conta</td>
+              </tr>
+              <tr>
+                <td>Foto de perfil</td>
+                <td>Até você remover a foto ou excluir a conta</td>
+              </tr>
+              <tr>
+                <td>Última leitura de bateria</td>
+                <td>
+                  Apagada ao fim do alerta ou trajeto, quando você para de compartilhar ou após 24
+                  horas sem nova leitura
+                </td>
+              </tr>
+              <tr>
+                <td>Registro de início e fim do compartilhamento de bateria</td>
+                <td>30 dias após o encerramento</td>
+              </tr>
+              <tr>
+                <td>Registros de entrega das notificações</td>
+                <td>30 dias</td>
               </tr>
               <tr>
                 <td>Registros de auditoria</td>
@@ -252,23 +431,35 @@
                 <td>Perfil, grupos e histórico de alertas, sem localização</td>
                 <td>Enquanto a sua conta existir</td>
               </tr>
+              <tr>
+                <td>Cópias de segurança (backups) do banco de dados</td>
+                <td>
+                  Até 6 meses. Feitas manualmente e guardadas com acesso restrito; podem conter
+                  dados que já foram apagados do sistema em uso
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>
-        <p>A remoção do que venceu é automática e roda diariamente.</p>
+        <p>
+          A remoção dos dados vencidos é feita por uma rotina automática de limpeza, executada uma
+          vez por dia; por isso, um dado pode permanecer até um dia além do prazo indicado. A última
+          leitura de bateria tem a própria verificação, feita pelo servidor a cada minuto.
+        </p>
 
-        <h2>6. Seus direitos</h2>
+        <h2>8. Seus direitos</h2>
         <ul>
           <li>
             <strong>Ver e levar seus dados.</strong> O aplicativo gera um arquivo com tudo o que é
-            seu: perfil, grupos, convites, alertas, check-ins, trajetos, Locais Seguros, sessões e
-            aparelhos. Sem dados de outras pessoas.
+            seu: perfil, foto de perfil, grupos, convites, alertas, check-ins, trajetos, Locais
+            Seguros, compartilhamentos de bateria, sessões e aparelhos. Sem dados de outras pessoas.
           </li>
           <li>
             <strong>Apagar sua conta.</strong> Está dentro do aplicativo, em "Excluir minha conta",
-            e pede sua senha de novo por segurança. Remove perfil, sessões, aparelhos, seus alertas,
-            check-ins e trajetos com as localizações, seus Locais Seguros, suas participações em
-            grupos e os grupos em que você era a única pessoa.
+            e pede sua senha de novo por segurança. Remove perfil, foto de perfil, sessões,
+            aparelhos, seus alertas, check-ins e trajetos com as localizações, seus
+            compartilhamentos de bateria, seus Locais Seguros, suas participações em grupos e os
+            grupos em que você era a única pessoa.
           </li>
           <li>
             <strong>Apagar sua conta sem o aplicativo.</strong> Se você não tem mais o aplicativo ou
@@ -279,6 +470,16 @@
           <li>
             <strong>Sair de outros aparelhos.</strong> Você vê suas sessões ativas e pode encerrar
             qualquer uma delas.
+          </li>
+          <li>
+            <strong>Retirar consentimentos.</strong> Você pode parar o compartilhamento de
+            localização ou de bateria e remover a foto de perfil a qualquer momento, pelo próprio
+            aplicativo.
+          </li>
+          <li>
+            <strong>Outros direitos da LGPD</strong>, como confirmação do tratamento, correção,
+            informação sobre compartilhamentos e revisão de decisões: escreva para o contato do item
+            1. Você também pode reclamar à Autoridade Nacional de Proteção de Dados (ANPD).
           </li>
         </ul>
         <p>
@@ -292,7 +493,7 @@
           dentro do aplicativo. Para corrigir esses dados, escreva para o contato do item 1.
         </p>
 
-        <h2>7. Segurança</h2>
+        <h2>9. Segurança</h2>
         <ul>
           <li>Senhas guardadas com Argon2id, um algoritmo desenhado para resistir a ataques.</li>
           <li>
@@ -301,8 +502,8 @@
           </li>
           <li>Toda a comunicação entre o aplicativo e o servidor é criptografada.</li>
           <li>
-            Nossos registros técnicos não contêm senhas, coordenadas nem o conteúdo das suas
-            requisições.
+            Nossos registros técnicos não contêm senhas, coordenadas, fotos, leituras de bateria,
+            endereço IP nem o conteúdo das suas requisições.
           </li>
         </ul>
         <p>
@@ -311,7 +512,7 @@
           aplicável.
         </p>
 
-        <h2>8. Crianças e adolescentes</h2>
+        <h2>10. Crianças e adolescentes</h2>
         <p>
           O SafeCircle não exige idade mínima. Ele existe para que pessoas próximas cuidem umas das
           outras, e isso inclui famílias.
@@ -327,12 +528,12 @@
           não usamos dados de crianças para publicidade ou perfilamento.
         </p>
 
-        <h2>9. Base legal e legislação aplicável</h2>
+        <h2>11. Base legal e legislação aplicável</h2>
         <p>
           Cada tratamento tem a sua base legal na Lei nº 13.709/2018 (LGPD). Elas não são
-          intercambiáveis: a localização depende do seu consentimento e pode ser interrompida por
-          você a qualquer momento, enquanto os dados da conta existem porque sem eles não há
-          serviço.
+          intercambiáveis: a localização, a foto de perfil e a bateria dependem do seu consentimento
+          e podem ser interrompidas por você a qualquer momento, enquanto os dados da conta existem
+          porque sem eles não há serviço.
         </p>
         <div class="table-wrap">
           <table>
@@ -352,19 +553,29 @@
                 <td>Consentimento (art. 7º, I), revogável a qualquer momento</td>
               </tr>
               <tr>
+                <td>Foto de perfil</td>
+                <td>Consentimento (art. 7º, I), revogável removendo a foto</td>
+              </tr>
+              <tr>
+                <td>Bateria e carregamento durante alertas e trajetos</td>
+                <td>Consentimento (art. 7º, I), revogável a qualquer momento</td>
+              </tr>
+              <tr>
                 <td>Envio do alerta às pessoas do seu grupo durante uma emergência</td>
                 <td>Proteção da vida ou da incolumidade física (art. 7º, VII)</td>
               </tr>
               <tr>
-                <td>Registros de sessão, auditoria e prevenção a fraude</td>
+                <td>
+                  Registros de sessão, de entrega das notificações, auditoria e prevenção a fraude
+                </td>
                 <td>Legítimo interesse (art. 7º, IX)</td>
               </tr>
             </tbody>
           </table>
         </div>
         <p>
-          Revogar o consentimento da localização não apaga o restante da conta nem impede o uso das
-          demais funções. O caminho para apagar tudo está na seção sobre os seus direitos.
+          Revogar um consentimento não apaga o restante da conta nem impede o uso das demais
+          funções. O caminho para apagar tudo está na seção sobre os seus direitos.
         </p>
         <p>
           <strong>Encarregado pelo tratamento de dados:</strong> Felipe de Melo Souza, pelo e-mail
@@ -378,10 +589,16 @@
           foro do seu próprio domicílio.
         </p>
 
-        <h2>10. Mudanças nesta política</h2>
+        <h2>12. Mudanças nesta política</h2>
         <p>
           Se mudarmos algo relevante, avisaremos dentro do aplicativo antes de a mudança valer. A
           data no topo desta página sempre indica a versão vigente.
+        </p>
+        <p>
+          <strong>28 de dezembro de 2026:</strong> incluímos a foto de perfil opcional, o
+          compartilhamento opcional de bateria durante alertas e trajetos, os trajetos com vários
+          grupos, a lista completa de prestadores de serviço, o conteúdo das notificações e o prazo
+          das cópias de segurança.
         </p>
       </div>
     </main>
