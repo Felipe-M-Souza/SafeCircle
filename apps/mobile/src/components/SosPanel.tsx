@@ -84,6 +84,12 @@ export function SosPanel({
   // Atalho: treino (nada é enviado) e grupo de emergência preferido.
   const [training, setTraining] = useState(false);
   const preferredGroupRef = useRef<string | null>(null);
+  // Lista mais recente (o efeito da preferência não pode usar um `groups` capturado).
+  const groupsRef = useRef<GroupSummary[] | null>(null);
+  // Abertura por atalho cuja preferência já foi lida: até lá o gatilho real fica
+  // desligado, para nunca enviar ao grupo errado (corrida grupos × SecureStore).
+  const [prefsReadyFor, setPrefsReadyFor] = useState<number | undefined>(undefined);
+  const shortcutPrefsReady = shortcutAt === undefined || prefsReadyFor === shortcutAt;
   // Alerta criado por ESTE acionamento discreto: só ele mostra "Solicitação enviada.".
   const [discreetSentAlertId, setDiscreetSentAlertId] = useState<string | null>(null);
 
@@ -114,11 +120,11 @@ export function SosPanel({
         setTraining(trainingOn);
         preferredGroupRef.current = groupId;
         // Só troca o grupo se nada estiver em andamento (o grupo trava durante o envio).
-        if (groupId && !activatingRef.current) {
-          setSelectedGroupId((previous) =>
-            groups?.some((group) => group.id === groupId) ? groupId : previous,
-          );
+        const latest = groupsRef.current;
+        if (groupId && !activatingRef.current && latest?.some((group) => group.id === groupId)) {
+          setSelectedGroupId(groupId);
         }
+        setPrefsReadyFor(shortcutAt);
       },
     );
     return () => {
@@ -135,6 +141,7 @@ export function SosPanel({
 
     if (groupsResult.status === "fulfilled") {
       const list = groupsResult.value;
+      groupsRef.current = list;
       setGroups(list);
       setSelectedGroupId((previous) => {
         if (previous && list.some((group) => group.id === previous)) return previous;
@@ -391,7 +398,7 @@ export function SosPanel({
                 mode="live"
                 onSend={handleDiscreetSend}
                 onActiveChange={setDiscreetActive}
-                disabled={!selectedGroup || busy}
+                disabled={!selectedGroup || busy || !shortcutPrefsReady}
               />
             </View>
           ) : shortcutAt !== undefined && discreetLoaded ? (

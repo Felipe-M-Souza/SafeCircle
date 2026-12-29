@@ -103,7 +103,7 @@ export function DiscreetSosSettingsScreen({ nav }: { nav: Nav }): React.JSX.Elem
       </View>
 
       {/* Missão 05.02: grupo de emergência, atalhos, status e treinamento. */}
-      <DiscreetSosShortcutsSection discreetEnabled={enabled === true} />
+      <DiscreetSosShortcutsSection discreetEnabled={enabled} />
 
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>{t.practiceTitle}</Text>

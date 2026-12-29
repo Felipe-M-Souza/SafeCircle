@@ -33,8 +33,11 @@ import {
 export function DiscreetSosShortcutsSection({
   discreetEnabled,
 }: {
-  /** SOS discreto ligado (consentimento principal). Sem ele, nenhum atalho funciona. */
-  discreetEnabled: boolean;
+  /**
+   * SOS discreto ligado (consentimento principal). `null` = preferência ainda
+   * carregando: nada é desligado nesse intervalo.
+   */
+  discreetEnabled: boolean | null;
 }): React.JSX.Element {
   const { user, api } = useAuth();
   const t = strings.discreetShortcuts;
@@ -80,7 +83,7 @@ export function DiscreetSosShortcutsSection({
 
   // Desligar o SOS discreto desliga junto todos os atalhos nativos.
   useEffect(() => {
-    if (!discreetEnabled && status.enabled) {
+    if (discreetEnabled === false && status.enabled) {
       setShortcutsEnabled(false);
       refreshStatus();
     }
@@ -121,7 +124,7 @@ export function DiscreetSosShortcutsSection({
     await setTrainingMode(user.id, next);
   }
 
-  const shortcutsOn = discreetEnabled && status.available && status.enabled;
+  const shortcutsOn = discreetEnabled === true && status.available && status.enabled;
   const tileStatus: { label: string; tone: Tone } = !status.available
     ? { label: t.statusUnsupported, tone: "neutral" }
     : !shortcutsOn

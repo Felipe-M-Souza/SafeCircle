@@ -188,6 +188,47 @@ describe("atalho abre o fluxo, nunca envia", () => {
     );
   });
 
+  it("regressão (Codex P1): grupo de emergência lido DEPOIS dos grupos ainda vale; gatilho espera", async () => {
+    prefs({ discreet: true, group: "group-2" });
+    // A leitura do grupo de emergência só termina quando liberarmos.
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    jest.mocked(SecureStore.getItemAsync).mockImplementation(async (key) => {
+      if (key.endsWith(".emergencyGroup")) await gate;
+      return store.get(key) ?? null;
+    });
+    const api = createMockApi({ listGroups: jest.fn(async () => [familia, trabalho]) });
+    await renderWithAuth(<AuthenticatedApp />, { api });
+    await act(async () => {
+      openDiscreetSosFromShortcut("configuracoes-rapidas");
+    });
+    await screen.findByText("Central de SOS");
+    await waitFor(() =>
+      expect(screen.getByRole("radio", { name: "Família" }).props.accessibilityState).toMatchObject(
+        { selected: true },
+      ),
+    );
+    // Antes da preferência: gatilho real desligado (não dá para enviar ao grupo errado).
+    expect(screen.getByTestId("discreet-sos").props.accessibilityState).toMatchObject({
+      disabled: true,
+    });
+
+    await act(async () => {
+      release();
+    });
+    await waitFor(() =>
+      expect(
+        screen.getByRole("radio", { name: "Trabalho" }).props.accessibilityState,
+      ).toMatchObject({ selected: true }),
+    );
+    expect(screen.getByTestId("discreet-sos").props.accessibilityState).toMatchObject({
+      disabled: false,
+    });
+    expect(api.createAlert).not.toHaveBeenCalled();
+  });
+
   it("modo de treinamento: gesto e contagem completos, nenhuma chamada de envio", async () => {
     jest.useFakeTimers();
     try {
@@ -264,6 +305,19 @@ describe("Perfil › SOS discreto › atalhos", () => {
     await fireEvent.press(await screen.findByTestId("discreet-sos-toggle"));
     await waitFor(() => expect(mockedShortcuts.setShortcutsEnabled).toHaveBeenCalledWith(false));
     expect(nativeStatus.sideKeyEntryEnabled).toBe(false);
+  });
+
+  it("regressão (Codex P1): reabrir as configurações não desliga os atalhos enquanto carrega", async () => {
+    prefs({ discreet: true });
+    Object.assign(nativeStatus, { enabled: true, sideKeyEntryEnabled: true });
+    mockedShortcuts.setShortcutsEnabled.mockClear();
+    await renderWithAuth(<DiscreetSosSettingsScreen nav={createMockNav()} />, {
+      api: createMockApi({ listGroups: jest.fn(async () => [familia]) }),
+    });
+    expect(await screen.findByTestId("shortcuts-toggle")).toBeOnTheScreen();
+    expect(mockedShortcuts.setShortcutsEnabled).not.toHaveBeenCalled();
+    expect(nativeStatus.enabled).toBe(true);
+    expect(nativeStatus.sideKeyEntryEnabled).toBe(true);
   });
 
   it("grupo de emergência e treinamento ficam salvos por usuário", async () => {
