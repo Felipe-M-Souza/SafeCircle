@@ -42,6 +42,7 @@ categoria e quantidade — nunca um registro individual.
 | Registro de compartilhamento encerrado (sem amostra) | 30 dias                                                                    | Encerramento                 | `status_aparelho`                                     | ADR 0020    |
 | Histórico de refresh tokens rotacionados             | Até expirar (30 dias após a rotação)                                       | Rotação                      | `autenticacao`                                        | ADR 0012    |
 | Foto de perfil (opcional)                            | Até a pessoa remover ou excluir a conta                                    | Envio                        | — (remoção imediata pela pessoa; cascade na exclusão) | ADR 0022    |
+| Foto do grupo (opcional)                             | Até OWNER/ADMIN remover ou o grupo ser excluído                            | Envio                        | — (remoção imediata; cascade na exclusão do grupo)    | ADR 0026    |
 | Fotos de outras pessoas no aparelho                  | Só em memória: saem no logout/troca de conta; até 10 min sem reconfirmação | Download                     | — (no aparelho)                                       | ADR 0022    |
 
 Por que 30 dias para sessões encerradas e não zero: a linha revogada, com o
