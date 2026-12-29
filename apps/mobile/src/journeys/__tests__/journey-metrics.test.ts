@@ -49,6 +49,27 @@ describe("estimateSpeed (Trajeto Seguro 2.0)", () => {
     expect(est(delayed, [], false, Date.parse(delayed.capturedAt) + 20_000).kind).toBe("moving");
   });
 
+  it("Codex P2: reenvio atrasado (captura 45 s antes, recebido agora) é detectado pelo histórico", () => {
+    const history = [p(-20), p(-15), p(-10)]; // atraso normal: 0,3 s
+    const delayed = p(-45, {
+      speed: 10,
+      heading: 90,
+      receivedAt: new Date(T - 500).toISOString(),
+    });
+    const speed = est(delayed, history, false, T);
+    expect(speed).toEqual({ kind: "unknown" });
+    expect(estimateHeading(delayed, speed)).toBeNull();
+  });
+
+  it("Codex P2: aparelho de quem compartilha 60 s atrasado — leitura nova continua valendo", () => {
+    // Capturas no relógio do aparelho (60 s atrás); recepção no do servidor.
+    const skew = (sec: number, extra: Partial<LiveLocationPoint> = {}) =>
+      p(sec - 60, { receivedAt: new Date(T + sec * 1000 + 300).toISOString(), ...extra });
+    const latest = skew(0, { speed: 10 });
+    const speed = est(latest, [skew(-5, { speed: 10 }), skew(-10, { speed: 10 })], false, T + 1000);
+    expect(speed).toMatchObject({ kind: "moving", kmh: 36 });
+  });
+
   it("sem ponto ou desatualizado: desconhecida — nunca uma medida antiga como atual", () => {
     expect(est(null, [], false)).toEqual({ kind: "unknown" });
     expect(est(p(0, { speed: 10 }), [], true)).toEqual({ kind: "unknown" });

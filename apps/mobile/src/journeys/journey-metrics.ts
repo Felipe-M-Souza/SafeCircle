@@ -27,9 +27,9 @@ export const STOPPED_BELOW_MPS = 0.5;
 /** Direção só acima de ~5 km/h (parado, o rumo do GPS é ruído). */
 export const HEADING_MIN_SPEED_MPS = 1.5;
 /**
- * Leitura CAPTURADA há mais que isso não vale como "agora" (Codex P2): um
- * ponto antigo que só chegou agora (reenvio após falta de sinal) tem
- * `receivedAt` recente, mas a velocidade e o rumo dele são do passado.
+ * Leitura com idade (ver {@link readingAgeMs}) maior que isso não vale como
+ * "agora" (Codex P2): um ponto antigo que só chegou agora (reenvio após falta
+ * de sinal) tem `receivedAt` recente, mas velocidade e rumo do passado.
  * Mesmo limite do "sem atualização recente" (30 s).
  */
 export const CAPTURE_MAX_AGE_MS = 30_000;
@@ -75,6 +75,35 @@ function recentWindow(latest: LiveLocationPoint, recent: LiveLocationPoint[]): L
     .slice(0, 3);
 }
 
+/**
+ * Idade estimada da LEITURA do último ponto (Codex P2), sem misturar relógios:
+ * - `capturedAt` vem do relógio do aparelho de quem compartilha;
+ * - `receivedAt` vem do servidor (ou do relógio local, no ponto do próprio
+ *   aparelho) — `now` precisa estar no mesmo relógio que ele.
+ *
+ * Idade = tempo desde a recepção + atraso de envio "a mais" deste ponto. O
+ * atraso a mais é (recebido − capturado) deste ponto menos o menor valor da
+ * sessão: a diferença entre os relógios se cancela e sobra só a demora real
+ * (ex.: um reenvio depois de falta de sinal). Sem histórico não dá para
+ * separar atraso de diferença de relógio: vale só o tempo desde a recepção.
+ */
+export function readingAgeMs(
+  latest: LiveLocationPoint,
+  recent: LiveLocationPoint[],
+  now: number,
+): number | null {
+  const received = ms(latest.receivedAt);
+  const captured = ms(latest.capturedAt);
+  if (!Number.isFinite(received) || !Number.isFinite(captured)) return null;
+  const lag = received - captured;
+  let baseline = lag;
+  for (const point of recent) {
+    const other = ms(point.receivedAt) - ms(point.capturedAt);
+    if (Number.isFinite(other) && other < baseline) baseline = other;
+  }
+  return Math.max(0, now - received) + Math.max(0, lag - baseline);
+}
+
 export function estimateSpeed(
   latest: LiveLocationPoint | null,
   recent: LiveLocationPoint[],
@@ -82,10 +111,8 @@ export function estimateSpeed(
   now: number,
 ): SpeedEstimate {
   if (!latest || stale) return { kind: "unknown" };
-  const capturedAt = ms(latest.capturedAt);
-  if (!Number.isFinite(capturedAt) || now - capturedAt > CAPTURE_MAX_AGE_MS) {
-    return { kind: "unknown" };
-  }
+  const age = readingAgeMs(latest, recent, now);
+  if (age === null || age > CAPTURE_MAX_AGE_MS) return { kind: "unknown" };
   const window = recentWindow(latest, recent);
   const imprecise = latest.accuracy === null || latest.accuracy > IMPRECISE_ACCURACY_M;
 
