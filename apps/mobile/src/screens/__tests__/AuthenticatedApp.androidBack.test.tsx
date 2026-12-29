@@ -9,6 +9,7 @@ import {
 } from "../../notifications/pending-alert";
 import { createMockApi, makeAlert, renderWithAuth } from "../../test-utils/renderWithAuth";
 import { AuthenticatedApp } from "../AuthenticatedApp";
+import { DEFAULT_HOLD_DURATION_MS } from "../../components/HoldToActivateButton";
 
 /**
  * Botão/gesto Voltar do Android (RC bugfix ANDROID-BACK-01).
@@ -211,5 +212,82 @@ describe("Android Voltar — pilha da área autenticada", () => {
       unmount();
     });
     expect(listeners).toHaveLength(0);
+  });
+
+  it("SOS em envio na aba SOS: Voltar é consumido sem navegar (não perde o envio)", async () => {
+    jest.useFakeTimers();
+    try {
+      const api = createMockApi({
+        listGroups: jest.fn(async () => [
+          {
+            id: "group-1",
+            name: "Família",
+            role: "OWNER" as const,
+            memberCount: 3,
+            createdAt: "2026-09-01T00:00:00.000Z",
+          },
+        ]),
+        createAlert: jest.fn(() => new Promise(() => undefined)), // nunca responde
+      });
+      await renderWithAuth(<AuthenticatedApp />, { api });
+      await fireEvent.press(await screen.findByTestId("tab-sos"));
+      await fireEvent(await screen.findByTestId("sos-button"), "pressIn");
+      await act(async () => {
+        jest.advanceTimersByTime(DEFAULT_HOLD_DURATION_MS);
+      });
+      expect(api.createAlert).toHaveBeenCalledTimes(1);
+
+      expect(await pressHardwareBack()).toBe("handled");
+      expect(screen.getByText("Central de SOS")).toBeOnTheScreen();
+      expect(screen.queryByText(HOME)).not.toBeOnTheScreen();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("push tocado durante o envio do SOS só abre quando o envio termina", async () => {
+    jest.useFakeTimers();
+    try {
+      let resolveAlert: (alert: ReturnType<typeof makeAlert>) => void = () => undefined;
+      const api = createMockApi({
+        listGroups: jest.fn(async () => [
+          {
+            id: "group-1",
+            name: "Família",
+            role: "OWNER" as const,
+            memberCount: 3,
+            createdAt: "2026-09-01T00:00:00.000Z",
+          },
+        ]),
+        createAlert: jest.fn(
+          () =>
+            new Promise<ReturnType<typeof makeAlert>>((resolve) => {
+              resolveAlert = resolve;
+            }),
+        ),
+        getJourney: jest.fn(async () => journey),
+      });
+      await renderWithAuth(<AuthenticatedApp />, { api });
+      await fireEvent.press(await screen.findByTestId("tab-sos"));
+      await fireEvent(await screen.findByTestId("sos-button"), "pressIn");
+      await act(async () => {
+        jest.advanceTimersByTime(DEFAULT_HOLD_DURATION_MS);
+      });
+      expect(api.createAlert).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        openJourneyFromNotification("journey-1");
+      });
+      // Ainda na Central, acompanhando o envio.
+      expect(screen.getByText("Central de SOS")).toBeOnTheScreen();
+      expect(screen.queryByText("Chegada não confirmada")).not.toBeOnTheScreen();
+
+      await act(async () => {
+        resolveAlert(makeAlert({ id: "alert-new" }));
+      });
+      expect(await screen.findByText("Chegada não confirmada")).toBeOnTheScreen();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

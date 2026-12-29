@@ -69,6 +69,11 @@ function screenFor(target: PendingTarget): Screen {
 export function AuthenticatedApp(): React.JSX.Element {
   const { profileSetupPending, dismissProfileSetup, api } = useAuth();
   const [tabsLocked, setTabsLocked] = useState(false);
+  const tabsLockedRef = useRef(false);
+  tabsLockedRef.current = tabsLocked;
+  // Push tocado durante a contagem/envio do SOS: abre só quando a trava sai
+  // (navegar antes desmontaria o SosPanel e o envio se perderia).
+  const deferredTargetRef = useRef<PendingTarget | null>(null);
   const [pendingInvitations, setPendingInvitations] = useState(0);
   const photoCapability = useProfilePhotoCapability();
   const [stack, setStack] = useState<Screen[]>(() => {
@@ -95,10 +100,21 @@ export function AuthenticatedApp(): React.JSX.Element {
     () =>
       subscribeNotificationOpen((target) => {
         consumePendingTarget();
+        if (tabsLockedRef.current) {
+          deferredTargetRef.current = target;
+          return;
+        }
         setStack((prev) => [...prev, screenFor(target)]);
       }),
     [],
   );
+
+  useEffect(() => {
+    if (tabsLocked || !deferredTargetRef.current) return;
+    const target = deferredTargetRef.current;
+    deferredTargetRef.current = null;
+    setStack((prev) => [...prev, screenFor(target)]);
+  }, [tabsLocked]);
 
   const selectTab = useCallback((tab: TabRoot) => {
     setStack(tab === "home" ? [{ name: "home" }] : [{ name: "home" }, { name: tab }]);
@@ -118,6 +134,10 @@ export function AuthenticatedApp(): React.JSX.Element {
   );
 
   useHardwareBack(() => {
+    // SOS em contagem/envio: o Voltar não navega (desmontaria o SosPanel e a
+    // contagem do discreto pararia sem enviar; o envio perderia erro e nova
+    // tentativa). Consumido sem efeito, como as abas travadas.
+    if (tabsLocked) return true;
     if (stackRef.current.length <= 1) return false; // raiz: o Android pode sair
     nav.goBack();
     return true;
