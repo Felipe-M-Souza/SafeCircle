@@ -1,5 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { Nav, Screen } from "../navigation/types";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { StyleSheet, View } from "react-native";
+import { isTabRoot, type Nav, type Screen, type TabRoot } from "../navigation/types";
+import { TabLockContext } from "../navigation/tab-lock";
+import { BottomTabBar } from "../components/BottomTabBar";
+import { colors } from "../theme/colors";
+import type { RealtimeEvent } from "../realtime/events";
+import { useRealtimeEvents } from "../realtime/RealtimeProvider";
+import { SosCenterScreen } from "./sos/SosCenterScreen";
+import { ActivitiesScreen } from "./activities/ActivitiesScreen";
 import { useHardwareBack } from "../navigation/useHardwareBack";
 import {
   consumePendingTarget,
@@ -51,9 +59,17 @@ function screenFor(target: PendingTarget): Screen {
  * Voltar do Android (botão/gesto): com tela anterior na pilha, volta uma tela
  * (mesmo efeito do "‹ Voltar" do cabeçalho); só na Home — a raiz real — o
  * sistema pode sair do app.
+ *
+ * Navegação inferior (design system v2): Início, Grupos, SOS, Atividades e
+ * Perfil são raízes de aba. Trocar de aba deixa a pilha como [Início, aba] —
+ * o Voltar de uma aba leva à Início e, de lá, o sistema pode sair. Navegar
+ * para uma raiz de aba por `nav.navigate` equivale a tocar na aba. A barra só
+ * aparece nas raízes; telas de detalhe continuam com "‹ Voltar".
  */
 export function AuthenticatedApp(): React.JSX.Element {
-  const { profileSetupPending, dismissProfileSetup } = useAuth();
+  const { profileSetupPending, dismissProfileSetup, api } = useAuth();
+  const [tabsLocked, setTabsLocked] = useState(false);
+  const [pendingInvitations, setPendingInvitations] = useState(0);
   const photoCapability = useProfilePhotoCapability();
   const [stack, setStack] = useState<Screen[]>(() => {
     const pending = consumePendingTarget();
@@ -84,14 +100,21 @@ export function AuthenticatedApp(): React.JSX.Element {
     [],
   );
 
+  const selectTab = useCallback((tab: TabRoot) => {
+    setStack(tab === "home" ? [{ name: "home" }] : [{ name: "home" }, { name: tab }]);
+  }, []);
+
   const nav = useMemo<Nav>(
     () => ({
-      navigate: (screen) => setStack((prev) => [...prev, screen]),
+      navigate: (screen) => {
+        if (isTabRoot(screen.name)) selectTab(screen.name);
+        else setStack((prev) => [...prev, screen]);
+      },
       replace: (screen) => setStack((prev) => [...prev.slice(0, -1), screen]),
       goBack: () => setStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev)),
       reset: (screen) => setStack([screen]),
     }),
-    [],
+    [selectTab],
   );
 
   useHardwareBack(() => {
@@ -101,8 +124,53 @@ export function AuthenticatedApp(): React.JSX.Element {
   });
 
   const current = stack[stack.length - 1] ?? { name: "home" };
+  const atTabRoot = isTabRoot(current.name);
 
+  // Contador de convites da aba Grupos: recarrega ao chegar a uma raiz de aba
+  // e a cada evento de grupo. Falha de rede só esconde o contador.
+  const loadInvitations = useCallback(async () => {
+    try {
+      setPendingInvitations((await api.listMyInvitations()).length);
+    } catch {
+      setPendingInvitations(0);
+    }
+  }, [api]);
+  useEffect(() => {
+    if (atTabRoot) void loadInvitations();
+  }, [atTabRoot, current.name, loadInvitations]);
+  const onRealtimeEvent = useCallback(
+    (event: RealtimeEvent) => {
+      // Só eventos de grupo: localização ao vivo e alertas chegam a cada
+      // poucos segundos e não mudam convites.
+      if (event.type === "GROUP_MEMBERSHIP_CHANGED") void loadInvitations();
+    },
+    [loadInvitations],
+  );
+  useRealtimeEvents(onRealtimeEvent, loadInvitations);
+
+  const screen = renderScreen(current, nav);
+  if (!atTabRoot) return screen;
+  return (
+    <TabLockContext.Provider value={setTabsLocked}>
+      <View style={styles.root}>
+        <View style={styles.content}>{screen}</View>
+        <BottomTabBar
+          active={current.name as TabRoot}
+          onSelect={selectTab}
+          pendingInvitations={pendingInvitations}
+          disabled={tabsLocked}
+        />
+      </View>
+    </TabLockContext.Provider>
+  );
+}
+
+function renderScreen(current: Screen, nav: Nav): React.JSX.Element {
   switch (current.name) {
+    case "sos":
+      return <SosCenterScreen nav={nav} />;
+    case "activities":
+      return <ActivitiesScreen nav={nav} />;
     case "groups":
       return <GroupsListScreen nav={nav} />;
     case "createGroup":
@@ -158,3 +226,8 @@ export function AuthenticatedApp(): React.JSX.Element {
       return <AuthenticatedHomeScreen nav={nav} />;
   }
 }
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.background },
+  content: { flex: 1 },
+});

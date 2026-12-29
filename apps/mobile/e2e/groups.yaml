@@ -18,8 +18,9 @@ env:
 - hideKeyboard
 - tapOn:
     id: "login-submit"
-- assertVisible: "Olá, Ana E2E."
-- tapOn: "Meus grupos"
+- assertVisible: "Olá, Ana."
+- tapOn:
+    id: "tab-groups"
 - tapOn: "+ Criar grupo"
 - tapOn: "Nome do grupo"
 - inputText: ${GROUP}
@@ -36,6 +37,12 @@ env:
 - back
 - back
 - tapOn:
+    id: "tab-profile"
+- scrollUntilVisible:
+    element:
+      id: "home-logout"
+    direction: DOWN
+- tapOn:
     id: "home-logout"
 
 # --- Bruno ---
@@ -46,12 +53,21 @@ env:
 - hideKeyboard
 - tapOn:
     id: "login-submit"
-- assertVisible: "Olá, Bruno E2E."
-- tapOn: "Convites recebidos"
+- assertVisible: "Olá, Bruno."
+- tapOn:
+    id: "tab-groups"
+- tapOn:
+    id: "groups-invitations"
 - assertVisible: ${GROUP}
 - tapOn: "Aceitar"
 - assertVisible: ${GROUP}
 - assertVisible: "Você é membro"
 - back
+- tapOn:
+    id: "tab-profile"
+- scrollUntilVisible:
+    element:
+      id: "home-logout"
+    direction: DOWN
 - tapOn:
     id: "home-logout"

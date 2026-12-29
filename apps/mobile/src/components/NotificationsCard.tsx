@@ -5,6 +5,7 @@ import { isRegistered } from "../notifications/device-registration";
 import { useNotifications } from "../notifications/NotificationsProvider";
 import { colors } from "../theme/colors";
 import { PrimaryButton } from "./PrimaryButton";
+import { StatusPill } from "./ui/primitives";
 
 /**
  * Seção simples de notificações na Home (Phase 4).
@@ -14,7 +15,16 @@ import { PrimaryButton } from "./PrimaryButton";
  * - Bloqueada: orienta a abrir as configurações do aparelho.
  * - Concedida: mostra o status. Sem preferências granulares nesta fase.
  */
-export function NotificationsCard(): React.JSX.Element | null {
+export function NotificationsCard({
+  compact = false,
+}: {
+  /**
+   * Início (design system v2): tudo certo → só uma pílula "Notificações
+   * ativas". Estados que pedem ação (pedir permissão, bloqueada, falha no
+   * registro) continuam com o cartão completo.
+   */
+  compact?: boolean;
+} = {}): React.JSX.Element | null {
   const notifications = useNotifications();
   const t = strings.notifications;
   const [dismissed, setDismissed] = useState(false);
@@ -62,6 +72,16 @@ export function NotificationsCard(): React.JSX.Element | null {
           ) : null}
           <PrimaryButton label={t.tryAgain} onPress={() => void handleRetry()} loading={busy} />
         </View>
+      );
+    }
+
+    if (compact) {
+      return (
+        <StatusPill
+          label={pending ? `${t.title}: …` : `${t.title} ${t.statusEnabled.toLowerCase()}`}
+          tone={pending ? "neutral" : "success"}
+          testID="notifications-ready-pill"
+        />
       );
     }
 

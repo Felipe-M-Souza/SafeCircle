@@ -18,6 +18,75 @@ export const ptBR = {
     disclaimer:
       "O SafeCircle não substitui Polícia, SAMU, Corpo de Bombeiros ou outros serviços oficiais de emergência.",
   },
+  // Design system v2: navegação inferior e telas-raiz das abas.
+  tabs: {
+    home: "Início",
+    groups: "Grupos",
+    sos: "SOS",
+    activities: "Atividades",
+    profile: "Perfil",
+    sosHint: "Abre a Central de SOS. Não envia nenhum alerta.",
+    navigationLabel: "Navegação principal",
+  },
+  homeV2: {
+    quickActions: "Acesso rápido",
+    newJourney: "Trajeto Seguro",
+    newJourneyHint: "Avise quando chegar",
+    newCheckin: "Check-in",
+    newCheckinHint: "Confirme que está bem",
+    ongoing: "Em andamento",
+    nothingOngoing: "Nada em andamento agora.",
+    seeAll: "Ver tudo",
+  },
+  sosCenter: {
+    title: "Central de SOS",
+    subtitle: "Peça ajuda ao seu grupo e acompanhe os alertas.",
+    activeAlerts: "Alertas ativos",
+    states:
+      "Em cada alerta você vê se o grupo foi avisado, se a entrega falhou ou se ninguém pôde receber.",
+  },
+  activities: {
+    title: "Atividades",
+    subtitle: "Trajetos e check-ins em andamento e o histórico dos seus grupos.",
+    history: "Histórico",
+    historyEmpty: "Entre em um grupo para ver o histórico.",
+    groupJourneys: "Trajetos",
+    groupCheckins: "Check-ins",
+  },
+  groupsTab: {
+    invitations: "Convites recebidos",
+    invitationsHint: (count: number) =>
+      count === 0
+        ? "Nenhum convite pendente"
+        : count === 1
+          ? "1 convite pendente"
+          : `${count} convites pendentes`,
+    myGroups: "Meus grupos",
+  },
+  profileV2: {
+    title: "Perfil",
+    account: "Minha conta",
+    safety: "Preferências de segurança",
+    safetyNote:
+      "Preferências e consentimentos desta conta. Recursos ainda em homologação podem não aparecer.",
+    privacy: "Privacidade e conta",
+    discreetSos: "SOS discreto",
+    discreetSosDescription: "Gesto para pedir ajuda sem chamar atenção",
+    deviceStatus: "Bateria e conexão",
+    deviceStatusDescription: "Compartilhar durante SOS e trajetos",
+    notifications: "Notificações",
+    safePlaces: "Locais Seguros",
+    safePlacesDescription: "Lugares para avisar a chegada",
+    permissions: "Permissões do aparelho",
+    permissionsDescription: "Localização, notificações e câmera",
+    privacyPolicy: "Política de privacidade",
+    dataCopy: "Solicitar cópia dos meus dados",
+    dataCopyDescription: "Pedido por e-mail, como na política",
+    dataCopySubject: "SafeCircle - pedido de cópia dos dados",
+    signOut: "Sair",
+    deleteAccount: "Excluir minha conta",
+    version: "Versão do aplicativo",
+  },
   splash: {
     restoringSession: "Restaurando sua sessão...",
   },
@@ -486,6 +555,7 @@ export const ptBR = {
         : "A pessoa entrou na área do destino. A confirmação de segurança ainda está pendente.";
     },
     startedAt: "Início",
+    moreDetails: "Mais detalhes",
     expectedAt: "Chegada prevista",
     arrivedAt: "Chegou às",
     cancelledAt: "Cancelado às",

@@ -14,6 +14,7 @@ import {
 } from "../live-location/useLiveLocation";
 import { colors } from "../theme/colors";
 import { LiveLocationMap } from "./LiveLocationMap";
+import { MapStatusStrip } from "./MapStatusStrip";
 import { PrimaryButton } from "./PrimaryButton";
 
 interface JourneyLiveLocationSectionProps {
@@ -181,27 +182,25 @@ export function JourneyLiveLocationSection({
         )
       ) : (
         <View style={styles.block}>
-          {!(isOwner && trackable) ? (
-            <Text style={serverStatus === "ACTIVE" && !stale ? styles.statusOn : styles.muted}>
-              {statusLabel()}
-            </Text>
-          ) : null}
           <LiveLocationMap
             latest={latest}
             trail={view.history?.points ?? []}
             stale={stale}
             person={person}
           />
-          {latest ? (
-            <>
-              <Text style={stale ? styles.staleText : styles.muted}>
-                {t.lastUpdate(secondsSince(latest.receivedAt, now))}
-              </Text>
-              {latest.accuracy !== null ? (
-                <Text style={styles.muted}>{t.accuracy(latest.accuracy)}</Text>
-              ) : null}
-            </>
-          ) : null}
+          <MapStatusStrip
+            status={
+              !(isOwner && trackable)
+                ? {
+                    label: statusLabel(),
+                    tone: serverStatus === "ACTIVE" && !stale ? "success" : "neutral",
+                  }
+                : null
+            }
+            lastUpdate={latest ? t.lastUpdate(secondsSince(latest.receivedAt, now)) : null}
+            stale={stale}
+            accuracy={latest && latest.accuracy !== null ? t.accuracy(latest.accuracy) : null}
+          />
         </View>
       )}
     </View>

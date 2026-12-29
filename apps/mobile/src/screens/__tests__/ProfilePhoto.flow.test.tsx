@@ -80,7 +80,7 @@ describe("Foto de perfil — fluxos de tela (ADR 0022)", () => {
     expect(screen.queryByText("Personalize seu perfil")).not.toBeOnTheScreen();
   });
 
-  it("Home → Meu perfil → Editar foto (conta antiga, sem foto)", async () => {
+  it("Início → aba Perfil → Editar foto (conta antiga, sem foto)", async () => {
     const api = createMockApi({
       getProfilePhotoCapabilities: capabilities(true),
       me: jest.fn(async () => ({
@@ -90,8 +90,8 @@ describe("Foto de perfil — fluxos de tela (ADR 0022)", () => {
       })),
     });
     await renderApp(api);
-    await fireEvent.press(await screen.findByTestId("home-profile"));
-    expect(await screen.findByText("Meu perfil")).toBeOnTheScreen();
+    await fireEvent.press(await screen.findByTestId("tab-profile"));
+    expect(await screen.findByText("MINHA CONTA")).toBeOnTheScreen();
     expect(screen.getByTestId("profile-photo-gallery")).toBeOnTheScreen();
     expect(screen.queryByTestId("profile-photo-remove")).not.toBeOnTheScreen();
   });

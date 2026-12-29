@@ -20,7 +20,7 @@ env:
 - hideKeyboard
 - tapOn:
     id: "login-submit"
-- assertVisible: "Olá, Ana E2E."
+- assertVisible: "Olá, Ana."
 - assertVisible: "Família E2E"
 # Segurar por 2 s ativa o alerta (HoldToActivateButton).
 - longPressOn:
@@ -32,5 +32,11 @@ env:
 - assertVisible: "Alerta resolvido"
 - assertVisible: "Que bom que você está em segurança. O alerta foi encerrado."
 - back
+- tapOn:
+    id: "tab-profile"
+- scrollUntilVisible:
+    element:
+      id: "home-logout"
+    direction: DOWN
 - tapOn:
     id: "home-logout"

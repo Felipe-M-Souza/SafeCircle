@@ -13,6 +13,7 @@ import { useRealtimeEvents } from "../realtime/RealtimeProvider";
 import { colors } from "../theme/colors";
 import type { Nav } from "../navigation/types";
 import { PrimaryButton } from "./PrimaryButton";
+import { OngoingRow } from "./OngoingRow";
 
 /**
  * Seção "Trajeto seguro" da Home (Phase 8).
@@ -40,7 +41,21 @@ async function stopIfFinished(api: ApiClient, journeyId: string): Promise<void> 
   void findDeviceStatusController("journey", journeyId)?.stop({ notifyBackend: false });
 }
 
-export function JourneysHomeSection({ nav }: { nav: Nav }): React.JSX.Element {
+export function JourneysHomeSection({
+  nav,
+  variant = "full",
+  onHasCurrentChange,
+}: {
+  nav: Nav;
+  /** Avisa se há trajeto em andamento (estado vazio da Início). */
+  onHasCurrentChange?: (hasCurrent: boolean) => void;
+  /**
+   * `compact` (Início): só uma linha quando há trajeto em andamento, sem
+   * ações. A carga continua igual — inclusive a parada local de GPS/bateria
+   * de trajetos encerrados em outro aparelho.
+   */
+  variant?: "full" | "compact";
+}): React.JSX.Element | null {
   const { api } = useAuth();
   const t = strings.journeys;
   const now = useServerNow(1000);
@@ -106,6 +121,10 @@ export function JourneysHomeSection({ nav }: { nav: Nav }): React.JSX.Element {
   // Prazo zerado localmente e servidor ainda em ACTIVE: resync limitado.
   const deadlineReached = current?.status === "ACTIVE" && remaining <= 0;
   useDeadlineResync(deadlineReached && current ? current.id : null, load);
+  const hasCurrent = current !== null;
+  useEffect(() => {
+    if (journeys !== null) onHasCurrentChange?.(hasCurrent);
+  }, [journeys, hasCurrent, onHasCurrentChange]);
 
   // ADR 0020: trajeto encerrado no servidor — a bateria para na hora, sem
   // esperar o evento do realtime.
@@ -126,6 +145,33 @@ export function JourneysHomeSection({ nav }: { nav: Nav }): React.JSX.Element {
       setBusy(false);
       setConfirmingCancel(false);
     }
+  }
+
+  if (variant === "compact") {
+    if (!current) return null;
+    const late = current.status === "OVERDUE" || deadlineReached;
+    const destination = current.destinationLabel
+      ? t.destination(current.destinationLabel)
+      : t.noDestination;
+    return (
+      <OngoingRow
+        icon="route"
+        kind={t.sectionTitle}
+        status={
+          current.status === "OVERDUE"
+            ? t.overdueTitle
+            : deadlineReached
+              ? t.deadlineReachedTitle
+              : t.activeTitle
+        }
+        tone={late ? "danger" : "success"}
+        detail={
+          current.status === "ACTIVE" ? `${destination} · ${t.remaining(remaining)}` : destination
+        }
+        onPress={() => nav.navigate({ name: "journeyDetails", journeyId: current.id })}
+        testID="journeys-ongoing-row"
+      />
+    );
   }
 
   return (

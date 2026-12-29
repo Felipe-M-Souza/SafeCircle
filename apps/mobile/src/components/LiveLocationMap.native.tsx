@@ -341,7 +341,7 @@ function NativeMap({
 }
 
 const styles = StyleSheet.create({
-  container: { height: 260, borderRadius: 14, overflow: "hidden" },
+  container: { height: 320, borderRadius: 16, overflow: "hidden" },
   map: { flex: 1 },
   placeholder: {
     height: 120,

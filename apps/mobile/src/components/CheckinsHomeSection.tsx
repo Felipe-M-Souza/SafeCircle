@@ -11,6 +11,7 @@ import { useRealtimeEvents } from "../realtime/RealtimeProvider";
 import { colors } from "../theme/colors";
 import type { Nav } from "../navigation/types";
 import { PrimaryButton } from "./PrimaryButton";
+import { OngoingRow } from "./OngoingRow";
 
 /**
  * Seção "Check-in de segurança" da Home (Phase 7).
@@ -21,7 +22,20 @@ import { PrimaryButton } from "./PrimaryButton";
  * marca OVERDUE (nem SAFE) por conta própria. Recarrega também a cada evento
  * realtime de check-in, a cada (re)conexão e ao voltar ao primeiro plano.
  */
-export function CheckinsHomeSection({ nav }: { nav: Nav }): React.JSX.Element {
+export function CheckinsHomeSection({
+  nav,
+  variant = "full",
+  onHasCurrentChange,
+}: {
+  nav: Nav;
+  /** Avisa se há check-in em andamento (estado vazio da Início). */
+  onHasCurrentChange?: (hasCurrent: boolean) => void;
+  /**
+   * `compact` (Início): só uma linha quando há check-in em andamento, sem
+   * ações; a carga, o resync do prazo e o realtime são os mesmos.
+   */
+  variant?: "full" | "compact";
+}): React.JSX.Element | null {
   const { api } = useAuth();
   const t = strings.checkins;
   const now = useServerNow(1000);
@@ -66,6 +80,10 @@ export function CheckinsHomeSection({ nav }: { nav: Nav }): React.JSX.Element {
   // Prazo zerado localmente e servidor ainda em ACTIVE: resync limitado.
   const deadlineReached = current?.status === "ACTIVE" && remaining <= 0;
   useDeadlineResync(deadlineReached && current ? current.id : null, load);
+  const hasCurrent = current !== null;
+  useEffect(() => {
+    if (checkins !== null) onHasCurrentChange?.(hasCurrent);
+  }, [checkins, hasCurrent, onHasCurrentChange]);
 
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
@@ -81,6 +99,32 @@ export function CheckinsHomeSection({ nav }: { nav: Nav }): React.JSX.Element {
       setBusy(false);
       setConfirmingCancel(false);
     }
+  }
+
+  if (variant === "compact") {
+    if (!current) return null;
+    const late = current.status === "OVERDUE" || deadlineReached;
+    return (
+      <OngoingRow
+        icon="check"
+        kind={t.sectionTitle}
+        status={
+          current.status === "OVERDUE"
+            ? t.overdueTitle
+            : deadlineReached
+              ? t.deadlineReachedTitle
+              : t.activeTitle
+        }
+        tone={late ? "danger" : "success"}
+        detail={
+          current.status === "ACTIVE"
+            ? `${current.groupName} · ${t.remaining(remaining)}`
+            : current.groupName
+        }
+        onPress={() => nav.navigate({ name: "checkinDetails", checkinId: current.id })}
+        testID="checkins-ongoing-row"
+      />
+    );
   }
 
   return (

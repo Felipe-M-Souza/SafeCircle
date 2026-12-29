@@ -93,14 +93,15 @@ describe("Android Voltar — pilha da área autenticada", () => {
   });
 
   it.each([
-    ["Alertas ativos", "activeAlerts"],
-    ["Meus grupos", "groups"],
-    ["Convites recebidos", "invitations"],
-  ])("Home -> %s -> Voltar -> Home", async (label) => {
+    ["Grupos", "tab-groups"],
+    ["SOS", "tab-sos"],
+    ["Atividades", "tab-activities"],
+    ["Perfil", "tab-profile"],
+  ])("Home -> aba %s -> Voltar -> Home", async (_label, tab) => {
     await renderWithAuth(<AuthenticatedApp />, { api: createMockApi() });
     expect(await screen.findByText(HOME)).toBeOnTheScreen();
 
-    await fireEvent.press(screen.getByText(label));
+    await fireEvent.press(screen.getByTestId(tab));
     expect(screen.queryByText(HOME)).not.toBeOnTheScreen();
 
     expect(await pressHardwareBack()).toBe("handled");
@@ -110,9 +111,33 @@ describe("Android Voltar — pilha da área autenticada", () => {
     expect(await pressHardwareBack()).toBe("exit");
   });
 
-  it("pilha profunda volta uma tela por vez: Home -> Meus grupos -> Criar grupo", async () => {
+  it("trocar de aba não empilha: Grupos -> SOS -> Voltar vai direto à Home", async () => {
     await renderWithAuth(<AuthenticatedApp />, { api: createMockApi() });
-    await fireEvent.press(await screen.findByText("Meus grupos"));
+    expect(await screen.findByText(HOME)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId("tab-groups"));
+    await fireEvent.press(await screen.findByTestId("tab-sos"));
+    expect(await screen.findByText("Central de SOS")).toBeOnTheScreen();
+
+    expect(await pressHardwareBack()).toBe("handled");
+    expect(await screen.findByText(HOME)).toBeOnTheScreen();
+    expect(await pressHardwareBack()).toBe("exit");
+  });
+
+  it("Grupos -> Convites recebidos -> Voltar -> Grupos -> Voltar -> Home", async () => {
+    await renderWithAuth(<AuthenticatedApp />, { api: createMockApi() });
+    await fireEvent.press(await screen.findByTestId("tab-groups"));
+    await fireEvent.press(await screen.findByTestId("groups-invitations"));
+    expect(screen.queryByTestId("tab-groups")).not.toBeOnTheScreen();
+
+    expect(await pressHardwareBack()).toBe("handled");
+    expect(await screen.findByTestId("groups-invitations")).toBeOnTheScreen();
+    expect(await pressHardwareBack()).toBe("handled");
+    expect(await screen.findByText(HOME)).toBeOnTheScreen();
+  });
+
+  it("pilha profunda volta uma tela por vez: Home -> Grupos -> Criar grupo", async () => {
+    await renderWithAuth(<AuthenticatedApp />, { api: createMockApi() });
+    await fireEvent.press(await screen.findByTestId("tab-groups"));
     await fireEvent.press(await screen.findByText("+ Criar grupo"));
     expect(await screen.findByText("Criar grupo de confiança")).toBeOnTheScreen();
 
@@ -172,9 +197,10 @@ describe("Android Voltar — pilha da área autenticada", () => {
 
   it("Voltar do Android e '‹ Voltar' do cabeçalho têm o mesmo efeito", async () => {
     await renderWithAuth(<AuthenticatedApp />, { api: createMockApi() });
-    await fireEvent.press(await screen.findByText("Convites recebidos"));
+    await fireEvent.press(await screen.findByTestId("tab-groups"));
+    await fireEvent.press(await screen.findByTestId("groups-invitations"));
     await fireEvent.press(screen.getByText("‹ Voltar"));
-    expect(await screen.findByText(HOME)).toBeOnTheScreen();
+    expect(await screen.findByTestId("groups-invitations")).toBeOnTheScreen();
   });
 
   it("ao desmontar (logout) o listener é removido", async () => {
