@@ -61,7 +61,7 @@ export function JourneyMetrics({
   isOwner,
 }: JourneyMetricsProps): React.JSX.Element {
   const m = strings.journeys.metrics;
-  const speed = estimateSpeed(latest, recent, stale);
+  const speed = estimateSpeed(latest, recent, stale, now);
   const heading = estimateHeading(latest, speed);
   const speedApprox = speed.kind !== "unknown" && speed.imprecise;
   const running = journey.status === "ACTIVE" || journey.status === "OVERDUE";

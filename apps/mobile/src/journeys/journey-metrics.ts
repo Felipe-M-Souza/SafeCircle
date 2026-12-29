@@ -26,6 +26,13 @@ export const SPEED_MAX_MPS = 70;
 export const STOPPED_BELOW_MPS = 0.5;
 /** Direção só acima de ~5 km/h (parado, o rumo do GPS é ruído). */
 export const HEADING_MIN_SPEED_MPS = 1.5;
+/**
+ * Leitura CAPTURADA há mais que isso não vale como "agora" (Codex P2): um
+ * ponto antigo que só chegou agora (reenvio após falta de sinal) tem
+ * `receivedAt` recente, mas a velocidade e o rumo dele são do passado.
+ * Mesmo limite do "sem atualização recente" (30 s).
+ */
+export const CAPTURE_MAX_AGE_MS = 30_000;
 /** Precisão pior que isso: indicadores marcados como aproximados. */
 export const IMPRECISE_ACCURACY_M = 30;
 
@@ -72,8 +79,13 @@ export function estimateSpeed(
   latest: LiveLocationPoint | null,
   recent: LiveLocationPoint[],
   stale: boolean,
+  now: number,
 ): SpeedEstimate {
   if (!latest || stale) return { kind: "unknown" };
+  const capturedAt = ms(latest.capturedAt);
+  if (!Number.isFinite(capturedAt) || now - capturedAt > CAPTURE_MAX_AGE_MS) {
+    return { kind: "unknown" };
+  }
   const window = recentWindow(latest, recent);
   const imprecise = latest.accuracy === null || latest.accuracy > IMPRECISE_ACCURACY_M;
 

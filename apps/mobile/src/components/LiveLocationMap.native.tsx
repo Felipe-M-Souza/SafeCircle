@@ -330,7 +330,10 @@ function NativeMap({
             zIndex={2}
           />
         ) : null}
-        {trail.length > 1 ? (
+        {/* Com a rota do servidor (filtrada e em trechos), a trilha crua dos
+            últimos 15 min NÃO é desenhada: ela religaria saltos e interrupções
+            que a rota removeu (Codex P2). Só aparece como alternativa. */}
+        {trail.length > 1 && !(route && route.segments.length > 0) ? (
           <Polyline
             testID="live-location-trail"
             coordinates={trail.map((point) => ({

@@ -103,6 +103,8 @@ describe("Trajeto Seguro 2.0 — acompanhamento", () => {
     await waitFor(() => expect(screen.getByTestId("live-location-route-1")).toBeOnTheScreen());
     expect(screen.getByTestId("live-location-route-0")).toBeOnTheScreen();
     expect(screen.getByTestId("live-location-route-start")).toBeOnTheScreen();
+    // Com rota, a trilha crua (sem filtro) não é desenhada por baixo (Codex P2).
+    expect(screen.queryByTestId("live-location-trail")).not.toBeOnTheScreen();
 
     // Indicadores compactos.
     expect(screen.getByTestId("journey-metric-speed-value")).toHaveTextContent("18 km/h");
