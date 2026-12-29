@@ -89,11 +89,14 @@ describe("DiscreetSosSettingsScreen (ADR 0018)", () => {
       await advance(DISCREET_COUNTDOWN_MS);
 
       expect(screen.getByText("Teste concluído. Nada foi enviado.")).toBeOnTheScreen();
-      for (const fn of Object.values(api)) {
-        if (jest.isMockFunction(fn)) {
+      // A única chamada permitida é a LEITURA da lista de grupos (escolha do grupo
+      // de emergência, missão 05.02). Nada de alerta, push, realtime ou escrita.
+      for (const [name, fn] of Object.entries(api)) {
+        if (jest.isMockFunction(fn) && name !== "listGroups") {
           expect(fn).not.toHaveBeenCalled();
         }
       }
+      expect(api.createAlert).not.toHaveBeenCalled();
     } finally {
       jest.useRealTimers();
     }

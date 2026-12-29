@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Rótulos neutros de propósito: o atalho não anuncia "SOS" para quem olha a tela. -->
+  <string name="sc_tile_label">SafeCircle</string>
+  <string name="sc_launcher_label">Atalho SafeCircle</string>
+  <string name="sc_shortcut_short_label">Atalho rápido</string>
+  <string name="sc_shortcut_long_label">Abrir o atalho rápido</string>
+</resources>

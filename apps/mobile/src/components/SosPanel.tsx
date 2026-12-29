@@ -2,7 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "../auth/AuthContext";
 import { DiscreetSosTrigger, type DiscreetSendResult } from "./DiscreetSosTrigger";
-import { isDiscreetSosEnabled } from "../discreet-sos/discreet-sos-settings";
+import {
+  getEmergencyGroupId,
+  isDiscreetSosEnabled,
+  isTrainingMode,
+} from "../discreet-sos/discreet-sos-settings";
 import { autoStartDeviceStatus } from "../device-status/auto-start";
 import { HoldToActivateButton } from "./HoldToActivateButton";
 import { PrimaryButton } from "./PrimaryButton";
@@ -35,7 +39,17 @@ type ActivationPhase = "idle" | "locating" | "sending";
  * Enquanto um alerta está sendo enviado (ou o SOS discreto conta), a barra
  * inferior fica travada (`useTabLock`), como os atalhos da Home antiga.
  */
-export function SosPanel({ nav }: { nav: Nav }): React.JSX.Element {
+export function SosPanel({
+  nav,
+  shortcutAt,
+}: {
+  nav: Nav;
+  /**
+   * Aberto por um atalho do SOS discreto (missão 05.02): pré-seleciona o grupo
+   * de emergência e respeita o modo de treinamento. Nunca envia sozinho.
+   */
+  shortcutAt?: number;
+}): React.JSX.Element {
   const setTabLock = useTabLock();
   const { user, api } = useAuth();
   const t = strings.authenticatedHome;
@@ -66,6 +80,10 @@ export function SosPanel({ nav }: { nav: Nav }): React.JSX.Element {
   const [discreetActive, setDiscreetActive] = useState(false);
   // SOS discreto (ADR 0018): só aparece depois de ativado na configuração.
   const [discreetEnabled, setDiscreetEnabled] = useState(false);
+  const [discreetLoaded, setDiscreetLoaded] = useState(false);
+  // Atalho: treino (nada é enviado) e grupo de emergência preferido.
+  const [training, setTraining] = useState(false);
+  const preferredGroupRef = useRef<string | null>(null);
   // Alerta criado por ESTE acionamento discreto: só ele mostra "Solicitação enviada.".
   const [discreetSentAlertId, setDiscreetSentAlertId] = useState<string | null>(null);
 
@@ -73,12 +91,40 @@ export function SosPanel({ nav }: { nav: Nav }): React.JSX.Element {
     if (!user?.id) return;
     let cancelled = false;
     void isDiscreetSosEnabled(user.id).then((enabled) => {
-      if (!cancelled) setDiscreetEnabled(enabled);
+      if (cancelled) return;
+      setDiscreetEnabled(enabled);
+      setDiscreetLoaded(true);
     });
     return () => {
       cancelled = true;
     };
   }, [user?.id]);
+
+  // Cada abertura por atalho relê treino e grupo de emergência.
+  useEffect(() => {
+    if (!user?.id || shortcutAt === undefined) {
+      setTraining(false);
+      preferredGroupRef.current = null;
+      return;
+    }
+    let cancelled = false;
+    void Promise.all([isTrainingMode(user.id), getEmergencyGroupId(user.id)]).then(
+      ([trainingOn, groupId]) => {
+        if (cancelled) return;
+        setTraining(trainingOn);
+        preferredGroupRef.current = groupId;
+        // Só troca o grupo se nada estiver em andamento (o grupo trava durante o envio).
+        if (groupId && !activatingRef.current) {
+          setSelectedGroupId((previous) =>
+            groups?.some((group) => group.id === groupId) ? groupId : previous,
+          );
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [shortcutAt, user?.id]);
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -90,9 +136,12 @@ export function SosPanel({ nav }: { nav: Nav }): React.JSX.Element {
     if (groupsResult.status === "fulfilled") {
       const list = groupsResult.value;
       setGroups(list);
-      setSelectedGroupId((previous) =>
-        previous && list.some((group) => group.id === previous) ? previous : (list[0]?.id ?? null),
-      );
+      setSelectedGroupId((previous) => {
+        if (previous && list.some((group) => group.id === previous)) return previous;
+        const preferred = preferredGroupRef.current;
+        if (preferred && list.some((group) => group.id === preferred)) return preferred;
+        return list[0]?.id ?? null;
+      });
     } else {
       setGroups([]);
       setLoadError(translateApiError(groupsResult.reason, strings.groups.loadError));
@@ -327,7 +376,14 @@ export function SosPanel({ nav }: { nav: Nav }): React.JSX.Element {
             accessibilityHint={sos.accessibilityHint}
           />
           {busy ? <ActivityIndicator color={colors.primaryText} /> : null}
-          {discreetEnabled ? (
+          {discreetEnabled && shortcutAt !== undefined && training ? (
+            // Treino aberto por atalho: mesmo gesto e contagem, sem onSend — não há
+            // como criar alerta por aqui.
+            <View style={styles.discreetArea} testID="shortcut-training">
+              <Text style={styles.muted}>{strings.discreetShortcuts.trainingBanner}</Text>
+              <DiscreetSosTrigger key={`training-${shortcutAt}`} mode="practice" />
+            </View>
+          ) : discreetEnabled ? (
             <View style={styles.discreetArea}>
               <DiscreetSosTrigger
                 // Estado (contagem, falha) ligado ao grupo: trocar de grupo recomeça do zero.
@@ -337,6 +393,19 @@ export function SosPanel({ nav }: { nav: Nav }): React.JSX.Element {
                 onActiveChange={setDiscreetActive}
                 disabled={!selectedGroup || busy}
               />
+            </View>
+          ) : shortcutAt !== undefined && discreetLoaded ? (
+            // Atalho com o SOS discreto desligado: só orienta; nada é ativado daqui.
+            <View style={styles.neutralCard} testID="shortcut-discreet-disabled">
+              <Text style={styles.neutralText}>
+                {strings.discreetShortcuts.disabledFromShortcut}
+              </Text>
+              <Pressable
+                onPress={() => nav.navigate({ name: "discreetSosSettings" })}
+                accessibilityRole="button"
+              >
+                <Text style={styles.neutralLink}>{strings.discreetShortcuts.openSettings}</Text>
+              </Pressable>
             </View>
           ) : null}
         </View>
