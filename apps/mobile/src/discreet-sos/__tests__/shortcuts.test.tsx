@@ -229,6 +229,46 @@ describe("atalho abre o fluxo, nunca envia", () => {
     expect(api.createAlert).not.toHaveBeenCalled();
   });
 
+  it("regressão (Codex P1): falha ao ler o treinamento bloqueia o envio real pelo atalho", async () => {
+    prefs({ discreet: true, training: true });
+    jest.mocked(SecureStore.getItemAsync).mockImplementation(async (key) => {
+      if (key.endsWith(".training")) throw new Error("SecureStore indisponível");
+      return store.get(key) ?? null;
+    });
+    const api = createMockApi({ listGroups: jest.fn(async () => [familia]) });
+    await renderWithAuth(<AuthenticatedApp />, { api });
+    await act(async () => {
+      openDiscreetSosFromShortcut("configuracoes-rapidas");
+    });
+    expect(await screen.findByTestId("shortcut-prefs-error")).toBeOnTheScreen();
+    expect(screen.queryByTestId("discreet-sos")).not.toBeOnTheScreen();
+    expect(screen.getByTestId("sos-button")).toBeOnTheScreen();
+    expect(api.createAlert).not.toHaveBeenCalled();
+  });
+
+  it("regressão (Codex P2): com o primeiro grupo configurado, cada abertura por atalho volta a ele", async () => {
+    prefs({ discreet: true });
+    const api = createMockApi({ listGroups: jest.fn(async () => [familia, trabalho]) });
+    await renderWithAuth(<AuthenticatedApp />, { api });
+    await fireEvent.press(await screen.findByTestId("tab-sos"));
+    await fireEvent.press(await screen.findByRole("radio", { name: "Trabalho" }));
+    expect(screen.getByRole("radio", { name: "Trabalho" }).props.accessibilityState).toMatchObject({
+      selected: true,
+    });
+
+    await act(async () => {
+      openDiscreetSosFromShortcut("atalho-icone");
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("radio", { name: "Família" }).props.accessibilityState).toMatchObject(
+        {
+          selected: true,
+        },
+      ),
+    );
+    expect(api.createAlert).not.toHaveBeenCalled();
+  });
+
   it("modo de treinamento: gesto e contagem completos, nenhuma chamada de envio", async () => {
     jest.useFakeTimers();
     try {

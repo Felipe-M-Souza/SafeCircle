@@ -246,6 +246,10 @@ export const ptBR = {
     trainingOn: "DESLIGAR TREINAMENTO",
     trainingOff: "LIGAR TREINAMENTO",
     trainingBanner: "Modo de treinamento: nada será enviado.",
+    prefsLoadError:
+      "Não foi possível ler as preferências do atalho. Por segurança, o SOS discreto não será enviado por aqui; use o SOS normal acima ou abra o atalho de novo.",
+    prefsReadError:
+      "Não foi possível ler o grupo de emergência e o modo de treinamento salvos. Confira e salve de novo.",
     disabledFromShortcut:
       "O SOS discreto está desativado. Ative em Perfil › Preferências de segurança › SOS discreto.",
     openSettings: "Abrir configuração",

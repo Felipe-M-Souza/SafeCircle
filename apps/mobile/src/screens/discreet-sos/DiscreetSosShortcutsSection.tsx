@@ -67,6 +67,9 @@ export function DiscreetSosShortcutsSection({
         setEmergencyGroup(groupId);
         setTraining(trainingOn);
       },
+      () => {
+        if (!cancelled) setMessage(t.prefsReadError);
+      },
     );
     api
       .listGroups()

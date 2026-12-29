@@ -54,14 +54,14 @@ function valueKey(userId: string, name: string): string {
   return `${keyFor(userId)}.${name}`;
 }
 
+/**
+ * Falha de leitura PROPAGA (não vira `null`): quem chama decide. Para o
+ * treinamento, “não consegui ler” nunca pode ser tratado como “desligado”.
+ */
 async function readValue(userId: string, name: string): Promise<string | null> {
   const key = valueKey(userId, name);
   if (Platform.OS === "web") return memoryValues.get(key) ?? null;
-  try {
-    return await SecureStore.getItemAsync(key);
-  } catch {
-    return null;
-  }
+  return SecureStore.getItemAsync(key);
 }
 
 async function writeValue(userId: string, name: string, value: string | null): Promise<void> {
@@ -84,7 +84,10 @@ export function setEmergencyGroupId(userId: string, groupId: string | null): Pro
   return writeValue(userId, "emergencyGroup", groupId);
 }
 
-/** Treinamento: atalhos abrem o gesto em modo de teste — nunca chamam a API. */
+/**
+ * Treinamento: atalhos abrem o gesto em modo de teste — nunca chamam a API.
+ * Rejeita se a preferência não puder ser lida.
+ */
 export async function isTrainingMode(userId: string): Promise<boolean> {
   return (await readValue(userId, "training")) === "1";
 }

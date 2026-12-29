@@ -89,6 +89,10 @@ export function SosPanel({
   // Abertura por atalho cuja preferência já foi lida: até lá o gatilho real fica
   // desligado, para nunca enviar ao grupo errado (corrida grupos × SecureStore).
   const [prefsReadyFor, setPrefsReadyFor] = useState<number | undefined>(undefined);
+  // Leitura das preferências falhou nesta abertura: gatilho real fica bloqueado.
+  const [prefsFailedFor, setPrefsFailedFor] = useState<number | undefined>(undefined);
+  // Abertura por atalho com preferências lidas antes da lista de grupos: aplica no load().
+  const applyShortcutGroupRef = useRef(false);
   const shortcutPrefsReady = shortcutAt === undefined || prefsReadyFor === shortcutAt;
   // Alerta criado por ESTE acionamento discreto: só ele mostra "Solicitação enviada.".
   const [discreetSentAlertId, setDiscreetSentAlertId] = useState<string | null>(null);
@@ -119,12 +123,19 @@ export function SosPanel({
         if (cancelled) return;
         setTraining(trainingOn);
         preferredGroupRef.current = groupId;
-        // Só troca o grupo se nada estiver em andamento (o grupo trava durante o envio).
+        // Cada abertura aplica a escolha configurada (grupo salvo ou o primeiro),
+        // mesmo que outro grupo tenha sido escolhido à mão antes. Nunca durante um envio.
         const latest = groupsRef.current;
-        if (groupId && !activatingRef.current && latest?.some((group) => group.id === groupId)) {
-          setSelectedGroupId(groupId);
+        if (latest && !activatingRef.current) {
+          setSelectedGroupId(shortcutGroupFor(latest, groupId));
+        } else {
+          applyShortcutGroupRef.current = true;
         }
         setPrefsReadyFor(shortcutAt);
+      },
+      () => {
+        // Falha ao ler (ex.: SecureStore): sem saber se é treino, nada de envio real.
+        if (!cancelled) setPrefsFailedFor(shortcutAt);
       },
     );
     return () => {
@@ -144,6 +155,10 @@ export function SosPanel({
       groupsRef.current = list;
       setGroups(list);
       setSelectedGroupId((previous) => {
+        if (applyShortcutGroupRef.current && !activatingRef.current) {
+          applyShortcutGroupRef.current = false;
+          return shortcutGroupFor(list, preferredGroupRef.current);
+        }
         if (previous && list.some((group) => group.id === previous)) return previous;
         const preferred = preferredGroupRef.current;
         if (preferred && list.some((group) => group.id === preferred)) return preferred;
@@ -383,7 +398,11 @@ export function SosPanel({
             accessibilityHint={sos.accessibilityHint}
           />
           {busy ? <ActivityIndicator color={colors.primaryText} /> : null}
-          {discreetEnabled && shortcutAt !== undefined && training ? (
+          {discreetEnabled && shortcutAt !== undefined && prefsFailedFor === shortcutAt ? (
+            <View style={styles.neutralCard} testID="shortcut-prefs-error">
+              <Text style={styles.neutralText}>{strings.discreetShortcuts.prefsLoadError}</Text>
+            </View>
+          ) : discreetEnabled && shortcutAt !== undefined && training ? (
             // Treino aberto por atalho: mesmo gesto e contagem, sem onSend — não há
             // como criar alerta por aqui.
             <View style={styles.discreetArea} testID="shortcut-training">
@@ -426,6 +445,12 @@ export function SosPanel({
       {loadError ? <Text style={styles.error}>{loadError}</Text> : null}
     </View>
   );
+}
+
+/** Grupo do atalho: o salvo, se ainda existir; senão o primeiro da lista. */
+function shortcutGroupFor(list: GroupSummary[], preferred: string | null): string | null {
+  if (preferred && list.some((group) => group.id === preferred)) return preferred;
+  return list[0]?.id ?? null;
 }
 
 const styles = StyleSheet.create({
