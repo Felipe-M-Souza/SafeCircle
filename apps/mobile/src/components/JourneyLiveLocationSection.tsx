@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { strings } from "../i18n/pt-BR";
 import type { SafeJourney } from "../lib/api";
+import { serverNow } from "../lib/server-clock";
 import {
   FIRST_FIX_HINT_AFTER_MS,
   isStale,
@@ -86,7 +87,12 @@ export function JourneyLiveLocationSection({
   }
 
   const latest = pickLatestPoint(view.state?.latest ?? null, ownPoint);
-  const stale = latest ? isStale(latest.receivedAt, now) : false;
+  // Horários do servidor (receivedAt, startedAt) comparados com o relógio do
+  // SERVIDOR estimado: um celular adiantado/atrasado não muda "há X s", o
+  // tempo de trajeto nem o "desatualizado" (Codex P2; mesmo ajuste do
+  // contador de prazo em JourneyDetailsScreen).
+  const clockNow = serverNow(now);
+  const stale = latest ? isStale(latest.receivedAt, clockNow) : false;
   const serverStatus = view.state?.status ?? "INACTIVE";
   // Trajeto Seguro 2.0: rota percorrida e distância (recalculadas a cada ponto
   // novo, no máximo a cada 30 s). API anterior → trilha recente de sempre.
@@ -204,7 +210,7 @@ export function JourneyLiveLocationSection({
             latest={latest}
             recent={view.history?.points ?? []}
             stale={stale}
-            secondsSinceUpdate={latest ? secondsSince(latest.receivedAt, now) : null}
+            secondsSinceUpdate={latest ? secondsSince(latest.receivedAt, clockNow) : null}
             distance={
               route
                 ? {
@@ -214,7 +220,7 @@ export function JourneyLiveLocationSection({
                   }
                 : null
             }
-            now={now}
+            now={clockNow}
             isOwner={isOwner}
           />
           <MapStatusStrip

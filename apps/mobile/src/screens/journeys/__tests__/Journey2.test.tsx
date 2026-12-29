@@ -7,6 +7,7 @@ import {
   type LiveLocationState,
   type SafeJourney,
 } from "../../../lib/api";
+import { noteServerDate, resetServerClock } from "../../../lib/server-clock";
 import { createMockApi, createMockNav, renderWithAuth } from "../../../test-utils/renderWithAuth";
 import { layoutLiveLocationMap } from "../../../test-utils/liveLocationMap";
 import { JourneyLiveLocationSection } from "../../../components/JourneyLiveLocationSection";
@@ -138,6 +139,40 @@ describe("Trajeto Seguro 2.0 — acompanhamento", () => {
     expect(screen.getByText("Sem atualização recente")).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId("journey-metrics-more"));
     expect(screen.getByTestId("journey-metric-heading-value")).toHaveTextContent("—");
+  });
+
+  it("Codex P2: relógio do aparelho 15 min atrasado não muda o tempo de trajeto", async () => {
+    // Servidor 15 min à frente do aparelho (cabeçalho Date de uma resposta).
+    // (+1 s: o cabeçalho Date tem resolução de segundos e trunca para baixo.)
+    noteServerDate(new Date(Date.now() + 15 * 60_000 + 1000).toUTCString());
+    try {
+      const skewedPoint = point(3);
+      const shifted = {
+        ...skewedPoint,
+        capturedAt: new Date(Date.parse(skewedPoint.capturedAt) + 15 * 60_000).toISOString(),
+        receivedAt: new Date(Date.parse(skewedPoint.receivedAt) + 15 * 60_000).toISOString(),
+      };
+      const started = journey();
+      const serverJourney = {
+        ...started,
+        startedAt: new Date(Date.parse(started.startedAt) + 15 * 60_000).toISOString(),
+      };
+      const api = createMockApi({
+        getJourneyLiveLocation: jest.fn(async () => state(shifted)),
+        getJourneyLiveLocationHistory: jest.fn(async () => ({ sessionId: "s", points: [shifted] })),
+        getJourneyRoute: jest.fn(async () => route),
+      });
+      await renderWithAuth(<JourneyLiveLocationSection journey={serverJourney} isOwner={false} />, {
+        api,
+      });
+      await layoutLiveLocationMap();
+      await waitFor(() =>
+        expect(screen.getByTestId("journey-metric-elapsed-value")).toHaveTextContent("12 min"),
+      );
+      expect(screen.getByTestId("journey-metric-last-update-value")).toHaveTextContent(/há [34] s/);
+    } finally {
+      resetServerClock();
+    }
   });
 
   it("Codex P2: rota parcial (trajeto longuíssimo) é avisada e não marca início falso", async () => {
