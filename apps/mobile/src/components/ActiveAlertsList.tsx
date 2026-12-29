@@ -7,6 +7,7 @@ import { minutesSince } from "../lib/time";
 import { isAlertEvent, type RealtimeEvent } from "../realtime/events";
 import { useRealtimeEvents } from "../realtime/RealtimeProvider";
 import { colors } from "../theme/colors";
+import { useTabsLocked } from "../navigation/tab-lock";
 import type { Nav } from "../navigation/types";
 import { PersonName } from "./PersonName";
 
@@ -67,6 +68,9 @@ export function ActiveAlertItem({
   nav: Nav;
 }): React.JSX.Element {
   const t = strings.alerts;
+  // Na Central de SOS: durante a contagem/envio do próprio SOS, abrir outro
+  // alerta desmontaria o SosPanel (contagem perdida, nova tentativa perdida).
+  const locked = useTabsLocked();
   return (
     <View style={styles.item}>
       <PersonName
@@ -87,7 +91,10 @@ export function ActiveAlertItem({
       <Pressable
         style={styles.button}
         onPress={() => nav.navigate({ name: "alertDetails", alertId: alert.id })}
+        disabled={locked}
         accessibilityRole="button"
+        accessibilityState={{ disabled: locked }}
+        testID={`active-alert-open-${alert.id}`}
       >
         <Text style={styles.buttonText}>{t.viewAlert}</Text>
       </Pressable>

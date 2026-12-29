@@ -219,3 +219,37 @@ describe("Revisão do PR #91", () => {
     }
   });
 });
+
+describe("Revisão do PR #91 (2ª rodada)", () => {
+  it("durante o envio do SOS, o link de outro alerta ativo na Central fica travado", async () => {
+    jest.useFakeTimers();
+    try {
+      const other = makeAlert({
+        id: "alert-other",
+        createdBy: { id: "user-2", name: "Bruno" },
+        activationMode: null,
+      });
+      const api = createMockApi({
+        listGroups: jest.fn(async () => [familia]),
+        listAlerts: jest.fn(async () => [other]),
+        createAlert: jest.fn(() => new Promise(() => undefined)),
+      });
+      await renderWithAuth(<AuthenticatedApp />, { api });
+      await fireEvent.press(await screen.findByTestId("tab-sos"));
+      const link = await screen.findByTestId("active-alert-open-alert-other");
+      expect(link.props.accessibilityState).toMatchObject({ disabled: false });
+
+      await fireEvent(screen.getByTestId("sos-button"), "pressIn");
+      await act(async () => {
+        jest.advanceTimersByTime(DEFAULT_HOLD_DURATION_MS);
+      });
+      await waitFor(() => expect(api.createAlert).toHaveBeenCalledTimes(1));
+      const locked = screen.getByTestId("active-alert-open-alert-other");
+      expect(locked.props.accessibilityState).toMatchObject({ disabled: true });
+      await fireEvent.press(locked);
+      expect(screen.getByTestId("sos-button")).toBeOnTheScreen();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
