@@ -188,6 +188,73 @@ export const ptBR = {
     detailsBadge: "Acionado em modo discreto",
     listBadge: "Modo discreto",
   },
+  // Missão 05.02: atalhos do SOS discreto (só abrem o fluxo; nunca enviam sozinhos).
+  discreetShortcuts: {
+    groupTitle: "Grupo de emergência",
+    groupHint:
+      "Usado quando você abre o SOS discreto por um atalho. Você ainda pode trocar antes de enviar.",
+    groupFirst: "Primeiro grupo da lista",
+    groupsLoadError: "Não foi possível carregar seus grupos.",
+    methodsTitle: "Formas de abrir o SOS discreto",
+    methodsIntro:
+      "Os atalhos só ABREM o SOS discreto. O pedido continua exigindo o gesto de 2 segundos e pode ser cancelado por 3 segundos. Nenhum atalho liga para a emergência.",
+    shortcutsToggleOn: "DESATIVAR ATALHOS",
+    shortcutsToggleOff: "ATIVAR ATALHOS",
+    shortcutsNeedDiscreet: "Ative o SOS discreto acima para usar os atalhos.",
+    shortcutsUnavailable:
+      "Atalhos do sistema indisponíveis neste aparelho ou nesta versão do app. O acionamento dentro do app continua funcionando.",
+    shortcutsEnabledMessage: "Atalhos ativados neste aparelho.",
+    shortcutsDisabledMessage: "Atalhos desativados. Nenhum atalho abre mais o SOS discreto.",
+    statusAvailable: "Disponível",
+    statusOn: "Ativado",
+    statusOff: "Desativado",
+    statusAdded: "Adicionado",
+    statusNotAdded: "Não adicionado",
+    statusUnknown: "Não confirmado",
+    statusUnsupported: "Indisponível neste aparelho",
+    inAppTitle: "Dentro do app",
+    inAppBody: "Área discreta na Início e na Central de SOS. Sempre disponível.",
+    tileTitle: "Configurações rápidas",
+    tileBody:
+      "Puxe a barra do topo e toque no bloco “SafeCircle”. Com o aparelho bloqueado, o Android pede o desbloqueio antes de abrir o app.",
+    tileAdd: "ADICIONAR ÀS CONFIGURAÇÕES RÁPIDAS",
+    tileManual:
+      "Para adicionar: puxe a barra do topo duas vezes, toque no lápis (Editar) e arraste o bloco “SafeCircle”.",
+    tileResult: {
+      added: "Bloco adicionado.",
+      already: "O bloco já estava adicionado.",
+      declined: "O bloco não foi adicionado.",
+      unsupported: "Este Android não oferece o pedido automático. Siga as instruções acima.",
+      error: "Não foi possível pedir ao sistema. Siga as instruções acima.",
+    },
+    iconTitle: "Atalho no ícone do app",
+    iconBody:
+      "Toque e segure o ícone do SafeCircle e escolha “Atalho rápido”. Também é possível fixá-lo na tela inicial.",
+    iconPin: "FIXAR NA TELA INICIAL",
+    iconPinRequested: "Confirme na janela do sistema para fixar o atalho.",
+    iconPinUnsupported: "A tela inicial deste aparelho não aceita atalhos fixados.",
+    sideKeyTitle: "Botão lateral (Samsung)",
+    sideKeyBody:
+      "Cria a entrada “Atalho SafeCircle” na lista de apps. Depois, em Configurações › Recursos avançados › Botão lateral › Pressionar duas vezes › Abrir app, escolha “Atalho SafeCircle”.",
+    sideKeyLimits:
+      "O botão lateral só abre o app; o pedido continua exigindo o gesto. Com o aparelho bloqueado, a Samsung pode pedir o desbloqueio primeiro. Disponibilidade varia por modelo e versão da One UI.",
+    sideKeyEnable: "CRIAR ENTRADA “ATALHO SAFECIRCLE”",
+    sideKeyDisable: "REMOVER ENTRADA",
+    trainingTitle: "Modo de treinamento",
+    trainingBody:
+      "Enquanto estiver ligado, os atalhos abrem o SOS discreto em treino: o gesto e a contagem funcionam, mas nada é enviado e ninguém é avisado.",
+    trainingOn: "DESLIGAR TREINAMENTO",
+    trainingOff: "LIGAR TREINAMENTO",
+    trainingBanner: "Modo de treinamento: nada será enviado.",
+    prefsLoadError:
+      "Não foi possível ler as preferências do atalho. Por segurança, o SOS discreto não será enviado por aqui; use o SOS normal acima ou abra o atalho de novo.",
+    saveError: "Não foi possível salvar. A configuração anterior continua valendo.",
+    prefsReadError:
+      "Não foi possível ler o grupo de emergência e o modo de treinamento salvos. Confira e salve de novo.",
+    disabledFromShortcut:
+      "O SOS discreto está desativado. Ative em Perfil › Preferências de segurança › SOS discreto.",
+    openSettings: "Abrir configuração",
+  },
   sos: {
     holdLabel: "SEGURE PARA PEDIR AJUDA",
     holdHint: "Mantenha pressionado para ativar.",

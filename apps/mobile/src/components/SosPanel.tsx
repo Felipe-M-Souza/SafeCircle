@@ -2,7 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "../auth/AuthContext";
 import { DiscreetSosTrigger, type DiscreetSendResult } from "./DiscreetSosTrigger";
-import { isDiscreetSosEnabled } from "../discreet-sos/discreet-sos-settings";
+import {
+  getEmergencyGroupId,
+  isDiscreetSosEnabled,
+  isTrainingMode,
+} from "../discreet-sos/discreet-sos-settings";
 import { autoStartDeviceStatus } from "../device-status/auto-start";
 import { HoldToActivateButton } from "./HoldToActivateButton";
 import { PrimaryButton } from "./PrimaryButton";
@@ -35,7 +39,17 @@ type ActivationPhase = "idle" | "locating" | "sending";
  * Enquanto um alerta está sendo enviado (ou o SOS discreto conta), a barra
  * inferior fica travada (`useTabLock`), como os atalhos da Home antiga.
  */
-export function SosPanel({ nav }: { nav: Nav }): React.JSX.Element {
+export function SosPanel({
+  nav,
+  shortcutAt,
+}: {
+  nav: Nav;
+  /**
+   * Aberto por um atalho do SOS discreto (missão 05.02): pré-seleciona o grupo
+   * de emergência e respeita o modo de treinamento. Nunca envia sozinho.
+   */
+  shortcutAt?: number;
+}): React.JSX.Element {
   const setTabLock = useTabLock();
   const { user, api } = useAuth();
   const t = strings.authenticatedHome;
@@ -66,6 +80,20 @@ export function SosPanel({ nav }: { nav: Nav }): React.JSX.Element {
   const [discreetActive, setDiscreetActive] = useState(false);
   // SOS discreto (ADR 0018): só aparece depois de ativado na configuração.
   const [discreetEnabled, setDiscreetEnabled] = useState(false);
+  const [discreetLoaded, setDiscreetLoaded] = useState(false);
+  // Atalho: treino (nada é enviado) e grupo de emergência preferido.
+  const [training, setTraining] = useState(false);
+  const preferredGroupRef = useRef<string | null>(null);
+  // Lista mais recente (o efeito da preferência não pode usar um `groups` capturado).
+  const groupsRef = useRef<GroupSummary[] | null>(null);
+  // Abertura por atalho cuja preferência já foi lida: até lá o gatilho real fica
+  // desligado, para nunca enviar ao grupo errado (corrida grupos × SecureStore).
+  const [prefsReadyFor, setPrefsReadyFor] = useState<number | undefined>(undefined);
+  // Leitura das preferências falhou nesta abertura: gatilho real fica bloqueado.
+  const [prefsFailedFor, setPrefsFailedFor] = useState<number | undefined>(undefined);
+  // Abertura por atalho com preferências lidas antes da lista de grupos: aplica no load().
+  const applyShortcutGroupRef = useRef(false);
+  const shortcutPrefsReady = shortcutAt === undefined || prefsReadyFor === shortcutAt;
   // Alerta criado por ESTE acionamento discreto: só ele mostra "Solicitação enviada.".
   const [discreetSentAlertId, setDiscreetSentAlertId] = useState<string | null>(null);
 
@@ -73,12 +101,47 @@ export function SosPanel({ nav }: { nav: Nav }): React.JSX.Element {
     if (!user?.id) return;
     let cancelled = false;
     void isDiscreetSosEnabled(user.id).then((enabled) => {
-      if (!cancelled) setDiscreetEnabled(enabled);
+      if (cancelled) return;
+      setDiscreetEnabled(enabled);
+      setDiscreetLoaded(true);
     });
     return () => {
       cancelled = true;
     };
   }, [user?.id]);
+
+  // Cada abertura por atalho relê treino e grupo de emergência.
+  useEffect(() => {
+    if (!user?.id || shortcutAt === undefined) {
+      setTraining(false);
+      preferredGroupRef.current = null;
+      return;
+    }
+    let cancelled = false;
+    void Promise.all([isTrainingMode(user.id), getEmergencyGroupId(user.id)]).then(
+      ([trainingOn, groupId]) => {
+        if (cancelled) return;
+        setTraining(trainingOn);
+        preferredGroupRef.current = groupId;
+        // Cada abertura aplica a escolha configurada (grupo salvo ou o primeiro),
+        // mesmo que outro grupo tenha sido escolhido à mão antes. Nunca durante um envio.
+        const latest = groupsRef.current;
+        if (latest && !activatingRef.current) {
+          setSelectedGroupId(shortcutGroupFor(latest, groupId));
+        } else {
+          applyShortcutGroupRef.current = true;
+        }
+        setPrefsReadyFor(shortcutAt);
+      },
+      () => {
+        // Falha ao ler (ex.: SecureStore): sem saber se é treino, nada de envio real.
+        if (!cancelled) setPrefsFailedFor(shortcutAt);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [shortcutAt, user?.id]);
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -89,10 +152,18 @@ export function SosPanel({ nav }: { nav: Nav }): React.JSX.Element {
 
     if (groupsResult.status === "fulfilled") {
       const list = groupsResult.value;
+      groupsRef.current = list;
       setGroups(list);
-      setSelectedGroupId((previous) =>
-        previous && list.some((group) => group.id === previous) ? previous : (list[0]?.id ?? null),
-      );
+      setSelectedGroupId((previous) => {
+        if (applyShortcutGroupRef.current && !activatingRef.current) {
+          applyShortcutGroupRef.current = false;
+          return shortcutGroupFor(list, preferredGroupRef.current);
+        }
+        if (previous && list.some((group) => group.id === previous)) return previous;
+        const preferred = preferredGroupRef.current;
+        if (preferred && list.some((group) => group.id === preferred)) return preferred;
+        return list[0]?.id ?? null;
+      });
     } else {
       setGroups([]);
       setLoadError(translateApiError(groupsResult.reason, strings.groups.loadError));
@@ -327,16 +398,41 @@ export function SosPanel({ nav }: { nav: Nav }): React.JSX.Element {
             accessibilityHint={sos.accessibilityHint}
           />
           {busy ? <ActivityIndicator color={colors.primaryText} /> : null}
-          {discreetEnabled ? (
+          {discreetEnabled && shortcutAt !== undefined && prefsFailedFor === shortcutAt ? (
+            <View style={styles.neutralCard} testID="shortcut-prefs-error">
+              <Text style={styles.neutralText}>{strings.discreetShortcuts.prefsLoadError}</Text>
+            </View>
+          ) : discreetEnabled && shortcutAt !== undefined && training ? (
+            // Treino aberto por atalho: mesmo gesto e contagem, sem onSend — não há
+            // como criar alerta por aqui.
+            <View style={styles.discreetArea} testID="shortcut-training">
+              <Text style={styles.muted}>{strings.discreetShortcuts.trainingBanner}</Text>
+              <DiscreetSosTrigger key={`training-${shortcutAt}`} mode="practice" />
+            </View>
+          ) : discreetEnabled ? (
             <View style={styles.discreetArea}>
               <DiscreetSosTrigger
                 // Estado (contagem, falha) ligado ao grupo: trocar de grupo recomeça do zero.
-                key={selectedGroup?.id ?? "none"}
+                // …e cada abertura por atalho também (falha anterior não vaza para ela).
+                key={`${selectedGroup?.id ?? "none"}-${shortcutAt ?? "tab"}`}
                 mode="live"
                 onSend={handleDiscreetSend}
                 onActiveChange={setDiscreetActive}
-                disabled={!selectedGroup || busy}
+                disabled={!selectedGroup || busy || !shortcutPrefsReady}
               />
+            </View>
+          ) : shortcutAt !== undefined && discreetLoaded ? (
+            // Atalho com o SOS discreto desligado: só orienta; nada é ativado daqui.
+            <View style={styles.neutralCard} testID="shortcut-discreet-disabled">
+              <Text style={styles.neutralText}>
+                {strings.discreetShortcuts.disabledFromShortcut}
+              </Text>
+              <Pressable
+                onPress={() => nav.navigate({ name: "discreetSosSettings" })}
+                accessibilityRole="button"
+              >
+                <Text style={styles.neutralLink}>{strings.discreetShortcuts.openSettings}</Text>
+              </Pressable>
             </View>
           ) : null}
         </View>
@@ -350,6 +446,12 @@ export function SosPanel({ nav }: { nav: Nav }): React.JSX.Element {
       {loadError ? <Text style={styles.error}>{loadError}</Text> : null}
     </View>
   );
+}
+
+/** Grupo do atalho: o salvo, se ainda existir; senão o primeiro da lista. */
+function shortcutGroupFor(list: GroupSummary[], preferred: string | null): string | null {
+  if (preferred && list.some((group) => group.id === preferred)) return preferred;
+  return list[0]?.id ?? null;
 }
 
 const styles = StyleSheet.create({

@@ -11,6 +11,7 @@ import {
   useJourneyLiveLocationView,
   useNow,
   useReconcileOnOwnUpdate,
+  useStaleRecheck,
 } from "../live-location/useLiveLocation";
 import { colors } from "../theme/colors";
 import { LiveLocationMap } from "./LiveLocationMap";
@@ -86,6 +87,7 @@ export function JourneyLiveLocationSection({
   const latest = pickLatestPoint(view.state?.latest ?? null, ownPoint);
   const stale = latest ? isStale(latest.receivedAt, now) : false;
   const serverStatus = view.state?.status ?? "INACTIVE";
+  useStaleRecheck(stale && serverStatus === "ACTIVE", view.reload);
 
   function statusLabel(): string {
     if (serverStatus === "ACTIVE") return stale ? t.statusStale : t.statusActive;

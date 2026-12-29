@@ -17,7 +17,14 @@ import type { Nav } from "../../navigation/types";
  * cria alerta. Os estados do encaminhamento (avisado, falhou, não confirmado,
  * ninguém pôde receber) ficam no detalhe de cada alerta, sem mudança.
  */
-export function SosCenterScreen({ nav }: { nav: Nav }): React.JSX.Element {
+export function SosCenterScreen({
+  nav,
+  shortcutAt,
+}: {
+  nav: Nav;
+  /** Aberta por um atalho do SOS discreto (missão 05.02). */
+  shortcutAt?: number;
+}): React.JSX.Element {
   const t = strings.sosCenter;
   const realtime = useRealtime();
   const { alerts: allAlerts, error, reload } = useActiveAlerts();
@@ -48,7 +55,7 @@ export function SosCenterScreen({ nav }: { nav: Nav }): React.JSX.Element {
       refreshing={refreshing}
       testID="sos-center"
     >
-      <SosPanel nav={nav} />
+      <SosPanel nav={nav} shortcutAt={shortcutAt} />
 
       <SectionHeader title={t.activeAlerts} />
       {realtime?.state === "RECONNECTING" ? (

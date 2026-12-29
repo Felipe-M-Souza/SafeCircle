@@ -97,3 +97,42 @@ segundo plano iniciadas em primeiro plano funcionam com ela.
 - Android 14+ pode restringir serviços em primeiro plano iniciados de estados
   específicos; aqui ele sempre parte de uma ação da pessoa com o app aberto, que
   é o caso permitido.
+
+## Adendo (missão 05.03, Frente E) — posição parada e "sem atualização recente"
+
+**Achado.** Na homologação da versão 9, um trajeto ativo mostrou mais de dois
+minutos sem atualização. A causa confirmada por análise de código está na
+configuração do GPS: `distanceInterval: 10` vira
+`setMinUpdateDistanceMeters(10)` no Android, e o sistema **não entrega nenhuma
+amostra** enquanto a pessoa não se desloca 10 m. Isso acontece em semáforo,
+trânsito parado, fila ou ponto de ônibus. Como a tela de quem acompanha
+considera a posição desatualizada depois de 30 s, uma parada comum parecia
+falha do compartilhamento.
+
+**Correção.**
+
+- `distanceInterval: 0`. O GPS já ficava ligado com a mesma frequência (5 s),
+  então o consumo de bateria praticamente não muda.
+- **Envio espaçado quando parado.** Uma amostra a menos de 15 m (ou da
+  precisão informada, até 50 m) do último ponto enviado só é enviada depois de
+  15 s. Cada envio é uma medição nova, com o horário real da captura. Nenhum
+  ponto antigo é reenviado como atual. O tráfego extra é de no máximo 4
+  pontos por minuto com a pessoa parada.
+- **Quem acompanha não depende só do realtime.** Com a posição desatualizada e
+  a sessão ativa, a tela confere via REST a cada 20 s. Uma conexão WebSocket
+  "meio aberta" (troca de Wi-Fi para 4G) podia deixar a tela parada por
+  minutos.
+
+**O que continua diferenciado na tela.**
+
+- "Última atualização há …": horário em que o **servidor recebeu** o último
+  ponto, ou seja, a última comunicação do aparelho com localização.
+- "Sem atualização recente": a sessão está ativa, mas nenhum ponto chegou há
+  mais de 30 s.
+- "Interrompida": a sessão foi encerrada.
+- A bateria e a conectividade têm o próprio horário de amostra (ADR 0020).
+
+**Não verificado sem aparelho.** Economia de bateria da Samsung ("Apps em
+suspensão profunda"), tela bloqueada por longos períodos e perda prolongada de
+sinal precisam de homologação física. Nenhuma permissão nova foi pedida e as
+restrições do manifesto continuam as mesmas.

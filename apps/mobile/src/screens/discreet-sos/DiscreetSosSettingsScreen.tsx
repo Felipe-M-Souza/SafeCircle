@@ -10,6 +10,7 @@ import {
 } from "../../discreet-sos/discreet-sos-settings";
 import { strings } from "../../i18n/pt-BR";
 import { colors } from "../../theme/colors";
+import { DiscreetSosShortcutsSection } from "./DiscreetSosShortcutsSection";
 import type { Nav } from "../../navigation/types";
 
 /**
@@ -100,6 +101,9 @@ export function DiscreetSosSettingsScreen({ nav }: { nav: Nav }): React.JSX.Elem
           </Text>
         ) : null}
       </View>
+
+      {/* Missão 05.02: grupo de emergência, atalhos, status e treinamento. */}
+      <DiscreetSosShortcutsSection discreetEnabled={enabled} />
 
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>{t.practiceTitle}</Text>

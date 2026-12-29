@@ -12,7 +12,9 @@ export type PendingTarget =
   | { kind: "checkin"; checkinId: string }
   | { kind: "journey"; journeyId: string }
   /** Convite: a lista é a tela útil; o id serve para destacar/validar depois. */
-  | { kind: "invitations"; invitationId: string };
+  | { kind: "invitations"; invitationId: string }
+  /** Atalho do SOS discreto: abre a Central de SOS (o envio exige o gesto). */
+  | { kind: "discreetSos"; origin: string };
 
 type TargetListener = (target: PendingTarget) => void;
 
@@ -75,4 +77,12 @@ export function subscribeAlertOpen(listener: (alertId: string) => void): () => v
 export function resetPendingAlert(): void {
   pending = null;
   listeners.clear();
+}
+
+/**
+ * Missão 05.02: atalho do SOS discreto (bloco, ícone, botão lateral). Só ABRE
+ * a Central de SOS no fluxo discreto — nunca cria alerta.
+ */
+export function openDiscreetSosFromShortcut(origin: string): void {
+  publish({ kind: "discreetSos", origin });
 }
