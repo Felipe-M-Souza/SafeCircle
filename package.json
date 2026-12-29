@@ -32,6 +32,7 @@
     "outbox:retry-dead": "pnpm --filter @safecircle/api run outbox:retry-dead",
     "outbox:cleanup": "pnpm --filter @safecircle/api run outbox:cleanup",
     "privacy:cleanup": "pnpm --filter @safecircle/api run privacy:cleanup",
+    "privacy:cleanup:preview": "pnpm --filter @safecircle/api run privacy:cleanup:preview",
     "security:audit": "pnpm audit --audit-level high",
     "e2e:api": "pnpm --filter @safecircle/api run e2e",
     "e2e:seed": "pnpm --filter @safecircle/api run e2e:seed",

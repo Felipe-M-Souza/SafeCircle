@@ -23,6 +23,7 @@
     "outbox:retry-dead": "tsx src/scripts/outbox-cli.ts retry-dead",
     "outbox:cleanup": "tsx src/scripts/outbox-cli.ts cleanup",
     "privacy:cleanup": "tsx src/scripts/privacy-cleanup.ts",
+    "privacy:cleanup:preview": "tsx src/scripts/privacy-cleanup.ts --dry-run",
     "e2e": "vitest run -c vitest.e2e.config.ts",
     "e2e:seed": "tsx e2e/seed.ts",
     "e2e:reset": "tsx e2e/reset.ts",
