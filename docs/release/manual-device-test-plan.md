@@ -822,6 +822,25 @@ Aparelhos:
 | 2     | Conta sem foto (B) inicia trajeto                            | Marcador com as iniciais de B; nada fica esperando a foto                                      | NOT EXECUTED |
 | 3     | Rede lenta (3G simulado) ao abrir o trajeto                  | Mapa e posição aparecem primeiro; a foto entra depois, sem atrasar o mapa                      | NOT EXECUTED |
 
+### PROFILE-AVATAR-ANDROID-09 — foto dentro do anel (regressão da 0.1.0 (7))
+
+Achado em aparelho: o marcador aparecia só com o anel vermelho, sem a foto, mesmo
+com zoom, saindo e voltando ou reabrindo o app. Causa: no react-native-maps
+(Android/Fabric) o marcador só é recapturado enquanto um contador nativo, que
+sobe com props do próprio marcador, é maior que zero; a foto decodifica depois.
+Correção: capturas explícitas (`redraw()`) quando a foto/iniciais desenham ou a
+borda muda.
+
+| Passo | Ação                                                                  | Esperado                                                                 | AF           |
+| ----- | --------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------ |
+| 1     | A (com foto) inicia trajeto com localização; A abre o próprio trajeto | Marcador com a **foto de A dentro do anel** em até ~2 s                  | NOT EXECUTED |
+| 2     | B abre o mesmo trajeto                                                | Mesma foto no marcador                                                   | NOT EXECUTED |
+| 3     | B: sair da tela e voltar; zoom; fechar e reabrir o app                | A foto continua no marcador em todos os casos                            | NOT EXECUTED |
+| 4     | A troca a foto                                                        | B vê a nova foto no marcador em até ~2 min (revalidação), sem anel vazio | NOT EXECUTED |
+| 5     | A remove a foto                                                       | Marcador passa às iniciais de A (sem anel vazio)                         | NOT EXECUTED |
+| 6     | B sem internet por 3 min                                              | Borda cinza (desatualizado) aparece no marcador, foto mantida            | NOT EXECUTED |
+| 7     | Repetir 1–3 num SOS comum e num SOS discreto                          | Mesmo resultado                                                          | NOT EXECUTED |
+
 ### PROFILE-AVATAR-ANDROID-07 — logout, troca de conta e exclusão
 
 | Passo | Ação                                 | Esperado                                                                        | AF           |
