@@ -101,7 +101,9 @@ describe("live-location.service", () => {
       }),
     );
     expect(WATCH_TIME_INTERVAL_MS).toBeGreaterThanOrEqual(5000);
-    expect(WATCH_DISTANCE_INTERVAL_M).toBeGreaterThanOrEqual(10);
+    // Missão 05.03 (Frente E): com distância mínima o Android não entrega
+    // NADA com a pessoa parada e quem acompanha via "desatualizado".
+    expect(WATCH_DISTANCE_INTERVAL_M).toBe(0);
 
     handle.remove();
     await stopAllLocationUpdates();
