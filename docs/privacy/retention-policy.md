@@ -6,11 +6,18 @@ que ainda faltavam. Regra de ouro, válida para toda categoria:
 > **Nada que está ativo, pendente ou em processamento é apagado.** Só o que já
 > encerrou e passou do prazo.
 
-Execução: um único comando, em cron diário, encadeia todas as políticas:
+Execução: um único comando encadeia todas as políticas. Em produção ele roda
+num serviço cron do Railway (agenda, monitoramento e recuperação em
+`docs/operations/limpeza-retencao.md`):
 
 ```bash
-pnpm privacy:cleanup
+pnpm privacy:cleanup           # remove
+pnpm privacy:cleanup:preview   # só conta, em transação READ ONLY
 ```
+
+Execuções simultâneas são impedidas por advisory lock; a simulação usa os
+mesmos critérios e um teste garante que ela conta exatamente o que a execução
+remove.
 
 Cada etapa é independente; falha em uma não impede as outras, e o processo
 termina com exit code diferente de zero nomeando a etapa. O resumo mostra
@@ -22,7 +29,7 @@ categoria e quantidade — nunca um registro individual.
 | ---------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------- | ----------------------------------------------------- | ----------- |
 | Localização inicial do alerta                        | 30 dias                                                                    | Encerramento do alerta       | `localizacao_alertas`                                 | ADR 0007    |
 | Pontos e sessões de localização ao vivo (alerta)     | 30 dias                                                                    | Encerramento do alerta       | `localizacao_alertas`                                 | ADR 0007    |
-| Pontos e sessões de localização do trajeto           | 30 dias                                                                    | Encerramento do trajeto      | `trajetos`                                            | ADR 0009    |
+| Pontos e sessões de localização do trajeto           | 30 dias (ARRIVED/CANCELLED); trajeto OVERDUE: junto com o trajeto, 90 dias | Encerramento do trajeto      | `trajetos`                                            | ADR 0009    |
 | Check-ins finalizados (SAFE/CANCELLED/OVERDUE)       | 90 dias                                                                    | Finalização                  | `checkins`                                            | ADR 0008    |
 | Trajetos finalizados (ARRIVED/CANCELLED/OVERDUE)     | 90 dias                                                                    | Finalização                  | `trajetos`                                            | ADR 0009    |
 | Trilha de auditoria                                  | 180 dias                                                                   | Criação do evento            | `auditoria`                                           | ADR 0010    |
@@ -43,13 +50,13 @@ investigação de takeover. Depois de um mês ela só ocupa espaço.
 
 ## O que NUNCA é apagado por retenção
 
-| Item                                         | Motivo                                                  |
-| -------------------------------------------- | ------------------------------------------------------- |
-| Alertas, check-ins e trajetos ACTIVE/OVERDUE | São a operação em andamento                             |
-| Outbox PENDING/PROCESSING                    | É trabalho a fazer; apagar é perder o efeito (ADR 0011) |
-| Sessões ativas                               | O usuário está logado                                   |
-| Alertas encerrados (registro em si)          | Ver "sem prazo definido" abaixo                         |
-| Perfil, grupos, memberships                  | Pertencem à conta; só saem com a exclusão de conta      |
+| Item                                 | Motivo                                                  |
+| ------------------------------------ | ------------------------------------------------------- |
+| Alertas, check-ins e trajetos ACTIVE | São a operação em andamento (OVERDUE expira em 90 dias) |
+| Outbox PENDING/PROCESSING            | É trabalho a fazer; apagar é perder o efeito (ADR 0011) |
+| Sessões ativas                       | O usuário está logado                                   |
+| Alertas encerrados (registro em si)  | Ver "sem prazo definido" abaixo                         |
+| Perfil, grupos, memberships          | Pertencem à conta; só saem com a exclusão de conta      |
 
 ## Sem prazo definido (decisões conscientes e pendências)
 
