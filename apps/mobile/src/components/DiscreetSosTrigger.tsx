@@ -187,8 +187,13 @@ export function DiscreetSosTrigger({
           </Text>
           <Pressable
             testID={`${testID}-retry`}
-            onPress={() => void send()}
+            // Tentar de novo respeita `disabled` (ex.: preferências do atalho carregando).
+            onPress={() => {
+              if (!disabled) void send();
+            }}
+            disabled={disabled}
             accessibilityRole="button"
+            accessibilityState={{ disabled }}
             hitSlop={12}
           >
             <Text style={styles.link}>{t.retry}</Text>

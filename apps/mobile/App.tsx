@@ -3,6 +3,7 @@ import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StyleSheet } from "react-native";
 import { useHardwareBack } from "./src/navigation/useHardwareBack";
+import { useDiscreetSosLinks } from "./src/discreet-sos/discreet-sos-link";
 import { colors } from "./src/theme/colors";
 import { AuthProvider, useAuth } from "./src/auth/AuthContext";
 import { beforeSignOut } from "./src/auth/before-sign-out";
@@ -20,6 +21,8 @@ import { SplashScreen } from "./src/screens/SplashScreen";
 function Root(): React.JSX.Element {
   const { status } = useAuth();
   const [authScreen, setAuthScreen] = useState<"login" | "register">("login");
+  // Atalhos do SOS discreto: escuta antes do login para não perder o link.
+  useDiscreetSosLinks();
 
   // Voltar do Android no Cadastro leva ao Login (a raiz pré-login); no Login,
   // na Splash ou na área autenticada (que tem a própria pilha) não consome.
