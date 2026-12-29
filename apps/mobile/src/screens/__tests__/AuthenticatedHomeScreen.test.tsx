@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { AuthenticatedHomeScreen } from "../AuthenticatedHomeScreen";
+import { ProfileScreen } from "../profile/ProfileScreen";
 import { DEFAULT_HOLD_DURATION_MS } from "../../components/HoldToActivateButton";
 import { ApiError, type EmergencyAlert, type GroupSummary } from "../../lib/api";
 import { captureInitialLocation } from "../../lib/location";
@@ -248,14 +249,35 @@ describe("AuthenticatedHomeScreen (Phase 3)", () => {
     expect(await screen.findByText("Olá, Felipe.")).toBeOnTheScreen();
     expect(screen.getByText("SEGURE PARA PEDIR AJUDA")).toBeOnTheScreen();
     expect(screen.getByText("Mantenha pressionado para ativar.")).toBeOnTheScreen();
-    expect(screen.getByText("Alertas ativos")).toBeOnTheScreen();
-    expect(screen.getByText("Meus grupos")).toBeOnTheScreen();
+    // Design system v2: atalhos e "em andamento" no lugar da lista de botões.
+    expect(screen.getByText("ACESSO RÁPIDO")).toBeOnTheScreen();
+    expect(screen.getByText("Trajeto Seguro")).toBeOnTheScreen();
+    expect(screen.getByText("Check-in")).toBeOnTheScreen();
+    expect(screen.getByText("EM ANDAMENTO")).toBeOnTheScreen();
   });
 
-  it("linha Locais Seguros abre a lista do próprio usuário", async () => {
+  it("atalhos abrem Trajeto Seguro e Check-in; 'Ver tudo' abre Atividades", async () => {
     const api = createMockApi({ listGroups: jest.fn(async () => [familia]) });
     const nav = createMockNav();
     await renderWithAuth(<AuthenticatedHomeScreen nav={nav} />, { api });
+    await fireEvent.press(await screen.findByTestId("home-quick-journey"));
+    expect(nav.navigate).toHaveBeenCalledWith({ name: "newJourney" });
+    await fireEvent.press(screen.getByTestId("home-quick-checkin"));
+    expect(nav.navigate).toHaveBeenCalledWith({ name: "newCheckin" });
+    await fireEvent.press(screen.getByTestId("home-see-activities"));
+    expect(nav.navigate).toHaveBeenCalledWith({ name: "activities" });
+  });
+
+  it("nada em andamento: mostra o estado vazio, sem botões de criar duplicados", async () => {
+    const api = createMockApi({ listGroups: jest.fn(async () => [familia]) });
+    await renderWithAuth(<AuthenticatedHomeScreen nav={createMockNav()} />, { api });
+    expect(await screen.findByTestId("home-nothing-ongoing")).toBeOnTheScreen();
+    expect(screen.queryByText("INICIAR TRAJETO")).not.toBeOnTheScreen();
+  });
+
+  it("linha Locais Seguros (no Perfil) abre a lista do próprio usuário", async () => {
+    const nav = createMockNav();
+    await renderWithAuth(<ProfileScreen nav={nav} />, { api: createMockApi() });
     await fireEvent.press(await screen.findByText("Locais Seguros"));
     expect(nav.navigate).toHaveBeenCalledWith({ name: "safePlaces" });
   });

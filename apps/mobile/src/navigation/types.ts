@@ -1,5 +1,8 @@
 export type Screen =
   | { name: "home" }
+  // Navegação inferior (design system v2): raízes das abas SOS e Atividades.
+  | { name: "sos" }
+  | { name: "activities" }
   | { name: "groups" }
   | { name: "createGroup" }
   | { name: "groupDetails"; groupId: string }
@@ -33,4 +36,12 @@ export interface Nav {
   replace: (screen: Screen) => void;
   goBack: () => void;
   reset: (screen: Screen) => void;
+}
+
+/** Destinos da barra de navegação inferior, na ordem exibida. */
+export const TAB_ROOTS = ["home", "groups", "sos", "activities", "profile"] as const;
+export type TabRoot = (typeof TAB_ROOTS)[number];
+
+export function isTabRoot(name: Screen["name"]): name is TabRoot {
+  return (TAB_ROOTS as readonly string[]).includes(name);
 }

@@ -148,10 +148,9 @@ describe("Status de bateria nos fluxos de SOS e trajeto", () => {
     // O cartão neutro continua neutro: nada de bateria, compartilhamento ou modo.
     const card = screen.getByTestId("discreet-active-card");
     expect(within(card).queryByText(/bateria|compartilh|discreto|conexão/i)).not.toBeOnTheScreen();
-    // Os únicos textos assim na Home são as entradas de menu que já existiam.
-    expect(screen.getAllByText(/bateria/i).map((node) => node.props.children)).toEqual([
-      "Bateria e conexão",
-    ]);
+    // Design system v2: a entrada "Bateria e conexão" foi para o Perfil, então
+    // a Início não tem nenhum texto sobre bateria.
+    expect(screen.queryAllByText(/bateria/i)).toEqual([]);
   });
 
   it("(22) falha da telemetria não muda o resultado do SOS discreto", async () => {

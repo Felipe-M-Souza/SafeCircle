@@ -192,6 +192,19 @@ export function AlertDetailsScreen({
         </View>
       ) : null}
 
+      {/* Issue #82: só quem pediu ajuda, e só com o alerta ativo. API antiga ou
+          alerta anterior ao recurso (sem o campo) não mostram nada. */}
+      {isCreator && isActive && alert.notificationStatus ? (
+        <AlertNotificationStatusSection
+          status={alert.notificationStatus}
+          discreet={alert.activationMode === "DISCREET"}
+        />
+      ) : null}
+
+      {alert.escalation ? <AlertEscalationSection escalation={alert.escalation} /> : null}
+
+      <LiveLocationSection alert={alert} isCreator={isCreator} />
+
       <View style={styles.rows}>
         <Row label={t.group} value={alert.groupName} />
         <View style={styles.row}>
@@ -226,19 +239,6 @@ export function AlertDetailsScreen({
           <Row label={t.cancelledAt} value={formatTime(alert.cancelledAt)} />
         ) : null}
       </View>
-
-      {/* Issue #82: só quem pediu ajuda, e só com o alerta ativo. API antiga ou
-          alerta anterior ao recurso (sem o campo) não mostram nada. */}
-      {isCreator && isActive && alert.notificationStatus ? (
-        <AlertNotificationStatusSection
-          status={alert.notificationStatus}
-          discreet={alert.activationMode === "DISCREET"}
-        />
-      ) : null}
-
-      {alert.escalation ? <AlertEscalationSection escalation={alert.escalation} /> : null}
-
-      <LiveLocationSection alert={alert} isCreator={isCreator} />
 
       <DeviceStatusSection
         kind="alert"

@@ -20,7 +20,9 @@ env:
 - hideKeyboard
 - tapOn:
     id: "register-submit"
-- assertVisible: "Olá, Pessoa Que Sai."
+- assertVisible: "Olá, Pessoa."
+- tapOn:
+    id: "tab-profile"
 - scrollUntilVisible:
     element:
       id: "home-delete-account"

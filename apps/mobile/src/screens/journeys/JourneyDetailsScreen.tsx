@@ -19,6 +19,7 @@ import { isJourneyEvent, type RealtimeEvent } from "../../realtime/events";
 import { useRealtimeEvents } from "../../realtime/RealtimeProvider";
 import { colors } from "../../theme/colors";
 import type { Nav } from "../../navigation/types";
+import { Collapsible } from "../../components/ui/primitives";
 import { PersonName } from "../../components/PersonName";
 
 /**
@@ -240,6 +241,9 @@ export function JourneyDetailsScreen({
         </View>
       ) : null}
 
+      {/* O mapa vem logo depois dos avisos de segurança (design system v2). */}
+      <JourneyLiveLocationSection journey={journey} isOwner={isOwner} />
+
       <View style={styles.rows}>
         <View style={styles.row}>
           <Text style={styles.rowLabel}>{t.user}</Text>
@@ -254,11 +258,6 @@ export function JourneyDetailsScreen({
           value={groups.map((group) => group.name).join(", ")}
         />
         <Row label={t.destinationRow} value={journey.destinationLabel ?? t.noDestination} />
-        {areaRadius !== null ? <Row label={t.areaRow} value={t.areaValue(areaRadius)} /> : null}
-        {journey.destinationAreaEnteredAt ? (
-          <Row label={t.areaEnteredAt} value={formatTime(journey.destinationAreaEnteredAt)} />
-        ) : null}
-        <Row label={t.startedAt} value={formatTime(journey.startedAt)} />
         <Row label={t.expectedAt} value={formatTime(journey.expectedArrivalAt)} />
         {journey.arrivedAt ? (
           <Row label={t.arrivedAt} value={formatTime(journey.arrivedAt)} />
@@ -269,6 +268,14 @@ export function JourneyDetailsScreen({
         {journey.overdueAt ? (
           <Row label={t.overdueAt} value={formatTime(journey.overdueAt)} />
         ) : null}
+        {/* Complementares numa seção expansível (design system v2). */}
+        <Collapsible title={t.moreDetails} testID="journey-more-details">
+          <Row label={t.startedAt} value={formatTime(journey.startedAt)} />
+          {areaRadius !== null ? <Row label={t.areaRow} value={t.areaValue(areaRadius)} /> : null}
+          {journey.destinationAreaEnteredAt ? (
+            <Row label={t.areaEnteredAt} value={formatTime(journey.destinationAreaEnteredAt)} />
+          ) : null}
+        </Collapsible>
       </View>
 
       {isOwner && (isActive || isOverdue) && journey.groups ? (
@@ -316,8 +323,6 @@ export function JourneyDetailsScreen({
           {groups.length === 1 ? <Text style={styles.muted}>{t.lastGroupHint}</Text> : null}
         </View>
       ) : null}
-
-      <JourneyLiveLocationSection journey={journey} isOwner={isOwner} />
 
       <DeviceStatusSection
         kind="journey"
@@ -413,17 +418,32 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   noticeTitle: { color: colors.primaryText, fontSize: 16, fontWeight: "800" },
-  rows: { gap: 12 },
-  row: {
+  // Design system v2: um cartão só, linhas rótulo/valor com divisória —
+  // antes eram cinco cartões empilhados que empurravam o mapa para baixo.
+  rows: {
     backgroundColor: colors.surface,
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.border,
-    padding: 14,
-    gap: 2,
+    paddingHorizontal: 16,
   },
-  rowLabel: { color: colors.mutedText, fontSize: 13, fontWeight: "600" },
-  rowValue: { color: colors.primaryText, fontSize: 17, fontWeight: "700" },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  rowLabel: { color: colors.mutedText, fontSize: 14, fontWeight: "600" },
+  rowValue: {
+    color: colors.primaryText,
+    fontSize: 15,
+    fontWeight: "700",
+    flexShrink: 1,
+    textAlign: "right",
+  },
   actions: { gap: 12 },
   sharedWith: {
     borderRadius: 12,

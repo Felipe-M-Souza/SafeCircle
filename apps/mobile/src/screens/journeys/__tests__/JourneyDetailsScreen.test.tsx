@@ -254,7 +254,11 @@ describe("JourneyDetailsScreen", () => {
       });
       expect(await screen.findByText("Destino")).toBeOnTheScreen();
       expect(screen.getByText("Casa")).toBeOnTheScreen();
+      // Complementares ficam em "Mais detalhes" (design system v2).
+      expect(screen.queryByText("Área de chegada")).not.toBeOnTheScreen();
+      await fireEvent.press(screen.getByTestId("journey-more-details"));
       expect(screen.getByText("Área de chegada")).toBeOnTheScreen();
+      expect(screen.getByText("Início")).toBeOnTheScreen();
       expect(screen.getByText("150 m")).toBeOnTheScreen();
       expect(screen.queryByTestId("journey-area-entered")).not.toBeOnTheScreen();
     });
@@ -274,6 +278,7 @@ describe("JourneyDetailsScreen", () => {
         ),
       ).toBeOnTheScreen();
       expect(screen.getByText("A caminho")).toBeOnTheScreen();
+      await fireEvent.press(screen.getByTestId("journey-more-details"));
       expect(screen.getByText("Entrou na área às")).toBeOnTheScreen();
       expect(screen.queryByText(/chegou em segurança|chegada confirmada/i)).not.toBeOnTheScreen();
       // A confirmação continua manual.

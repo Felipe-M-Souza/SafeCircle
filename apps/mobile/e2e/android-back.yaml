@@ -1,6 +1,7 @@
-# E2E — Voltar do Android (bugfix RC ANDROID-BACK-01)
-# Botão físico/gesto Voltar volta uma tela; só a Home (raiz) deixa o app sair.
-# Usa a conta da Ana do seed (pnpm e2e:seed). Somente Android (`back`).
+# E2E — Voltar do Android (bugfix RC ANDROID-BACK-01; abas do design system v2)
+# Botão físico/gesto Voltar volta uma tela; de uma aba volta à Início; só a
+# Início (raiz) deixa o app sair. Usa a conta da Ana do seed (pnpm e2e:seed).
+# Somente Android (`back`).
 appId: com.safecircle.app
 env:
   ANA: ana.e2e@safecircle.test
@@ -22,35 +23,57 @@ env:
 - hideKeyboard
 - tapOn:
     id: "login-submit"
-- assertVisible: "Olá, Ana E2E."
+- assertVisible: "Olá, Ana."
 
-# Home -> Alertas ativos -> Voltar -> Home
-- tapOn: "Alertas ativos"
-- assertNotVisible: "Olá, Ana E2E."
+# Aba SOS -> Voltar -> Início (selecionar a aba não envia alerta)
+- tapOn:
+    id: "tab-sos"
+- assertVisible: "Central de SOS"
+- assertNotVisible: "🚨 Alerta ativo"
 - back
-- assertVisible: "Olá, Ana E2E."
+- assertVisible: "Olá, Ana."
 
-# Home -> Meus grupos -> Criar grupo -> Voltar -> Meus grupos -> Voltar -> Home
-- tapOn: "Meus grupos"
+# Grupos -> Criar grupo -> Voltar -> Grupos -> Voltar -> Início
+- tapOn:
+    id: "tab-groups"
 - tapOn: "+ Criar grupo"
 - assertVisible: "Criar grupo de confiança"
 - back
 - assertVisible: "+ Criar grupo"
 - back
-- assertVisible: "Olá, Ana E2E."
+- assertVisible: "Olá, Ana."
 
-# Home -> Convites recebidos -> Voltar -> Home
-- tapOn: "Convites recebidos"
+# Grupos -> Convites recebidos -> Voltar -> Grupos -> Voltar -> Início
+- tapOn:
+    id: "tab-groups"
+- tapOn:
+    id: "groups-invitations"
 - assertVisible: "Convites"
 - back
-- assertVisible: "Olá, Ana E2E."
+- back
+- assertVisible: "Olá, Ana."
 
-# Home -> Excluir minha conta -> Voltar -> Home (nada é excluído)
+# Trocar de aba não empilha: Atividades -> Perfil -> Voltar -> Início
+- tapOn:
+    id: "tab-activities"
+- tapOn:
+    id: "tab-profile"
+- back
+- assertVisible: "Olá, Ana."
+
+# Perfil -> Excluir minha conta -> Voltar -> Perfil -> Voltar -> Início (nada é excluído)
+- tapOn:
+    id: "tab-profile"
+- scrollUntilVisible:
+    element:
+      id: "home-delete-account"
+    direction: DOWN
 - tapOn:
     id: "home-delete-account"
 - back
-- assertVisible: "Olá, Ana E2E."
-
-# Home (raiz): o Voltar é do sistema — o app vai para segundo plano.
 - back
-- assertNotVisible: "Olá, Ana E2E."
+- assertVisible: "Olá, Ana."
+
+# Início (raiz): o Voltar é do sistema — o app vai para segundo plano.
+- back
+- assertNotVisible: "Olá, Ana."

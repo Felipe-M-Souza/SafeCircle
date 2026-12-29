@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import * as SecureStore from "expo-secure-store";
 import { AuthenticatedHomeScreen } from "../AuthenticatedHomeScreen";
+import { ProfileScreen } from "../profile/ProfileScreen";
 import { DISCREET_COUNTDOWN_MS } from "../../components/DiscreetSosTrigger";
 import { DEFAULT_HOLD_DURATION_MS } from "../../components/useHoldGesture";
 import { ApiError, type GroupSummary } from "../../lib/api";
@@ -75,8 +76,13 @@ describe("AuthenticatedHomeScreen — SOS discreto (ADR 0018)", () => {
 
     expect(await screen.findByTestId("sos-button")).toBeOnTheScreen();
     expect(screen.queryByTestId("discreet-sos")).not.toBeOnTheScreen();
-    // A entrada para configurar continua disponível.
-    expect(screen.getByTestId("home-discreet-sos-settings")).toBeOnTheScreen();
+  });
+
+  it("a entrada para configurar fica no Perfil → Preferências de segurança", async () => {
+    const nav = createMockNav();
+    await renderWithAuth(<ProfileScreen nav={nav} />, { api: createMockApi() });
+    await fireEvent.press(await screen.findByTestId("home-discreet-sos-settings"));
+    expect(nav.navigate).toHaveBeenCalledWith({ name: "discreetSosSettings" });
   });
 
   it("ativado: gesto + contagem cria o alerta DISCREET sem trocar de tela", async () => {

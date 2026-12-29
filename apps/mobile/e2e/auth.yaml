@@ -21,7 +21,13 @@ env:
 - hideKeyboard
 - tapOn:
     id: "register-submit"
-- assertVisible: "Olá, Pessoa E2E."
+- assertVisible: "Olá, Pessoa."
+- tapOn:
+    id: "tab-profile"
+- scrollUntilVisible:
+    element:
+      id: "home-logout"
+    direction: DOWN
 - tapOn:
     id: "home-logout"
 - assertVisible: "Entre na sua conta"
@@ -32,7 +38,13 @@ env:
 - hideKeyboard
 - tapOn:
     id: "login-submit"
-- assertVisible: "Olá, Pessoa E2E."
+- assertVisible: "Olá, Pessoa."
+- tapOn:
+    id: "tab-profile"
+- scrollUntilVisible:
+    element:
+      id: "home-logout"
+    direction: DOWN
 - tapOn:
     id: "home-logout"
 - assertVisible: "Entre na sua conta"
