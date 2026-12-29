@@ -413,7 +413,8 @@ export function SosPanel({
             <View style={styles.discreetArea}>
               <DiscreetSosTrigger
                 // Estado (contagem, falha) ligado ao grupo: trocar de grupo recomeça do zero.
-                key={selectedGroup?.id ?? "none"}
+                // …e cada abertura por atalho também (falha anterior não vaza para ela).
+                key={`${selectedGroup?.id ?? "none"}-${shortcutAt ?? "tab"}`}
                 mode="live"
                 onSend={handleDiscreetSend}
                 onActiveChange={setDiscreetActive}
