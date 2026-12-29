@@ -63,7 +63,7 @@ export function GroupDetailsScreen({
       if (e instanceof ApiError && e.code === "GROUP_NOT_FOUND") {
         setGone(true);
         setGroup(null);
-        groupPhotoStore.removeOwn(groupId);
+        groupPhotoStore.removeLocal(groupId);
         return;
       }
       setError(translateApiError(e, strings.common.genericError));
@@ -78,7 +78,11 @@ export function GroupDetailsScreen({
   // por realtime — a tela recarrega e, se o grupo sumiu, avisa.
   const onEvent = useCallback(
     (event: RealtimeEvent) => {
-      if (event.type === "GROUP_MEMBERSHIP_CHANGED" && event.data.groupId === groupId) {
+      // GROUP_UPDATED: nome ou foto trocados por outra pessoa (missão 05.03).
+      if (
+        (event.type === "GROUP_MEMBERSHIP_CHANGED" || event.type === "GROUP_UPDATED") &&
+        event.data.groupId === groupId
+      ) {
         void load();
       }
     },

@@ -48,7 +48,7 @@ export function GroupsListScreen({ nav }: { nav: Nav }): React.JSX.Element {
   // Missão 05.03: grupo excluído (ou entrada/saída) por outra pessoa atualiza a lista.
   const onEvent = useCallback(
     (event: RealtimeEvent) => {
-      if (event.type === "GROUP_MEMBERSHIP_CHANGED") void load();
+      if (event.type === "GROUP_MEMBERSHIP_CHANGED" || event.type === "GROUP_UPDATED") void load();
     },
     [load],
   );

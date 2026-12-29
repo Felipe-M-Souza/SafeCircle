@@ -198,6 +198,33 @@ describe("foto do grupo", () => {
     expect(del.statusCode).toBe(204);
   });
 
+  it("Codex P2: trocar/remover a foto e renomear avisam o grupo (GROUP_UPDATED, só o id)", async () => {
+    const { owner, groupId } = await setup();
+    const v = (await put(owner, groupId, await solidJpeg())).json().photo.version as string;
+    await remove(owner, groupId, v);
+    await app.inject({
+      method: "PATCH",
+      url: `/groups/${groupId}`,
+      headers: authHeaders(owner),
+      payload: { name: "Família Nova" },
+    });
+    const rows = await cleaner.sql<{ group_id: string; payload: Record<string, unknown> }[]>`
+      SELECT group_id, payload FROM outbox_events
+      WHERE event_type = 'REALTIME_GROUP_UPDATED' AND aggregate_id = ${groupId}`;
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row.group_id).toBe(groupId);
+      expect(row.payload).toMatchObject({ groupId });
+      expect(JSON.stringify(row.payload)).not.toMatch(/name|photo|content|Família/i);
+    }
+    // Entrega: vira GROUP_UPDATED aos membros, sem erro.
+    await drainOutbox(app);
+    const [pending] = await cleaner.sql<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM outbox_events
+      WHERE event_type = 'REALTIME_GROUP_UPDATED' AND status <> 'PROCESSED'`;
+    expect(pending?.count).toBe(0);
+  });
+
   it("sem token: 401 antes de ler o corpo", async () => {
     const { groupId } = await setup();
     const res = await app.inject({

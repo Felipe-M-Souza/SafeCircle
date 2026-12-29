@@ -59,7 +59,7 @@ export function DeleteGroupScreen({
     setError(null);
     try {
       await api.deleteGroup(groupId, typed);
-      groupPhotoStore.removeOwn(groupId);
+      groupPhotoStore.removeLocal(groupId);
       nav.reset({ name: "groups" });
     } catch (e) {
       setDeleting(false);

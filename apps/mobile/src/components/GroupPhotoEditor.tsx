@@ -124,7 +124,7 @@ export function GroupPhotoEditor({
         },
       );
       if (!mountedRef.current || controller.signal.aborted) return;
-      groupPhotoStore.setOwn(groupId, dataUri, summary.version);
+      groupPhotoStore.setLocal(groupId, dataUri, summary.version);
       setState({ kind: "idle" });
       setNotice(t.photoSaved);
       onChanged();
@@ -144,7 +144,7 @@ export function GroupPhotoEditor({
     try {
       await api.deleteGroupPhoto(groupId, versionRef.current);
       if (!mountedRef.current) return;
-      groupPhotoStore.removeOwn(groupId);
+      groupPhotoStore.removeLocal(groupId);
       setState({ kind: "idle" });
       setNotice(t.photoRemoved);
       onChanged();

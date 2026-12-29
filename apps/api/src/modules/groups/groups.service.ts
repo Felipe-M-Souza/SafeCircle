@@ -11,6 +11,7 @@ import {
 } from "../../infrastructure/database/schema.js";
 import {
   enqueueAudit,
+  enqueueGroupUpdatedEffect,
   enqueueMembershipChangedEffects,
   enqueueRealtime,
   type DomainActionOptions,
@@ -213,10 +214,14 @@ export async function updateGroupName(
   name: string,
 ): Promise<GroupSummary> {
   await requireGroupRole(db, groupId, userId, ["OWNER", "ADMIN"]);
-  await db
-    .update(trustedGroups)
-    .set({ name, updatedAt: new Date() })
-    .where(eq(trustedGroups.id, groupId));
+  await db.transaction(async (tx) => {
+    await tx
+      .update(trustedGroups)
+      .set({ name, updatedAt: new Date() })
+      .where(eq(trustedGroups.id, groupId));
+    // Missão 05.03: quem está com o grupo aberto vê o nome novo na hora.
+    await enqueueGroupUpdatedEffect(tx, { groupId });
+  });
   return getGroupDetails(db, userId, groupId);
 }
 

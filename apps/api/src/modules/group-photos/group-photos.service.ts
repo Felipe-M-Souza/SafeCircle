@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { Database } from "../../infrastructure/database/client.js";
 import { trustedGroupPhotos, trustedGroups } from "../../infrastructure/database/schema.js";
-import { enqueueAudit } from "../../outbox/effects.js";
+import { enqueueAudit, enqueueGroupUpdatedEffect } from "../../outbox/effects.js";
 import type { Transaction } from "../../outbox/outbox.service.js";
 import { errors } from "../../shared/errors.js";
 import { findMembershipRole, requireGroupRole } from "../groups/authorization.js";
@@ -84,6 +84,8 @@ async function audit(
     targetId: groupId,
     requestId,
   });
+  // Membros com a tela aberta recarregam e veem a foto nova (ou o ícone).
+  await enqueueGroupUpdatedEffect(tx, { groupId, requestId });
 }
 
 /** Grava (cria ou substitui) a foto JÁ normalizada. OWNER/ADMIN. */

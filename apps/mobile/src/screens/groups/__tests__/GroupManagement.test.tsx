@@ -296,3 +296,56 @@ describe("exclusão do grupo", () => {
     );
   });
 });
+
+describe("Codex P2 — cache e atualização da foto do grupo", () => {
+  it("setLocal/removeLocal aceitam o id do grupo (setOwn não), só com conta configurada", () => {
+    const api = createMockApi();
+    enablePhotos(api);
+    groupPhotoStore.setOwn("group-1", "data:image/jpeg;base64,AAAA", "versaoGrupoSintetica01");
+    expect(groupPhotoStore.get("group-1")).toBeNull();
+    groupPhotoStore.setLocal("group-1", "data:image/jpeg;base64,AAAA", "versaoGrupoSintetica01");
+    expect(groupPhotoStore.get("group-1")).toBe("data:image/jpeg;base64,AAAA");
+    groupPhotoStore.removeLocal("group-1");
+    expect(groupPhotoStore.get("group-1")).toBeNull();
+    groupPhotoStore.configure(null, null);
+    groupPhotoStore.setLocal("group-1", "data:image/jpeg;base64,BBBB", "versaoGrupoSintetica02");
+    expect(groupPhotoStore.get("group-1")).toBeNull();
+  });
+
+  it("grupo sem foto: GROUP_UPDATED recarrega e a primeira foto aparece sem sair da tela", async () => {
+    const getGroup = jest
+      .fn()
+      .mockResolvedValueOnce(group({ role: "MEMBER", photoVersion: null }))
+      .mockResolvedValue(group({ role: "MEMBER", photoVersion: "versaoGrupoNova00001" }));
+    const api = createMockApi({
+      getGroup,
+      listMembers: jest.fn(async () => []),
+      downloadGroupPhoto: jest.fn(async () => ({
+        status: 200,
+        dataUri: "data:image/jpeg;base64,QUFB",
+        version: "versaoGrupoNova00001",
+        bytes: 4,
+      })),
+    });
+    enablePhotos(api);
+    const realtime = createMockRealtime();
+    await renderWithAuth(<GroupDetailsScreen nav={createMockNav()} groupId="group-1" />, {
+      api,
+      realtime,
+    });
+    expect(await screen.findByTestId("group-photo-avatar-generic")).toBeOnTheScreen();
+    await act(async () =>
+      realtime.emit({
+        version: 1,
+        type: "GROUP_UPDATED",
+        eventId: "evt-2",
+        occurredAt: "2026-12-29T12:00:00.000Z",
+        data: { groupId: "group-1" },
+      } as never),
+    );
+    await waitFor(() => expect(getGroup).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(api.downloadGroupPhoto).toHaveBeenCalledWith("group-1", null, expect.anything()),
+    );
+  });
+});
