@@ -1,6 +1,12 @@
 import { ApiError, type LiveLocationUpdateInput } from "../lib/api";
 import { randomUUID } from "../lib/uuid";
+import { distanceMeters } from "../lib/geo";
 import type { LocationSample } from "./live-location.service";
+import {
+  STATIONARY_HEARTBEAT_MS,
+  STATIONARY_MAX_RADIUS_M,
+  STATIONARY_RADIUS_M,
+} from "./location-sample";
 
 /**
  * Envio dos pontos ao backend (Phase 6).
@@ -11,6 +17,9 @@ import type { LocationSample } from "./live-location.service";
  * - Em falha temporária (rede, 5xx, 429) mantém o ponto e tenta de novo com o
  *   MESMO `clientUpdateId`; em resposta definitiva (4xx) descarta e avisa.
  * - Pontos pendentes mais velhos que `maxAgeMs` são descartados.
+ * - Pessoa parada (amostra perto do último ponto ENVIADO): no máximo um envio
+ *   a cada `stationaryHeartbeatMs` — sempre uma medição nova, nunca um ponto
+ *   antigo reenviado como atual (missão 05.03, Frente E).
  */
 
 export type UploaderStatus = "idle" | "sending" | "degraded";
@@ -24,6 +33,7 @@ export interface LiveLocationUploaderOptions {
   minIntervalMs?: number;
   retryDelayMs?: number;
   maxAgeMs?: number;
+  stationaryHeartbeatMs?: number;
   now?: () => number;
 }
 
@@ -33,12 +43,17 @@ export const DEFAULT_MAX_AGE_MS = 60_000;
 
 export class LiveLocationUploader {
   private readonly options: Required<
-    Pick<LiveLocationUploaderOptions, "minIntervalMs" | "retryDelayMs" | "maxAgeMs" | "now">
+    Pick<
+      LiveLocationUploaderOptions,
+      "minIntervalMs" | "retryDelayMs" | "maxAgeMs" | "stationaryHeartbeatMs" | "now"
+    >
   > &
     LiveLocationUploaderOptions;
   private pending: { point: LiveLocationUpdateInput; enqueuedAt: number } | null = null;
   private inFlight = false;
   private lastSentAt = 0;
+  /** Último ponto aceito pelo backend (para reconhecer a pessoa parada). */
+  private lastSent: LocationSample | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
   private status: UploaderStatus = "idle";
@@ -48,6 +63,7 @@ export class LiveLocationUploader {
       minIntervalMs: DEFAULT_MIN_INTERVAL_MS,
       retryDelayMs: DEFAULT_RETRY_DELAY_MS,
       maxAgeMs: DEFAULT_MAX_AGE_MS,
+      stationaryHeartbeatMs: STATIONARY_HEARTBEAT_MS,
       now: Date.now,
       ...options,
     };
@@ -64,12 +80,29 @@ export class LiveLocationUploader {
 
   enqueue(sample: LocationSample): void {
     if (this.stopped) return;
+    if (!this.pending && this.isStationaryRepeat(sample)) return;
     // Substitui qualquer pendente anterior: só o ponto mais recente importa.
     this.pending = {
       point: { ...sample, clientUpdateId: randomUUID() },
       enqueuedAt: this.options.now(),
     };
     void this.flush();
+  }
+
+  /**
+   * A amostra praticamente repete o último ponto enviado, enviado há pouco?
+   * (Dentro do raio de parada — ou da precisão da amostra, até o máximo — e
+   * antes do heartbeat.)
+   */
+  private isStationaryRepeat(sample: LocationSample): boolean {
+    const last = this.lastSent;
+    if (!last) return false;
+    if (this.options.now() - this.lastSentAt >= this.options.stationaryHeartbeatMs) return false;
+    const radius = Math.min(
+      STATIONARY_MAX_RADIUS_M,
+      Math.max(STATIONARY_RADIUS_M, sample.accuracy ?? 0),
+    );
+    return distanceMeters(last, sample) < radius;
   }
 
   stop(): void {
@@ -120,6 +153,7 @@ export class LiveLocationUploader {
     try {
       await this.options.send(current.point);
       this.lastSentAt = this.options.now();
+      this.lastSent = current.point;
       if (this.pending === current) {
         this.pending = null;
       }

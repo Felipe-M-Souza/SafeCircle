@@ -161,4 +161,80 @@ describe("LiveLocationUploader", () => {
     await jest.advanceTimersByTimeAsync(10_000);
     expect(send).toHaveBeenCalledTimes(1);
   });
+
+  describe("pessoa parada (missão 05.03, Frente E)", () => {
+    // ~1 m de deslocamento: ruído típico de GPS parado. SINTÉTICO.
+    const still = (n: number): LocationSample => ({
+      latitude: -23 + n * 0.00001,
+      longitude: -46,
+      accuracy: 8,
+      capturedAt: new Date(Date.now()).toISOString(),
+    });
+
+    it("amostras repetidas não viram um ponto a cada 5 s, mas há medição nova antes de 30 s", async () => {
+      const send = jest.fn<Promise<unknown>, [LiveLocationUpdateInput]>(async () => ({}));
+      const uploader = new LiveLocationUploader({ send });
+      uploader.enqueue(still(0));
+      await flushPromises();
+      expect(send).toHaveBeenCalledTimes(1);
+
+      // GPS entrega a cada 5 s com a pessoa parada.
+      for (let t = 1; t <= 6; t += 1) {
+        jest.advanceTimersByTime(5000);
+        uploader.enqueue(still(t));
+        await flushPromises();
+      }
+      // 30 s parada: 1 envio inicial + heartbeats (15 s e 30 s) — nunca 7.
+      expect(send.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(send.mock.calls.length).toBeLessThanOrEqual(3);
+      // Cada envio é uma medição NOVA (horário de captura atual), não o ponto velho.
+      const times = send.mock.calls.map((call) => call[0].capturedAt);
+      expect(new Set(times).size).toBe(times.length);
+    });
+
+    it("voltou a andar: envia na hora, sem esperar o heartbeat", async () => {
+      const send = jest.fn<Promise<unknown>, [LiveLocationUpdateInput]>(async () => ({}));
+      const uploader = new LiveLocationUploader({ send });
+      uploader.enqueue(still(0));
+      await flushPromises();
+      jest.advanceTimersByTime(5000);
+      uploader.enqueue(sample(1)); // ~110 m adiante
+      await flushPromises();
+      expect(send).toHaveBeenCalledTimes(2);
+    });
+
+    it("precisão ruim: o raio de parada acompanha a precisão (até 50 m)", async () => {
+      const send = jest.fn<Promise<unknown>, [LiveLocationUpdateInput]>(async () => ({}));
+      const uploader = new LiveLocationUploader({ send });
+      uploader.enqueue(still(0));
+      await flushPromises();
+      jest.advanceTimersByTime(5000);
+      // ~33 m de "salto" com precisão de 40 m: ainda é ruído de parado.
+      uploader.enqueue({ ...still(0), latitude: -23 + 0.0003, accuracy: 40 });
+      await flushPromises();
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it("falha de rede parada: o pendente continua sendo atualizado e reenviado", async () => {
+      let fail = true;
+      const send = jest.fn<Promise<unknown>, [LiveLocationUpdateInput]>(async () => {
+        if (fail) throw new Error("offline");
+        return {};
+      });
+      fail = false;
+      const uploader = new LiveLocationUploader({ send, retryDelayMs: 1000 });
+      uploader.enqueue(still(0));
+      await flushPromises();
+      fail = true;
+      jest.advanceTimersByTime(16_000);
+      uploader.enqueue(still(1)); // heartbeat vencido: tenta enviar
+      await flushPromises();
+      expect(uploader.getPending()).not.toBeNull();
+      fail = false;
+      jest.advanceTimersByTime(5000);
+      await flushPromises();
+      expect(uploader.getPending()).toBeNull();
+      expect(send.mock.calls.length).toBeGreaterThanOrEqual(3);
+    });
+  });
 });
