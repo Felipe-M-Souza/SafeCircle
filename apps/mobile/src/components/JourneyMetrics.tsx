@@ -97,36 +97,38 @@ export function JourneyMetrics({
         />
       </View>
       <Collapsible title={m.details} testID="journey-metrics-more">
-        <View style={styles.grid}>
-          <Tile
-            label={m.accuracy}
-            value={
-              latest && latest.accuracy !== null ? m.accuracyValue(latest.accuracy) : m.unknown
-            }
-            testID="journey-metric-accuracy"
-          />
-          <Tile
-            label={m.heading}
-            value={heading ? (m.headingNames[heading.cardinal] ?? heading.cardinal) : m.unknown}
-            icon={
-              heading ? (
-                <Text
-                  style={[styles.arrow, { transform: [{ rotate: `${heading.degrees}deg` }] }]}
-                  accessibilityElementsHidden
-                  importantForAccessibility="no"
-                >
-                  ↑
-                </Text>
-              ) : null
-            }
-            testID="journey-metric-heading"
-          />
+        <View style={styles.more}>
+          <View style={styles.grid}>
+            <Tile
+              label={m.accuracy}
+              value={
+                latest && latest.accuracy !== null ? m.accuracyValue(latest.accuracy) : m.unknown
+              }
+              testID="journey-metric-accuracy"
+            />
+            <Tile
+              label={m.heading}
+              value={heading ? (m.headingNames[heading.cardinal] ?? heading.cardinal) : m.unknown}
+              icon={
+                heading ? (
+                  <Text
+                    style={[styles.arrow, { transform: [{ rotate: `${heading.degrees}deg` }] }]}
+                    accessibilityElementsHidden
+                    importantForAccessibility="no"
+                  >
+                    ↑
+                  </Text>
+                ) : null
+              }
+              testID="journey-metric-heading"
+            />
+          </View>
+          {distance?.approximate ? <Text style={styles.caption}>{m.approxDistance}</Text> : null}
+          <Text style={styles.caption}>{m.routeLegend}</Text>
+          <Text style={styles.caption} testID="journey-metrics-disclaimer">
+            {m.speedDisclaimer}
+          </Text>
         </View>
-        {distance?.approximate ? <Text style={styles.caption}>{m.approxDistance}</Text> : null}
-        <Text style={styles.caption}>{m.routeLegend}</Text>
-        <Text style={styles.caption} testID="journey-metrics-disclaimer">
-          {m.speedDisclaimer}
-        </Text>
       </Collapsible>
       {isOwner && running ? (
         <Text style={styles.caption} testID="journey-driver-note">
@@ -174,6 +176,7 @@ function Tile({
 const styles = StyleSheet.create({
   wrapper: { gap: spacing.sm },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  more: { gap: spacing.sm },
   tile: {
     flexGrow: 1,
     flexBasis: "45%",

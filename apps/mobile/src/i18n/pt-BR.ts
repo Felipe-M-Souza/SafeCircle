@@ -573,7 +573,7 @@ export const ptBR = {
       WALK: "🚶",
       BICYCLE: "🚲",
       PUBLIC_TRANSPORT: "🚌",
-      OTHER: "•",
+      OTHER: "🧭",
     } as Record<string, string>,
     transportRow: "Meio de transporte",
     transportSelected: (label: string) => `${label}, selecionado`,
@@ -588,7 +588,7 @@ export const ptBR = {
       stopped: "Parado",
       kmh: (value: number) => `${value} km/h`,
       approx: "aproximado",
-      approxDistance: "aproximado (houve trechos sem sinal)",
+      approxDistance: "Distância aproximada: houve trechos sem sinal no caminho.",
       since: (time: string) => `desde ${time}`,
       deadline: (time: string) => `prazo ${time}`,
       secondsAgo: (seconds: number) =>
