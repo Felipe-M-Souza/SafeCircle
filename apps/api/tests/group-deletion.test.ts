@@ -243,6 +243,32 @@ describe("DELETE /groups/:groupId", () => {
     expect((await del(owner, groupId, "Família Teste")).statusCode).toBe(404);
   });
 
+  it("Codex P2: trajeto criado AO MESMO TEMPO que a exclusão — sem deadlock nem 500, resultado coerente", async () => {
+    const owner = await registerUser(app, { name: "Dona" });
+    const member = await registerUser(app, { name: "Membro" });
+    for (let round = 0; round < 8; round += 1) {
+      const name = `Corrida ${round}`;
+      const groupId = await createGroup(app, owner, name);
+      await addMember(app, owner, groupId, member);
+      const [journey, deletion] = await Promise.all([
+        postJourney(app, member, { groupIds: [groupId], durationMinutes: 30 }),
+        del(owner, groupId, name),
+      ]);
+      expect(journey.statusCode, journey.payload).not.toBe(500);
+      expect(deletion.statusCode, deletion.payload).not.toBe(500);
+      if (journey.statusCode === 201) {
+        // O trajeto venceu: a exclusão o viu e foi bloqueada.
+        expect(deletion.statusCode).toBe(409);
+        await journeyAction(app, member, (journey.json() as { id: string }).id, "cancel");
+        expect((await del(owner, groupId, name)).statusCode).toBe(204);
+      } else {
+        // A exclusão venceu: o trajeto não foi criado num grupo apagado.
+        expect(deletion.statusCode).toBe(204);
+        expect(journey.statusCode).toBe(404);
+      }
+    }
+  });
+
   it("deletion-preview: só OWNER (ADMIN 403, fora 404)", async () => {
     const { owner, admin, outsider, groupId } = await setup();
     const url = `/groups/${groupId}/deletion-preview`;

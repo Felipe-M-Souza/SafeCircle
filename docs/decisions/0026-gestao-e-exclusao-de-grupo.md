@@ -79,3 +79,19 @@ visualmente.
   disponível assim que a API nova subir. Desligá-lo esconde as fotos de perfil
   e as de grupo juntas.
 - A exclusão é irreversível. O texto da tela diz isso antes do botão.
+
+## Adendo — ordem de locks (revisão Codex, #96)
+
+A exclusão trava primeiro as **participações** do grupo (`FOR UPDATE`, por
+id) e só depois a linha do grupo. É a mesma ordem da criação de trajeto, que
+trava as participações (`FOR SHARE`) antes de inserir com FK no grupo. A ordem
+inversa (grupo primeiro) causava deadlock e HTTP 500 quando as duas operações
+coincidiam.
+
+Antes de travar, o papel de OWNER é conferido sem lock, para que quem não é
+dono não trave nada. Depois de travar, papel, nome e bloqueios são conferidos
+de novo.
+
+Teste: oito rodadas concorrentes de criação de trajeto e exclusão. Sempre há
+um vencedor coerente: 201 com 409, ou 204 com 404; nunca 500. O teste falha
+na ordem antiga.

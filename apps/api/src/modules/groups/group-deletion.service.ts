@@ -1,4 +1,4 @@
-import { and, count, eq, exists, inArray, or } from "drizzle-orm";
+import { and, asc, count, eq, exists, inArray, or } from "drizzle-orm";
 import type { Database } from "../../infrastructure/database/client.js";
 import {
   emergencyAlerts,
@@ -128,10 +128,15 @@ export async function getGroupDeletionPreview(
  * trajeto que também está em outro grupo é preservado (gatilho do ADR 0021).
  * A trilha de auditoria fica, sem o vínculo ao grupo (SET NULL).
  *
- * Corrida e duplicidade: a linha do grupo é travada (`FOR UPDATE`) antes de
- * qualquer verificação. Um SOS, check-in ou trajeto criado ao mesmo tempo
- * espera esse lock (FK) e falha depois; um segundo pedido de exclusão espera e
- * recebe 404.
+ * Corrida, duplicidade e ordem de locks (Codex P2):
+ * 1. Papel conferido SEM lock primeiro (quem não é dono não trava nada).
+ * 2. Trava as PARTICIPAÇÕES do grupo (`FOR UPDATE`, por id) e SÓ DEPOIS a
+ *    linha do grupo — a mesma ordem da criação de trajeto, que trava as
+ *    participações (`FOR SHARE`) antes de inserir (FK no grupo). Assim não há
+ *    deadlock: um trajeto criado ao mesmo tempo termina antes (e a exclusão o
+ *    vê e responde 409) ou espera e falha por não haver mais participação.
+ * 3. Com tudo travado, papel, nome e bloqueios são conferidos de novo.
+ * Um segundo pedido de exclusão espera e recebe 404.
  */
 export async function deleteGroup(
   db: Database,
@@ -141,6 +146,13 @@ export async function deleteGroup(
   options: DomainActionOptions = {},
 ): Promise<void> {
   await db.transaction(async (tx) => {
+    await requireGroupRole(tx, groupId, userId, ["OWNER"]);
+    await tx
+      .select({ id: groupMemberships.id })
+      .from(groupMemberships)
+      .where(eq(groupMemberships.groupId, groupId))
+      .orderBy(asc(groupMemberships.id))
+      .for("update");
     const [group] = await tx
       .select({ id: trustedGroups.id, name: trustedGroups.name })
       .from(trustedGroups)
