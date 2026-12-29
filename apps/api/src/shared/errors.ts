@@ -30,6 +30,7 @@ export type ErrorCode =
   | "GROUP_NAME_INVALID"
   | "GROUP_DELETE_CONFIRMATION_MISMATCH"
   | "GROUP_DELETION_BLOCKED_BY_ACTIVE_RESOURCES"
+  | "CONCURRENT_UPDATE_CONFLICT"
   | "GROUP_PHOTO_NOT_FOUND"
   | "INSUFFICIENT_GROUP_ROLE"
   | "ALREADY_GROUP_MEMBER"
@@ -161,6 +162,13 @@ export const errors = {
       "GROUP_DELETE_CONFIRMATION_MISMATCH",
       400,
       "Digite o nome do grupo exatamente como aparece para confirmar a exclusão.",
+    ),
+  /** Duas operações colidiram no banco (deadlock/serialização): pode tentar de novo. */
+  concurrentUpdateConflict: () =>
+    new AppError(
+      "CONCURRENT_UPDATE_CONFLICT",
+      409,
+      "Outra alteração aconteceu ao mesmo tempo. Tente de novo.",
     ),
   groupDeletionBlockedByActiveResources: (details: unknown) =>
     new AppError(

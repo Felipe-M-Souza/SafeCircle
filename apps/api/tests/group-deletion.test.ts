@@ -6,6 +6,8 @@ import { authHeaders, registerUser, type TestUser } from "./helpers/auth.js";
 import { checkinAction, createCheckin } from "./helpers/checkins.js";
 import { addMember, createGroup, setRole } from "./helpers/groups.js";
 import { createJourney, journeyAction, postJourney } from "./helpers/journeys.js";
+import { postAlert } from "./helpers/alerts.js";
+import { dueIn, postCheckin } from "./helpers/checkins.js";
 import { drainOutbox } from "./helpers/outbox.js";
 import { createCleaner } from "./helpers/test-db.js";
 import { confirmationMatches } from "../src/modules/groups/group-deletion.service.js";
@@ -294,6 +296,70 @@ describe("DELETE /groups/:groupId", () => {
         // A transferência venceu: quem pediu a exclusão já não é dona.
         expect(transfer.statusCode).toBe(204);
         expect(deletion.statusCode).toBe(403);
+      }
+    }
+  });
+
+  it("Codex P2: aceitar convite AO MESMO TEMPO que excluir — sem deadlock nem 500", async () => {
+    const owner = await registerUser(app, { name: "Dona" });
+    const guest = await registerUser(app, { name: "Convidada" });
+    for (let round = 0; round < 10; round += 1) {
+      const name = `Convite ${round}`;
+      const groupId = await createGroup(app, owner, name);
+      const invitation = await app.inject({
+        method: "POST",
+        url: `/groups/${groupId}/invitations`,
+        headers: authHeaders(owner),
+        payload: { email: guest.email },
+      });
+      expect(invitation.statusCode).toBe(201);
+      const [accept, deletion] = await Promise.all([
+        app.inject({
+          method: "POST",
+          url: `/me/group-invitations/${invitation.json().id}/accept`,
+          headers: authHeaders(guest),
+        }),
+        del(owner, groupId, name),
+      ]);
+      expect(accept.statusCode, accept.payload).not.toBe(500);
+      expect(deletion.statusCode, deletion.payload).toBe(204);
+      // Aceitou antes (e foi removida junto) ou o convite já não existia.
+      expect([200, 404, 409]).toContain(accept.statusCode);
+      const [left] = await cleaner.sql<{ count: number }[]>`
+        SELECT count(*)::int AS count FROM group_memberships WHERE group_id = ${groupId}`;
+      expect(left?.count).toBe(0);
+    }
+  });
+
+  it("corrida com convite, SOS e check-in novos: resultado coerente, nunca 500", async () => {
+    const owner = await registerUser(app, { name: "Dona" });
+    const member = await registerUser(app, { name: "Membro" });
+    const stranger = await registerUser(app, { name: "Convidável" });
+    const creators = [
+      (groupId: string) =>
+        app.inject({
+          method: "POST",
+          url: `/groups/${groupId}/invitations`,
+          headers: authHeaders(owner),
+          payload: { email: stranger.email },
+        }),
+      (groupId: string) => postAlert(app, member, { groupId }),
+      (groupId: string) => postCheckin(app, member, { groupId, dueAt: dueIn(30) }),
+    ];
+    for (let round = 0; round < 12; round += 1) {
+      const name = `Criação ${round}`;
+      const groupId = await createGroup(app, owner, name);
+      await addMember(app, owner, groupId, member);
+      const create = creators[round % creators.length]!;
+      const [created, deletion] = await Promise.all([create(groupId), del(owner, groupId, name)]);
+      expect(created.statusCode, created.payload).not.toBe(500);
+      expect(deletion.statusCode, deletion.payload).not.toBe(500);
+      if (deletion.statusCode === 204) {
+        // Convite pode ter entrado antes e ido junto; SOS/check-in, não (bloqueariam).
+        expect(round % creators.length === 0 ? [201, 404] : [404]).toContain(created.statusCode);
+      } else {
+        expect(deletion.statusCode).toBe(409);
+        expect(created.statusCode).toBe(201);
       }
     }
   });

@@ -130,8 +130,9 @@ export async function getGroupDeletionPreview(
  *
  * Corrida, duplicidade e ordem de locks (Codex P2):
  * 1. Papel conferido SEM lock primeiro (quem não é dono não trava nada).
- * 2. Trava as PARTICIPAÇÕES do grupo (`FOR UPDATE`, por id) e SÓ DEPOIS a
- *    linha do grupo — a mesma ordem da criação de trajeto, que trava as
+ * 2. Trava as PARTICIPAÇÕES do grupo (`FOR UPDATE`, por id), depois os
+ *    CONVITES (aceitar trava o convite antes de inserir a participação) e SÓ
+ *    DEPOIS a linha do grupo — a mesma ordem da criação de trajeto, que trava as
  *    participações (`FOR SHARE`) antes de inserir (FK no grupo). Assim não há
  *    deadlock: um trajeto criado ao mesmo tempo termina antes (e a exclusão o
  *    vê e responde 409) ou espera e falha por não haver mais participação.
@@ -152,6 +153,14 @@ export async function deleteGroup(
       .from(groupMemberships)
       .where(eq(groupMemberships.groupId, groupId))
       .orderBy(asc(groupMemberships.id))
+      .for("update");
+    // Codex P2: convites também ANTES do grupo — aceitar um convite trava o
+    // convite e depois precisa do lock de FK no grupo (nova participação).
+    await tx
+      .select({ id: groupInvitations.id })
+      .from(groupInvitations)
+      .where(eq(groupInvitations.groupId, groupId))
+      .orderBy(asc(groupInvitations.id))
       .for("update");
     const [group] = await tx
       .select({ id: trustedGroups.id, name: trustedGroups.name })

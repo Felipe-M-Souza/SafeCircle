@@ -1047,6 +1047,7 @@ export const ptBR = {
     // Missão 05.03 — exclusão e foto do grupo
     GROUP_DELETE_CONFIRMATION_MISMATCH:
       "O nome digitado não confere com o nome do grupo. Confira e tente de novo.",
+    CONCURRENT_UPDATE_CONFLICT: "Outra alteração aconteceu ao mesmo tempo. Tente de novo.",
     GROUP_DELETION_BLOCKED_BY_ACTIVE_RESOURCES:
       "Há um alerta, check-in ou trajeto em andamento neste grupo. Aguarde o encerramento para excluir.",
     GROUP_PHOTO_NOT_FOUND: "Foto do grupo não encontrada.",
