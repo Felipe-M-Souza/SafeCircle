@@ -172,13 +172,16 @@ CASCADE`), e a prévia da exclusão informa `profilePhoto`. Cópias em backup
   (`GET /me/privacy/export`) em Base64, já sem metadados.
 - Prazos ainda não definidos estão marcados como **pendência** acima e
   consolidados em `retention-policy.md`.
-- **Limpeza periódica não agendada em produção** (constatado em 2026-12-28):
-  o projeto Railway não tem serviço de cron e `privacy:cleanup` não roda
-  sozinho. Havia dados além dos prazos (localização de trajetos com mais de
-  30 dias, trajetos finalizados com mais de 90 dias, sessões encerradas com
-  mais de 30 dias). A varredura de bateria (a cada minuto, dentro da API) não
-  depende do cron. A política de privacidade só pode afirmar a rotina
-  periódica depois que ela estiver agendada.
+- **Limpeza diária em produção**: até 2026-12-28 `privacy:cleanup` não
+  estava agendado e havia dados além dos prazos. Em 2026-12-29 foi criado o
+  serviço cron `privacy-cleanup` no Railway (`30 6 * * *` UTC; runbook em
+  `docs/operations/limpeza-retencao.md`). A primeira execução, depois de
+  backup validado e de simulação somente leitura aprovada pelo proprietário,
+  removeu: localização de 2 alertas encerrados (11 pontos, 2 sessões, 2
+  localizações iniciais), 3.704 pontos e 14 sessões de localização de
+  trajetos, 9 trajetos (com 9 vínculos de grupo), 4.143 eventos processados da
+  outbox, 11 sessões encerradas e 73 registros de refresh expirados. A
+  varredura de bateria (a cada minuto, dentro da API) não depende do cron.
 - **Prestadores**: hospedagem da API e do banco na Railway (região
   `us-west2`, Estados Unidos); push via Expo e Firebase Cloud Messaging; e-mail
   via Resend; site na Cloudflare; mapas pelo SDK do Google Maps no aparelho.
