@@ -190,6 +190,10 @@ jest.mock("react-native-maps", () => {
     coordinate?: unknown;
     title?: string;
     pinColor?: string;
+    /** Missão 05.03: marcador como bitmap pronto (`image`) e visibilidade. */
+    image?: unknown;
+    opacity?: number;
+    anchor?: unknown;
   }
   const Marker = React.forwardRef<unknown, MockMarkerProps>(function MockMarker(props, ref) {
     React.useImperativeHandle(ref, () => ({
@@ -205,6 +209,9 @@ jest.mock("react-native-maps", () => {
         coordinate: props.coordinate,
         title: props.title,
         pinColor: props.pinColor,
+        image: props.image,
+        opacity: props.opacity,
+        anchor: props.anchor,
       } as object,
       props.children,
     );

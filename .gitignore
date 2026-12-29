@@ -147,6 +147,8 @@ vite.config.ts.timestamp-*
 apps/mobile/expo-env.d.ts
 apps/**/dist/
 apps/**/.expo/
+# Saída de compilação dos módulos nativos locais (Expo Modules)
+apps/mobile/modules/*/android/build/
 
 
 # Credenciais de assinatura/EAS baixadas localmente — nunca versionar
