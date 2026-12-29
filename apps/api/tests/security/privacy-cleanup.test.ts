@@ -1,14 +1,21 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { createTestApp } from "../helpers/app.js";
-import { createCleaner } from "../helpers/test-db.js";
+import postgres from "postgres";
+import { createCleaner, getTestDatabaseUrl } from "../helpers/test-db.js";
 import { registerUser, sessionIdOf, type TestUser } from "../helpers/auth.js";
 import { addMember, createGroup } from "../helpers/groups.js";
 import { createAlert, SYNTHETIC_LOCATION } from "../helpers/alerts.js";
 import { checkinAction, createCheckin } from "../helpers/checkins.js";
 import { createJourney, journeyAction } from "../helpers/journeys.js";
 import { drainOutbox } from "../helpers/outbox.js";
-import { CLEANUP_STEPS, runPrivacyCleanup } from "../../src/scripts/privacy-cleanup.js";
+import {
+  CLEANUP_STEPS,
+  PRIVACY_CLEANUP_LOCK,
+  previewPrivacyCleanup,
+  runPrivacyCleanup,
+  withCleanupLock,
+} from "../../src/scripts/privacy-cleanup.js";
 import type { Database } from "../../src/infrastructure/database/client.js";
 
 /**
@@ -69,6 +76,11 @@ describe("pnpm privacy:cleanup", () => {
     await cleaner.sql`UPDATE safe_journeys SET arrived_at = now() - interval '100 days', updated_at = now() - interval '100 days' WHERE id = ${oldJourney.id}`;
     const activeJourney = await createJourney(app, member, groupId);
 
+    // Trajeto atrasado (OVERDUE) há 100 dias: sai na etapa de trajetos e o vínculo
+    // com o grupo vai junto por cascata.
+    const overdueJourney = await createJourney(app, owner, groupId);
+    await cleaner.sql`UPDATE safe_journeys SET status = 'OVERDUE', overdue_at = now() - interval '100 days', updated_at = now() - interval '100 days' WHERE id = ${overdueJourney.id}`;
+
     // --- Autenticação: sessão revogada há 40 dias, histórico expirado, sessão ativa ---
     const login = await app.inject({
       method: "POST",
@@ -109,14 +121,45 @@ describe("pnpm privacy:cleanup", () => {
     `;
     await cleaner.sql`UPDATE outbox_events SET dead_lettered_at = now() - interval '100 days' WHERE status = 'DEAD'`;
 
+    const now = new Date();
+    const tables = [
+      "emergency_alerts",
+      "alert_locations",
+      "safety_checkins",
+      "safe_journeys",
+      "safe_journey_groups",
+      "audit_events",
+      "outbox_events",
+      "auth_sessions",
+      "auth_refresh_token_history",
+    ];
+    const snapshot = async (): Promise<number[]> =>
+      Promise.all(tables.map((table) => count(table)));
+    const inFlight = await count("outbox_events", "status IN ('PENDING', 'PROCESSING')");
+    const before = await snapshot();
+    const preview = await previewPrivacyCleanup(cleaner.sql, now);
+    // Simulação somente leitura: nada muda.
+    expect(await snapshot()).toEqual(before);
+    expect(preview.preserved).toMatchObject({
+      alertsActive: 1,
+      checkinsActive: 1,
+      journeysActive: 1,
+      outboxPendingOrProcessing: inFlight,
+    });
+    expect(preview.cascade.journeyGroupLinks).toBe(2);
+
     const report = await runPrivacyCleanup(
       app.db,
-      new Date(),
+      now,
       () => {},
       () => {},
     );
     expect(report.failures).toEqual([]);
     expect(report.results.map((r) => r.step)).toEqual(CLEANUP_STEPS.map((s) => s.name));
+    // A simulação conta exatamente o que a execução remove, etapa por etapa.
+    expect(report.results).toEqual(preview.results);
+    expect(await count("safe_journeys", `id = '${overdueJourney.id}'`)).toBe(0);
+    expect(await count("safe_journey_groups", `journey_id = '${overdueJourney.id}'`)).toBe(0);
 
     // Removidos: só os expirados.
     expect(await count("emergency_alerts", `id = '${oldAlert.id}'`)).toBe(1); // o alerta fica; a localização vai
@@ -145,6 +188,36 @@ describe("pnpm privacy:cleanup", () => {
     expect(summary).not.toMatch(new RegExp(`${SYNTHETIC_LOCATION.latitude}\\b`));
     for (const result of report.results) {
       for (const value of Object.values(result.removed)) expect(typeof value).toBe("number");
+    }
+  });
+
+  it("a simulação roda em transação somente leitura", async () => {
+    await expect(
+      cleaner.sql.begin("read only", async (tx) => tx`DELETE FROM audit_events`),
+    ).rejects.toThrow(/read-only/);
+  });
+
+  it("execuções concorrentes: quem não obtém o lock não executa", async () => {
+    // Pool próprio: o do `cleaner` tem uma conexão só e o lock exige uma reservada.
+    const pool = postgres(getTestDatabaseUrl(), { max: 3 });
+    const holder = await pool.reserve();
+    try {
+      await holder`SELECT pg_advisory_lock(hashtext(${PRIVACY_CLEANUP_LOCK}))`;
+      let ran = false;
+      const blocked = await withCleanupLock(pool, async () => {
+        ran = true;
+      });
+      expect(blocked).toEqual({ acquired: false });
+      expect(ran).toBe(false);
+      await holder`SELECT pg_advisory_unlock(hashtext(${PRIVACY_CLEANUP_LOCK}))`;
+      holder.release();
+      // Liberado o lock, a próxima execução roda — e devolve o lock ao terminar.
+      const free = await withCleanupLock(pool, async () => 42);
+      expect(free).toEqual({ acquired: true, value: 42 });
+      const again = await withCleanupLock(pool, async () => "ok");
+      expect(again).toEqual({ acquired: true, value: "ok" });
+    } finally {
+      await pool.end({ timeout: 5 });
     }
   });
 

@@ -13,7 +13,7 @@ import {
   batteryBand,
   validateDeviceStatusParams,
 } from "../src/modules/device-status/device-status.config.js";
-import { runPrivacyCleanup } from "../src/scripts/privacy-cleanup.js";
+import { previewPrivacyCleanup, runPrivacyCleanup } from "../src/scripts/privacy-cleanup.js";
 
 /**
  * Status de bateria e conectividade (ADR 0020) — integração com PostgreSQL
@@ -592,13 +592,21 @@ describe("Desatualização e retenção (relógio simulado)", () => {
 
     // Cleanup consolidado: registro encerrado há mais de 30 dias é removido.
     await closeAlert(owner, alertId);
+    const later = new Date(Date.now() + 31 * 24 * 60 * 60 * 1000);
+    const preview = await previewPrivacyCleanup(cleaner.sql, later);
+    expect(preview.results.find((r) => r.step === "status_aparelho")?.removed).toEqual({
+      samplesExpired: 0,
+      stoppedDeleted: 1,
+    });
     const report = await runPrivacyCleanup(
       app.db,
-      new Date(Date.now() + 31 * 24 * 60 * 60 * 1000),
+      later,
       () => undefined,
       () => undefined,
     );
     expect(report.failures).toEqual([]);
+    // A simulação conta exatamente o que a execução remove.
+    expect(report.results).toEqual(preview.results);
     expect(await rowsFor(alertId)).toEqual([]);
   });
 });
