@@ -7,6 +7,8 @@ import { TextField } from "../../components/TextField";
 import { strings, translateApiError } from "../../i18n/pt-BR";
 import { ApiError, type GroupDeletionPreview } from "../../lib/api";
 import type { Nav } from "../../navigation/types";
+import type { RealtimeEvent } from "../../realtime/events";
+import { useRealtimeEvents } from "../../realtime/RealtimeProvider";
 import { groupPhotoStore } from "../../profile-photo/ProfilePhotoStore";
 import { colors } from "../../theme/colors";
 
@@ -38,6 +40,7 @@ export function DeleteGroupScreen({
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [forbidden, setForbidden] = useState(false);
+  const [rechecking, setRechecking] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -52,6 +55,27 @@ export function DeleteGroupScreen({
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Codex P2: o bloqueio acaba quando o SOS, o check-in ou o trajeto do grupo
+  // encerra. Eventos do grupo (só IDs) e a reconexão revalidam o resumo; o
+  // botão "Verificar de novo" cobre o resto. O servidor confere tudo de novo.
+  const onEvent = useCallback(
+    (event: RealtimeEvent) => {
+      if (event.data.groupId === groupId) void load();
+    },
+    [groupId, load],
+  );
+  const onResync = useCallback(() => void load(), [load]);
+  useRealtimeEvents(onEvent, onResync);
+
+  async function recheck() {
+    setRechecking(true);
+    try {
+      await load();
+    } finally {
+      setRechecking(false);
+    }
+  }
 
   async function submit() {
     if (deleting || !confirmationMatches(groupName, typed)) return;
@@ -102,6 +126,13 @@ export function DeleteGroupScreen({
               <Text style={styles.body}>
                 {t.blocked(preview.active.alerts, preview.active.checkins, preview.active.journeys)}
               </Text>
+              <PrimaryButton
+                label={rechecking ? t.rechecking : t.recheck}
+                onPress={() => void recheck()}
+                loading={rechecking}
+                disabled={rechecking}
+                testID="delete-group-recheck"
+              />
             </View>
           ) : (
             <>

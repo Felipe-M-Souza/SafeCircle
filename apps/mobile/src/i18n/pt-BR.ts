@@ -831,6 +831,8 @@ export const ptBR = {
       ]
         .filter(Boolean)
         .join(", ") + ". Aguarde o encerramento e tente de novo.",
+    recheck: "Verificar de novo",
+    rechecking: "Verificando…",
     typeNameLabel: "Para confirmar, digite o nome do grupo",
     submit: "Excluir grupo definitivamente",
     deleting: "Excluindo…",

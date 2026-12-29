@@ -220,6 +220,55 @@ describe("exclusão do grupo", () => {
     expect(screen.queryByTestId("delete-group-submit")).not.toBeOnTheScreen();
   });
 
+  it("Codex P2: bloqueio acaba → 'Verificar de novo' ou evento do grupo liberam a exclusão", async () => {
+    const blocked = {
+      memberCount: 2,
+      pendingInvitations: 0,
+      active: { alerts: 0, checkins: 0, journeys: 1 },
+      canDelete: false,
+    };
+    const free = { ...blocked, active: { alerts: 0, checkins: 0, journeys: 0 }, canDelete: true };
+    const preview = jest
+      .fn()
+      .mockResolvedValueOnce(blocked)
+      .mockResolvedValueOnce(blocked)
+      .mockResolvedValue(free);
+    const api = createMockApi({ getGroupDeletionPreview: preview });
+    const realtime = createMockRealtime();
+    await renderWithAuth(
+      <DeleteGroupScreen nav={createMockNav()} groupId="group-1" groupName="Família Teste" />,
+      { api, realtime },
+    );
+    expect(await screen.findByTestId("delete-group-blocked")).toBeOnTheScreen();
+    // Botão manual: ainda bloqueado.
+    await fireEvent.press(screen.getByTestId("delete-group-recheck"));
+    await waitFor(() => expect(preview).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId("delete-group-blocked")).toBeOnTheScreen();
+    // Evento de outro grupo: ignorado.
+    await act(async () =>
+      realtime.emit({
+        version: 1,
+        type: "JOURNEY_ARRIVED",
+        eventId: "evt-x",
+        occurredAt: "2026-12-29T12:00:00.000Z",
+        data: { journeyId: "j-x", groupId: "group-outro", userId: "u-2" },
+      } as never),
+    );
+    expect(preview).toHaveBeenCalledTimes(2);
+    // Trajeto do grupo chegou: revalida e libera.
+    await act(async () =>
+      realtime.emit({
+        version: 1,
+        type: "JOURNEY_ARRIVED",
+        eventId: "evt-y",
+        occurredAt: "2026-12-29T12:00:01.000Z",
+        data: { journeyId: "j-1", groupId: "group-1", userId: "u-2" },
+      } as never),
+    );
+    expect(await screen.findByTestId("delete-group-submit")).toBeOnTheScreen();
+    expect(screen.queryByTestId("delete-group-blocked")).not.toBeOnTheScreen();
+  });
+
   it("corrida: SOS começou entre a tela e o envio → erro honesto e resumo recarregado", async () => {
     const preview = jest
       .fn()
