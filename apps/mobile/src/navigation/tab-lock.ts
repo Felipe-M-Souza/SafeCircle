@@ -11,3 +11,14 @@ export const TabLockContext = createContext<(locked: boolean) => void>(() => und
 export function useTabLock(): (locked: boolean) => void {
   return useContext(TabLockContext);
 }
+
+/**
+ * Estado da trava, para telas-raiz que também navegam (ex.: avatar e atalhos
+ * da Início): enquanto o SOS está em andamento elas ficam desabilitadas, como
+ * a barra inferior.
+ */
+export const TabLockStateContext = createContext(false);
+
+export function useTabsLocked(): boolean {
+  return useContext(TabLockStateContext);
+}

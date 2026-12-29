@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { colors } from "../theme/colors";
 import { MIN_TOUCH, radius, spacing, toneColors, type Tone } from "../theme/tokens";
+import { useTabsLocked } from "../navigation/tab-lock";
 import { Icon, type IconName } from "./ui/Icon";
 
 interface OngoingRowProps {
@@ -28,9 +29,13 @@ export function OngoingRow({
   testID,
 }: OngoingRowProps): React.JSX.Element {
   const { fg, bg } = toneColors[tone];
+  // SOS em andamento: navegar desmontaria o painel que acompanha o envio.
+  const locked = useTabsLocked();
   return (
     <Pressable
       onPress={onPress}
+      disabled={locked}
+      accessibilityState={{ disabled: locked }}
       accessibilityRole="button"
       accessibilityLabel={`${kind}: ${status}. ${detail}`}
       testID={testID}

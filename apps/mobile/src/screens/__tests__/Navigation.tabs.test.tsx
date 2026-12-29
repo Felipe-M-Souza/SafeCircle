@@ -1,13 +1,20 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { Linking } from "react-native";
 import { AuthenticatedApp } from "../AuthenticatedApp";
+import { AuthenticatedHomeScreen } from "../AuthenticatedHomeScreen";
 import { ActivitiesScreen } from "../activities/ActivitiesScreen";
+import { SosCenterScreen } from "../sos/SosCenterScreen";
 import { ProfileScreen } from "../profile/ProfileScreen";
 import { BottomTabBar } from "../../components/BottomTabBar";
 import { DEFAULT_HOLD_DURATION_MS } from "../../components/HoldToActivateButton";
 import type { GroupSummary, MyInvitation } from "../../lib/api";
 import { PRIVACY_POLICY_URL } from "../../config";
-import { createMockApi, createMockNav, renderWithAuth } from "../../test-utils/renderWithAuth";
+import {
+  createMockApi,
+  createMockNav,
+  makeAlert,
+  renderWithAuth,
+} from "../../test-utils/renderWithAuth";
 
 jest.mock("../../lib/location", () => ({
   captureInitialLocation: jest.fn(async () => null),
@@ -155,6 +162,60 @@ describe("Perfil", () => {
       expect(mailto).not.toMatch(/Felipe|example\.com/i);
     } finally {
       openURL.mockRestore();
+    }
+  });
+});
+
+describe("Revisão do PR #91", () => {
+  it("Central de SOS não mostra o próprio SOS discreto com visual de emergência", async () => {
+    const own = makeAlert({ id: "alert-own", activationMode: "DISCREET" });
+    const other = makeAlert({
+      id: "alert-other",
+      createdBy: { id: "user-2", name: "Bruno" },
+      activationMode: null,
+    });
+    const api = createMockApi({
+      listGroups: jest.fn(async () => [familia]),
+      listAlerts: jest.fn(async () => [own, other]),
+    });
+    await renderWithAuth(<SosCenterScreen nav={createMockNav()} />, { api });
+    expect(await screen.findByText(/Bruno/)).toBeOnTheScreen();
+    expect(screen.queryByTestId("alert-discreet-tag-alert-own")).not.toBeOnTheScreen();
+    expect(screen.queryByText(/🚨 Felipe/)).not.toBeOnTheScreen();
+  });
+
+  it("falha ao carregar 'Em andamento' mostra o erro, nunca 'nada em andamento'", async () => {
+    const api = createMockApi({
+      listGroups: jest.fn(async () => [familia]),
+      listMyJourneys: jest.fn(async () => {
+        throw new Error("offline");
+      }),
+    });
+    await renderWithAuth(<AuthenticatedHomeScreen nav={createMockNav()} />, { api });
+    expect(await screen.findByTestId("journeys-ongoing-error")).toBeOnTheScreen();
+    expect(screen.queryByTestId("home-nothing-ongoing")).not.toBeOnTheScreen();
+  });
+
+  it("durante o envio do SOS, avatar e atalhos da Início não navegam", async () => {
+    jest.useFakeTimers();
+    try {
+      const api = createMockApi({
+        listGroups: jest.fn(async () => [familia]),
+        createAlert: jest.fn(() => new Promise(() => undefined)),
+      });
+      await renderWithAuth(<AuthenticatedApp />, { api });
+      await fireEvent(await screen.findByTestId("sos-button"), "pressIn");
+      await act(async () => {
+        jest.advanceTimersByTime(DEFAULT_HOLD_DURATION_MS);
+      });
+      await waitFor(() => expect(api.createAlert).toHaveBeenCalledTimes(1));
+      for (const id of ["home-profile-avatar", "home-quick-journey", "home-see-activities"]) {
+        expect(screen.getByTestId(id).props.accessibilityState).toMatchObject({ disabled: true });
+        await fireEvent.press(screen.getByTestId(id));
+      }
+      expect(screen.getByTestId("sos-button")).toBeOnTheScreen();
+    } finally {
+      jest.useRealTimers();
     }
   });
 });

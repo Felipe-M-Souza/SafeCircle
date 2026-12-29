@@ -48,7 +48,8 @@ export function JourneysHomeSection({
 }: {
   nav: Nav;
   /** Avisa se há trajeto em andamento (estado vazio da Início). */
-  onHasCurrentChange?: (hasCurrent: boolean) => void;
+  /** `null` = estado desconhecido (falha ao carregar): a Início não pode afirmar "nada em andamento". */
+  onHasCurrentChange?: (hasCurrent: boolean | null) => void;
   /**
    * `compact` (Início): só uma linha quando há trajeto em andamento, sem
    * ações. A carga continua igual — inclusive a parada local de GPS/bateria
@@ -123,8 +124,10 @@ export function JourneysHomeSection({
   useDeadlineResync(deadlineReached && current ? current.id : null, load);
   const hasCurrent = current !== null;
   useEffect(() => {
-    if (journeys !== null) onHasCurrentChange?.(hasCurrent);
-  }, [journeys, hasCurrent, onHasCurrentChange]);
+    if (journeys === null) return;
+    // Falha sem nada carregado: estado desconhecido, nunca "vazio" autoritativo.
+    onHasCurrentChange?.(!hasCurrent && error ? null : hasCurrent);
+  }, [journeys, hasCurrent, error, onHasCurrentChange]);
 
   // ADR 0020: trajeto encerrado no servidor — a bateria para na hora, sem
   // esperar o evento do realtime.
@@ -148,7 +151,13 @@ export function JourneysHomeSection({
   }
 
   if (variant === "compact") {
-    if (!current) return null;
+    if (!current) {
+      return error ? (
+        <Text style={styles.error} accessibilityRole="alert" testID="journeys-ongoing-error">
+          {error}
+        </Text>
+      ) : null;
+    }
     const late = current.status === "OVERDUE" || deadlineReached;
     const destination = current.destinationLabel
       ? t.destination(current.destinationLabel)

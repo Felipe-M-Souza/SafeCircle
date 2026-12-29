@@ -29,7 +29,8 @@ export function CheckinsHomeSection({
 }: {
   nav: Nav;
   /** Avisa se há check-in em andamento (estado vazio da Início). */
-  onHasCurrentChange?: (hasCurrent: boolean) => void;
+  /** `null` = estado desconhecido (falha ao carregar): a Início não pode afirmar "nada em andamento". */
+  onHasCurrentChange?: (hasCurrent: boolean | null) => void;
   /**
    * `compact` (Início): só uma linha quando há check-in em andamento, sem
    * ações; a carga, o resync do prazo e o realtime são os mesmos.
@@ -82,8 +83,10 @@ export function CheckinsHomeSection({
   useDeadlineResync(deadlineReached && current ? current.id : null, load);
   const hasCurrent = current !== null;
   useEffect(() => {
-    if (checkins !== null) onHasCurrentChange?.(hasCurrent);
-  }, [checkins, hasCurrent, onHasCurrentChange]);
+    if (checkins === null) return;
+    // Falha sem nada carregado: estado desconhecido, nunca "vazio" autoritativo.
+    onHasCurrentChange?.(!hasCurrent && error ? null : hasCurrent);
+  }, [checkins, hasCurrent, error, onHasCurrentChange]);
 
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
@@ -102,7 +105,13 @@ export function CheckinsHomeSection({
   }
 
   if (variant === "compact") {
-    if (!current) return null;
+    if (!current) {
+      return error ? (
+        <Text style={styles.error} accessibilityRole="alert" testID="checkins-ongoing-error">
+          {error}
+        </Text>
+      ) : null;
+    }
     const late = current.status === "OVERDUE" || deadlineReached;
     return (
       <OngoingRow

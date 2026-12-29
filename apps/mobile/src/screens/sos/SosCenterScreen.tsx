@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ActivityIndicator, StyleSheet, Text } from "react-native";
+import { useAuth } from "../../auth/AuthContext";
 import { ActiveAlertItem, useActiveAlerts } from "../../components/ActiveAlertsList";
 import { SosPanel } from "../../components/SosPanel";
 import { ErrorText, SectionHeader } from "../../components/ui/primitives";
@@ -19,7 +20,15 @@ import type { Nav } from "../../navigation/types";
 export function SosCenterScreen({ nav }: { nav: Nav }): React.JSX.Element {
   const t = strings.sosCenter;
   const realtime = useRealtime();
-  const { alerts, error, reload } = useActiveAlerts();
+  const { alerts: allAlerts, error, reload } = useActiveAlerts();
+  const { user } = useAuth();
+  // SOS discreto (ADR 0018): o alerta do próprio usuário NUNCA aparece aqui com
+  // o visual de emergência — esta é a tela onde ele acabou de acionar. O acesso
+  // continua pelo cartão neutro do SosPanel.
+  const alerts =
+    allAlerts?.filter(
+      (alert) => !(alert.activationMode === "DISCREET" && alert.createdBy.id === user?.id),
+    ) ?? null;
   const [refreshing, setRefreshing] = useState(false);
 
   async function handleRefresh() {

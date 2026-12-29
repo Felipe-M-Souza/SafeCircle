@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { isTabRoot, type Nav, type Screen, type TabRoot } from "../navigation/types";
-import { TabLockContext } from "../navigation/tab-lock";
+import { TabLockContext, TabLockStateContext } from "../navigation/tab-lock";
 import { BottomTabBar } from "../components/BottomTabBar";
 import { colors } from "../theme/colors";
 import type { RealtimeEvent } from "../realtime/events";
@@ -152,15 +152,17 @@ export function AuthenticatedApp(): React.JSX.Element {
   if (!atTabRoot) return screen;
   return (
     <TabLockContext.Provider value={setTabsLocked}>
-      <View style={styles.root}>
-        <View style={styles.content}>{screen}</View>
-        <BottomTabBar
-          active={current.name as TabRoot}
-          onSelect={selectTab}
-          pendingInvitations={pendingInvitations}
-          disabled={tabsLocked}
-        />
-      </View>
+      <TabLockStateContext.Provider value={tabsLocked}>
+        <View style={styles.root}>
+          <View style={styles.content}>{screen}</View>
+          <BottomTabBar
+            active={current.name as TabRoot}
+            onSelect={selectTab}
+            pendingInvitations={pendingInvitations}
+            disabled={tabsLocked}
+          />
+        </View>
+      </TabLockStateContext.Provider>
     </TabLockContext.Provider>
   );
 }

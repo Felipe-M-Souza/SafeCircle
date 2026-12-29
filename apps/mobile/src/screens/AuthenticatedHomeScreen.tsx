@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Avatar } from "../components/Avatar";
 import { BrandLogo } from "../components/BrandLogo";
+import { useTabsLocked } from "../navigation/tab-lock";
 import { useAuth } from "../auth/AuthContext";
 import { CheckinsHomeSection } from "../components/CheckinsHomeSection";
 import { JourneysHomeSection } from "../components/JourneysHomeSection";
@@ -30,11 +31,16 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
   // `null` até a primeira leitura: o estado vazio só aparece com certeza.
   const [hasJourney, setHasJourney] = useState<boolean | null>(null);
   const [hasCheckin, setHasCheckin] = useState<boolean | null>(null);
+  // Enquanto o SOS é enviado (ou o discreto conta), nada aqui navega: sair da
+  // Início desmontaria o SosPanel e perderia o erro/nova tentativa do envio.
+  const locked = useTabsLocked();
 
   const greeting = (
     <Pressable
       style={styles.greetingRow}
       onPress={() => nav.navigate({ name: "profile" })}
+      disabled={locked}
+      accessibilityState={{ disabled: locked }}
       accessibilityRole="button"
       accessibilityHint={strings.authenticatedHome.myProfile}
       testID="home-profile-avatar"
@@ -69,6 +75,7 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
           label={t.newJourney}
           hint={t.newJourneyHint}
           onPress={() => nav.navigate({ name: "newJourney" })}
+          disabled={locked}
           testID="home-quick-journey"
         />
         <QuickAction
@@ -76,6 +83,7 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
           label={t.newCheckin}
           hint={t.newCheckinHint}
           onPress={() => nav.navigate({ name: "newCheckin" })}
+          disabled={locked}
           testID="home-quick-checkin"
         />
       </View>
@@ -85,6 +93,8 @@ export function AuthenticatedHomeScreen({ nav }: { nav: Nav }): React.JSX.Elemen
         action={
           <Pressable
             onPress={() => nav.navigate({ name: "activities" })}
+            disabled={locked}
+            accessibilityState={{ disabled: locked }}
             accessibilityRole="button"
             hitSlop={10}
             testID="home-see-activities"
@@ -114,16 +124,20 @@ function QuickAction({
   hint,
   onPress,
   testID,
+  disabled,
 }: {
   icon: IconName;
   label: string;
   hint: string;
   onPress: () => void;
   testID: string;
+  disabled: boolean;
 }): React.JSX.Element {
   return (
     <Pressable
       onPress={onPress}
+      disabled={disabled}
+      accessibilityState={{ disabled }}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={hint}
