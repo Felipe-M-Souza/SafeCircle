@@ -79,6 +79,8 @@ export class ProfilePhotoStore {
   private readonly queue: Array<() => void> = [];
   private active = 0;
   private readonly listeners = new Map<string, Set<Listener>>();
+  /** Avisados de QUALQUER mudança de foto (ex.: cache dos marcadores do mapa). */
+  private readonly changeListeners = new Set<(userId: string) => void>();
 
   constructor(private readonly now: () => number = () => Date.now()) {}
 
@@ -259,6 +261,17 @@ export class ProfilePhotoStore {
     };
   }
 
+  /**
+   * Toda mudança na foto de qualquer pessoa (troca, remoção, perda de acesso,
+   * expiração, logout). Usado para tirar da memória cópias derivadas da foto.
+   */
+  subscribeAll(listener: (userId: string) => void): () => void {
+    this.changeListeners.add(listener);
+    return () => {
+      this.changeListeners.delete(listener);
+    };
+  }
+
   subscribeCapabilities(listener: Listener): () => void {
     return this.subscribe(CAPABILITIES_KEY, listener);
   }
@@ -279,6 +292,9 @@ export class ProfilePhotoStore {
 
   private notify(key: string): void {
     this.armExpiry();
+    if (key !== CAPABILITIES_KEY) {
+      for (const listener of [...this.changeListeners]) listener(key);
+    }
     const set = this.listeners.get(key);
     if (!set) return;
     for (const listener of [...set]) listener();
