@@ -1,4 +1,5 @@
 import * as Location from "expo-location";
+import { noteServerDate, resetServerClock } from "../../lib/server-clock";
 import * as TaskManager from "expo-task-manager";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import * as Maps from "react-native-maps";
@@ -224,5 +225,77 @@ describe("JourneyLiveLocationSection", () => {
     expect(map.cameraCalls.every((call) => call.applied)).toBe(true);
     expect(map.camera).toMatchObject({ latitude: -23.55, longitude: -46.63 });
     await act(async () => stopAllLiveLocation({ notifyBackend: false }));
+  });
+
+  it("Codex P2: ponto do próprio aparelho usa o relógio local (servidor 5 min à frente não o deixa 'desatualizado')", async () => {
+    noteServerDate(new Date(Date.now() + 5 * 60_000).toUTCString());
+    try {
+      let status: LiveLocationState["status"] = "INACTIVE";
+      const api = createMockApi({
+        // A API ainda não devolveu o ponto novo: o que aparece é o do aparelho.
+        getJourneyLiveLocation: jest.fn(async () => liveState(status, null)),
+        getJourneyLiveLocationHistory: jest.fn(async () => ({
+          sessionId: status === "INACTIVE" ? null : "session-1",
+          points: [],
+        })),
+        startJourneyLiveLocation: jest.fn(async () => {
+          status = "ACTIVE";
+          return {
+            sessionId: "session-1",
+            status: "ACTIVE" as const,
+            startedAt: NOW.toISOString(),
+            stoppedAt: null,
+          };
+        }),
+        sendJourneyLiveLocation: jest.fn(async (_id: string, input) => ({
+          sessionId: "session-1",
+          point: { ...point(0), latitude: input.latitude, longitude: input.longitude },
+        })),
+      });
+      await renderWithAuth(
+        <JourneyLiveLocationSection
+          journey={journey({ user: { id: testUser.id, name: testUser.name } })}
+          isOwner
+        />,
+        { api },
+      );
+      await fireEvent.press(await screen.findByText("ATIVAR LOCALIZAÇÃO AO VIVO"));
+      await screen.findByText("Obtendo localização…");
+      const handler = (
+        TaskManager as unknown as {
+          __getTask: (
+            name: string,
+          ) => (body: { data?: { locations?: Location.LocationObject[] } }) => Promise<void>;
+        }
+      ).__getTask(LIVE_LOCATION_TASK);
+      await act(async () =>
+        handler({
+          data: {
+            locations: [
+              {
+                coords: {
+                  latitude: -23.55,
+                  longitude: -46.63,
+                  accuracy: 9,
+                  altitude: null,
+                  heading: null,
+                  speed: null,
+                  altitudeAccuracy: null,
+                },
+                timestamp: Date.now(),
+              } as Location.LocationObject,
+            ],
+          },
+        }),
+      );
+      await expectLiveLocationMarkerVisible();
+      expect(screen.getByTestId("journey-metric-last-update-value")).toHaveTextContent(
+        /há [0-5] s/,
+      );
+      expect(screen.queryByText("Sem atualização recente")).not.toBeOnTheScreen();
+      await act(async () => stopAllLiveLocation({ notifyBackend: false }));
+    } finally {
+      resetServerClock();
+    }
   });
 });

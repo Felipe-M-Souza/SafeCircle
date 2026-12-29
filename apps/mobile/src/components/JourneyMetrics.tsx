@@ -24,7 +24,13 @@ interface JourneyMetricsProps {
   /** Distância percorrida da rota (servidor); `null` = indisponível. */
   /** `partial`: trajeto muito longo, a rota mostra só a parte mais recente. */
   distance: { meters: number; approximate: boolean; partial?: boolean } | null;
+  /** "Agora" no relógio do servidor (tempo de trajeto: `startedAt` é do servidor). */
   now: number;
+  /**
+   * "Agora" no MESMO relógio dos horários do último ponto (idade da leitura).
+   * Ponto do próprio aparelho → relógio local; ponto vindo da API → servidor.
+   */
+  pointNow?: number;
   /** Dono do trajeto (mostra o aviso para não usar o celular dirigindo). */
   isOwner: boolean;
 }
@@ -59,10 +65,11 @@ export function JourneyMetrics({
   secondsSinceUpdate,
   distance,
   now,
+  pointNow,
   isOwner,
 }: JourneyMetricsProps): React.JSX.Element {
   const m = strings.journeys.metrics;
-  const speed = estimateSpeed(latest, recent, stale, now);
+  const speed = estimateSpeed(latest, recent, stale, pointNow ?? now);
   const heading = estimateHeading(latest, speed);
   const speedApprox = speed.kind !== "unknown" && speed.imprecise;
   const running = journey.status === "ACTIVE" || journey.status === "OVERDUE";

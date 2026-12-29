@@ -92,7 +92,12 @@ export function JourneyLiveLocationSection({
   // tempo de trajeto nem o "desatualizado" (Codex P2; mesmo ajuste do
   // contador de prazo em JourneyDetailsScreen).
   const clockNow = serverNow(now);
-  const stale = latest ? isStale(latest.receivedAt, clockNow) : false;
+  // Exceção (Codex P2): o ponto do PRÓPRIO aparelho, recém-enviado, tem
+  // horários do relógio local (`sentAt`/captura). Compará-lo com o relógio do
+  // servidor somaria a diferença à idade dele; usa o relógio local.
+  const latestIsOwn = latest !== null && latest === ownPoint;
+  const pointNow = latestIsOwn ? now : clockNow;
+  const stale = latest ? isStale(latest.receivedAt, pointNow) : false;
   const serverStatus = view.state?.status ?? "INACTIVE";
   // Trajeto Seguro 2.0: rota percorrida e distância (recalculadas a cada ponto
   // novo, no máximo a cada 30 s). API anterior → trilha recente de sempre.
@@ -210,7 +215,7 @@ export function JourneyLiveLocationSection({
             latest={latest}
             recent={view.history?.points ?? []}
             stale={stale}
-            secondsSinceUpdate={latest ? secondsSince(latest.receivedAt, clockNow) : null}
+            secondsSinceUpdate={latest ? secondsSince(latest.receivedAt, pointNow) : null}
             distance={
               route
                 ? {
@@ -221,6 +226,7 @@ export function JourneyLiveLocationSection({
                 : null
             }
             now={clockNow}
+            pointNow={pointNow}
             isOwner={isOwner}
           />
           <MapStatusStrip
