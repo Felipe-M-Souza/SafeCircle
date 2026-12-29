@@ -309,9 +309,13 @@ export async function previewPrivacyCleanup(
       sessionRefreshHistory: await one(tx`
         SELECT count(*)::int AS n FROM auth_refresh_token_history
          WHERE session_id IN (${sessionsExpired}) AND expires_at >= ${nowIso}::timestamptz`),
-      deviceStatusSessionUnlinked: await one(
-        tx`SELECT count(*)::int AS n FROM activity_device_status WHERE source_session_id IN (${sessionsExpired})`,
-      ),
+      // `autenticacao` roda por último: linhas que `trajetos` (cascata) ou
+      // `status_aparelho` já removeram não chegam a ser desvinculadas.
+      deviceStatusSessionUnlinked: await one(tx`
+        SELECT count(*)::int AS n FROM activity_device_status
+         WHERE source_session_id IN (${sessionsExpired})
+           AND (journey_id IS NULL OR journey_id NOT IN (${journeysExpired}))
+           AND NOT (status = 'STOPPED' AND stopped_at IS NOT NULL AND stopped_at < ${stopped}::timestamptz)`),
     };
 
     const preserved: CleanupPreview["preserved"] = {
