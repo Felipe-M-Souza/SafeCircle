@@ -158,6 +158,31 @@ describe("buildJourneyRoute (puro)", () => {
     expect(drawn.at(-1)!.capturedAt).toBe(points.at(-1)!.capturedAt.toISOString());
     expect(route.pointCount).toBe(5000);
   });
+
+  it("Codex P2: muitos trechos (300 × 2 pontos, separados por falhas) respeitam o limite global", () => {
+    const points: RouteSourcePoint[] = [];
+    for (let seg = 0; seg < 300; seg += 1) {
+      const base = seg * 1000; // 1000 s entre trechos > ROUTE_GAP_MS
+      points.push(pt(seg * 10, { dtSec: base }), pt(seg * 10 + 2, { dtSec: base + 5 }));
+    }
+    const route = buildJourneyRoute(points);
+    const drawn = route.segments.flat();
+    expect(drawn.length).toBeLessThanOrEqual(ROUTE_MAX_RENDER_POINTS);
+    // Ficam os trechos mais recentes, inteiros, e o app é avisado.
+    expect(drawn.at(-1)!.capturedAt).toBe(points.at(-1)!.capturedAt.toISOString());
+    expect(route.segments.every((segment) => segment.length === 2)).toBe(true);
+    expect(route.truncated).toBe(true);
+    // Início real continua marcado (a fonte não foi cortada).
+    expect(route.start?.capturedAt).toBe(points[0]!.capturedAt.toISOString());
+  });
+
+  it("fonte cortada (trajeto longuíssimo): sem marcador de início falso e com aviso", () => {
+    const points = Array.from({ length: 20 }, (_, i) => pt(i * 2));
+    const route = buildJourneyRoute(points, { truncated: true });
+    expect(route.start).toBeNull();
+    expect(route.truncated).toBe(true);
+    expect(route.segments.flat().length).toBeGreaterThan(1);
+  });
 });
 
 // ------------------------------------------------------------------

@@ -589,6 +589,9 @@ export const ptBR = {
       kmh: (value: number) => `${value} km/h`,
       approx: "aproximado",
       approxDistance: "Distância aproximada: houve trechos sem sinal no caminho.",
+      partial: "parcial",
+      partialRoute:
+        "Trajeto muito longo: o mapa mostra só a parte mais recente do caminho e a distância pode estar incompleta.",
       since: (time: string) => `desde ${time}`,
       deadline: (time: string) => `prazo ${time}`,
       secondsAgo: (seconds: number) =>

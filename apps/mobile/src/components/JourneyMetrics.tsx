@@ -22,7 +22,8 @@ interface JourneyMetricsProps {
   /** Segundos desde a última comunicação com localização (`receivedAt`). */
   secondsSinceUpdate: number | null;
   /** Distância percorrida da rota (servidor); `null` = indisponível. */
-  distance: { meters: number; approximate: boolean } | null;
+  /** `partial`: trajeto muito longo, a rota mostra só a parte mais recente. */
+  distance: { meters: number; approximate: boolean; partial?: boolean } | null;
   now: number;
   /** Dono do trajeto (mostra o aviso para não usar o celular dirigindo). */
   isOwner: boolean;
@@ -78,7 +79,7 @@ export function JourneyMetrics({
         <Tile
           label={m.distance}
           value={distance ? formatDistance(distance.meters) : m.unknown}
-          note={distance?.approximate ? m.approx : null}
+          note={distance?.partial ? m.partial : distance?.approximate ? m.approx : null}
           testID="journey-metric-distance"
         />
         <Tile
@@ -123,6 +124,11 @@ export function JourneyMetrics({
               testID="journey-metric-heading"
             />
           </View>
+          {distance?.partial ? (
+            <Text style={styles.caption} testID="journey-metrics-partial">
+              {m.partialRoute}
+            </Text>
+          ) : null}
           {distance?.approximate ? <Text style={styles.caption}>{m.approxDistance}</Text> : null}
           <Text style={styles.caption}>{m.routeLegend}</Text>
           <Text style={styles.caption} testID="journey-metrics-disclaimer">

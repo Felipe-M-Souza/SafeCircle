@@ -140,6 +140,24 @@ describe("Trajeto Seguro 2.0 — acompanhamento", () => {
     expect(screen.getByTestId("journey-metric-heading-value")).toHaveTextContent("—");
   });
 
+  it("Codex P2: rota parcial (trajeto longuíssimo) é avisada e não marca início falso", async () => {
+    const api = createMockApi({
+      getJourneyLiveLocation: jest.fn(async () => state(point(3))),
+      getJourneyLiveLocationHistory: jest.fn(async () => ({ sessionId: "s", points: [point(3)] })),
+      getJourneyRoute: jest.fn(async () => ({ ...route, start: null, gaps: 0, truncated: true })),
+    });
+    await renderWithAuth(<JourneyLiveLocationSection journey={journey()} isOwner={false} />, {
+      api,
+    });
+    await layoutLiveLocationMap();
+    await waitFor(() =>
+      expect(screen.getByTestId("journey-metric-distance")).toHaveTextContent(/parcial/),
+    );
+    expect(screen.queryByTestId("live-location-route-start")).not.toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId("journey-metrics-more"));
+    expect(screen.getByTestId("journey-metrics-partial")).toHaveTextContent(/parte mais recente/);
+  });
+
   it("API anterior (rota 404): mapa com a trilha recente de sempre e distância '—'", async () => {
     const api = createMockApi({
       getJourneyLiveLocation: jest.fn(async () => state(point(3))),

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { Database } from "../../infrastructure/database/client.js";
 import {
   journeyLocationSessions,
@@ -517,7 +517,8 @@ export async function getJourneyLiveLocationHistory(
 
 /**
  * Máximo de pontos lidos para montar a rota. Um trajeto de 24 h com um ponto a
- * cada 5 s tem ~17 mil; acima disso só o começo entra e `truncated` avisa.
+ * cada 5 s tem ~17 mil; acima disso entram os MAIS RECENTES (o caminho chega
+ * até a posição atual, Codex P2) e `truncated` avisa.
  */
 export const ROUTE_MAX_SOURCE_POINTS = 20_000;
 
@@ -546,9 +547,10 @@ export async function getJourneyRoute(
     })
     .from(journeyLocationUpdates)
     .where(eq(journeyLocationUpdates.journeyId, journeyId))
-    .orderBy(asc(journeyLocationUpdates.capturedAt), asc(journeyLocationUpdates.id))
+    .orderBy(desc(journeyLocationUpdates.capturedAt), desc(journeyLocationUpdates.id))
     .limit(ROUTE_MAX_SOURCE_POINTS + 1);
   const truncated = rows.length > ROUTE_MAX_SOURCE_POINTS;
+  // buildJourneyRoute ordena por horário; a ordem da consulta só escolhe QUAIS.
   return buildJourneyRoute(truncated ? rows.slice(0, ROUTE_MAX_SOURCE_POINTS) : rows, {
     truncated,
   });

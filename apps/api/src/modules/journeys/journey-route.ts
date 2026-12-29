@@ -116,18 +116,45 @@ function simplify(segment: RouteSourcePoint[], stepM: number): RouteSourcePoint[
   return kept;
 }
 
-/** Limite global de pontos: amostragem uniforme por trecho, preservando as pontas. */
-function capTotal(segments: RouteSourcePoint[][], max: number): RouteSourcePoint[][] {
+/**
+ * Limite GLOBAL de pontos (Codex P2): um orçamento único para todos os trechos.
+ * Cada trecho precisa de até 2 pontos (as pontas); se nem isso cabe, ficam só
+ * os trechos MAIS RECENTES (os antigos saem inteiros — nunca se liga um trecho
+ * a outro) e `dropped` avisa. O que sobra é repartido em proporção ao tamanho,
+ * com amostragem uniforme que preserva as pontas. Garante soma ≤ `max`.
+ */
+export function capTotal(
+  segments: RouteSourcePoint[][],
+  max: number,
+): { segments: RouteSourcePoint[][]; dropped: number } {
   const total = segments.reduce((sum, segment) => sum + segment.length, 0);
-  if (total <= max) return segments;
-  return segments.map((segment) => {
-    const budget = Math.max(2, Math.floor((segment.length / total) * max));
+  if (total <= max) return { segments, dropped: 0 };
+
+  let reserved = 0;
+  let first = segments.length;
+  while (first > 0) {
+    const need = Math.min(2, segments[first - 1]!.length);
+    if (reserved + need > max) break;
+    reserved += need;
+    first -= 1;
+  }
+  const kept = segments.slice(first);
+  const extraWanted = kept.reduce((sum, s) => sum + s.length - Math.min(2, s.length), 0);
+  const available = max - reserved;
+
+  const out = kept.map((segment) => {
+    const base = Math.min(2, segment.length);
+    const extra =
+      extraWanted === 0 ? 0 : Math.floor(((segment.length - base) / extraWanted) * available);
+    const budget = base + extra;
     if (segment.length <= budget) return segment;
+    if (budget <= 1) return segment.slice(-1);
     const stride = (segment.length - 1) / (budget - 1);
-    const out: RouteSourcePoint[] = [];
-    for (let i = 0; i < budget; i += 1) out.push(segment[Math.round(i * stride)]!);
-    return out;
+    const sampled: RouteSourcePoint[] = [];
+    for (let i = 0; i < budget; i += 1) sampled.push(segment[Math.round(i * stride)]!);
+    return sampled;
   });
+  return { segments: out, dropped: first };
 }
 
 export function buildJourneyRoute(
@@ -196,17 +223,21 @@ export function buildJourneyRoute(
   }
   if (current.length > 0) segments.push(current);
 
-  const simplified = capTotal(
+  const capped = capTotal(
     segments.map((segment) => simplify(segment, ROUTE_RENDER_STEP_M)),
     ROUTE_MAX_RENDER_POINTS,
   );
+  const sourceTruncated = options.truncated ?? false;
 
   return {
-    segments: simplified.map((segment) => segment.map(view)),
-    start: sorted.length > 0 && segments[0]?.[0] ? view(segments[0][0]) : null,
+    segments: capped.segments.map((segment) => segment.map(view)),
+    // Com a fonte cortada, o primeiro ponto lido NÃO é o início real: sem
+    // marcador de início em vez de um início falso.
+    start: !sourceTruncated && segments[0]?.[0] ? view(segments[0][0]) : null,
     distanceMeters: Math.round(distance),
     gaps,
     pointCount,
-    truncated: options.truncated ?? false,
+    // Avisa o app que o desenho (e talvez a distância) mostra só parte do caminho.
+    truncated: sourceTruncated || capped.dropped > 0,
   };
 }

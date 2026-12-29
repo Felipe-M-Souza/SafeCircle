@@ -205,7 +205,15 @@ export function JourneyLiveLocationSection({
             recent={view.history?.points ?? []}
             stale={stale}
             secondsSinceUpdate={latest ? secondsSince(latest.receivedAt, now) : null}
-            distance={route ? { meters: route.distanceMeters, approximate: route.gaps > 0 } : null}
+            distance={
+              route
+                ? {
+                    meters: route.distanceMeters,
+                    approximate: route.gaps > 0,
+                    partial: route.truncated,
+                  }
+                : null
+            }
             now={now}
             isOwner={isOwner}
           />
