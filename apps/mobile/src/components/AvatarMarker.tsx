@@ -1,9 +1,16 @@
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Marker, type MapMarker } from "react-native-maps";
 import { colors } from "../theme/colors";
 import { Avatar } from "./Avatar";
 import { useProfilePhoto } from "../profile-photo/useProfilePhoto";
+import { isAvailable as nativeMarkerAvailable } from "../../modules/avatar-marker";
+import { AVATAR_TEXT_COLOR, avatarColorFor, initialsOf } from "../profile-photo/initials";
+import {
+  markerBitmapCache,
+  photoFingerprint,
+  type MarkerBitmapCache,
+} from "../profile-photo/marker-bitmap-cache";
 
 export interface MapPerson {
   userId: string;
@@ -32,9 +39,112 @@ export const RENDERED_GRACE_MS = 500;
  */
 export const EXPLICIT_REDRAW_DELAYS_MS = [0, 150, 400, 900] as const;
 const BORDER = 3;
+/** Margem transparente em volta do círculo (largura do antigo `wrapper`). */
+const PADDING = 2;
 
 /**
  * Marcador circular com a foto (ou iniciais) da pessoa (ADR 0022).
+ *
+ * **Android com o módulo nativo** (missão 05.03): o marcador é um PNG desenhado
+ * direto em bitmap ({@link BitmapAvatarMarker}). **Sem o módulo** (iOS, web,
+ * testes, build antigo) ou se o desenho nativo falhar: o marcador desenhado
+ * por views ({@link ViewAvatarMarker}), como antes.
+ */
+export const AvatarMarker = memo(function AvatarMarker(
+  props: AvatarMarkerProps & { cache?: MarkerBitmapCache },
+): React.JSX.Element {
+  const [nativeFailed, setNativeFailed] = useState(false);
+  if (nativeMarkerAvailable() && !nativeFailed) {
+    return <BitmapAvatarMarker {...props} onFailure={() => setNativeFailed(true)} />;
+  }
+  return <ViewAvatarMarker {...props} />;
+});
+
+/**
+ * Marcador como BITMAP pronto (prop `image` do `Marker`, sem filhos).
+ *
+ * Por que (react-native-maps 1.27.2, `MapMarker.java`): com filhos, o ícone é
+ * uma CAPTURA da view (`createDrawable`), refeita só enquanto um contador de
+ * quadros está ativo — a foto decodifica depois e o S26 continuava mostrando
+ * só o anel, mesmo com `redraw()` (PRs #89 e #90). Com `image`, a biblioteca
+ * decodifica o PNG e chama `BitmapDescriptorFactory.fromBitmap` direto: não
+ * existe captura nem corrida com o desenho da foto.
+ *
+ * - O PNG é desenhado no tamanho em PIXELS da tela (dp × densidade), com
+ *   fundo transparente, borda de estado e a foto em corte central — ou as
+ *   iniciais sobre a cor da pessoa.
+ * - Pontos novos de GPS só mudam a coordenada do MESMO marcador; o desenho
+ *   sai do cache (nada é baixado nem redesenhado).
+ * - Foto trocada/removida/revogada: o PNG antigo some da tela NA HORA (o
+ *   marcador fica invisível até o novo ficar pronto, nunca mostra a foto
+ *   antiga) e sai da memória.
+ */
+function BitmapAvatarMarker({
+  person,
+  latitude,
+  longitude,
+  stale,
+  testID = "live-location-marker",
+  cache = markerBitmapCache,
+  onFailure,
+}: AvatarMarkerProps & {
+  cache?: MarkerBitmapCache;
+  onFailure: () => void;
+}): React.JSX.Element {
+  const photo = useProfilePhoto(person.userId);
+  const borderColor = stale ? colors.mutedText : colors.danger;
+  const photoKey = photoFingerprint(photo);
+  const options = useMemo(
+    () => ({
+      photo,
+      initials: initialsOf(person.name),
+      sizeDp: AVATAR_MARKER_SIZE,
+      borderDp: BORDER,
+      paddingDp: PADDING,
+      borderColor,
+      fillColor: avatarColorFor(person.userId),
+      textColor: AVATAR_TEXT_COLOR,
+    }),
+    [photo, person.name, person.userId, borderColor],
+  );
+  const [shown, setShown] = useState<{ uri: string; photoKey: string } | null>(null);
+  const onFailureRef = useRef(onFailure);
+  onFailureRef.current = onFailure;
+
+  // Nunca mostrar um PNG de outra foto (trocada, removida ou sem acesso).
+  const visible = shown !== null && shown.photoKey === photoKey ? shown : null;
+
+  useEffect(() => {
+    let active = true;
+    cache.retainPhoto(person.userId, photo);
+    cache.get(person.userId, options).then(
+      (uri) => {
+        if (active) setShown({ uri, photoKey });
+      },
+      () => {
+        if (active) onFailureRef.current();
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [cache, options, person.userId, photo, photoKey]);
+
+  return (
+    <Marker
+      testID={testID}
+      coordinate={{ latitude, longitude }}
+      anchor={{ x: 0.5, y: 0.5 }}
+      title={person.name}
+      image={visible ? { uri: visible.uri } : undefined}
+      opacity={visible ? 1 : 0}
+      tracksViewChanges={false}
+    />
+  );
+}
+
+/**
+ * Marcador desenhado por VIEWS (fallback sem o módulo nativo).
  *
  * - Desenhado no aparelho: o Google Maps recebe só um bitmap do marcador,
  *   nunca a URL/bytes da foto.
@@ -54,7 +164,7 @@ const BORDER = 3;
  * sair e voltar ou reabrir o app. `redraw()` chama `updateMarkerIcon()` direto,
  * sem depender do contador.
  */
-export const AvatarMarker = memo(function AvatarMarker({
+function ViewAvatarMarker({
   person,
   latitude,
   longitude,
@@ -135,7 +245,7 @@ export const AvatarMarker = memo(function AvatarMarker({
       </View>
     </Marker>
   );
-});
+}
 
 const styles = StyleSheet.create({
   wrapper: {

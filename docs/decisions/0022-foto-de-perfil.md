@@ -279,3 +279,43 @@ encoding: "base64", data}`), já sem EXIF. É o único lugar com Base64, para
   de processamento.
 - Uma nova permissão (câmera) aparece no Android, pedida só sob demanda.
 - Riscos residuais em `docs/security/threat-model.md` (seção Foto de perfil).
+
+## Adendo (missão 05.03) — marcador do mapa desenhado em bitmap
+
+**Problema.** No Samsung S26 (Android 16, Fabric) a foto aparecia nos detalhes
+do trajeto, mas o marcador do mapa mostrava só o anel. O react-native-maps
+1.27.2 transforma a view filha do `Marker` em bitmap por **captura**
+(`MapMarker.createDrawable`), refeita só enquanto um contador interno de
+quadros está ativo. A foto decodifica depois dessa janela. Os PRs #89
+(`tracksViewChanges` com prazo) e #90 (`redraw()` explícito) continuaram
+dependendo dessa captura e não resolveram no aparelho.
+
+**Decisão.** No Android, o marcador deixa de ter filhos. Um módulo Expo local
+(`apps/mobile/modules/avatar-marker`, Kotlin) desenha o marcador inteiro em um
+`Bitmap` e devolve um PNG como `data:` URI, passado na prop `image`. Nesse
+caminho a biblioteca chama `BitmapDescriptorFactory.fromBitmap` sobre o PNG
+decodificado, sem captura de view e sem corrida com o desenho da foto.
+
+- **Desenho:** fundo transparente, anel de estado (vermelho ativo / cinza
+  desatualizado), foto em corte central recortada no círculo ou iniciais sobre
+  a cor da pessoa. Tamanho em **pixels reais**: dp × densidade da tela.
+- **Entrada:** o mesmo `data:` URI já autorizado e em memória (ADR 0022). Nada
+  novo é baixado e a URL da foto nunca chega ao Google Maps.
+- **Sem disco:** a saída também é um `data:` URI em memória. O Fresco não usa
+  cache em disco para `data:`. Os PNGs saem da memória (cache JS e cache de
+  memória do Fresco, `evictFromMemoryCache`) quando:
+  - a pessoa troca ou remove a foto;
+  - o acesso cai: 404, grupo, expiração do prazo máximo ou recurso desligado;
+  - há logout ou troca de conta.
+- **Nunca mostra foto antiga:** se a foto mudou, o marcador fica invisível
+  (`opacity: 0`) até o PNG novo ficar pronto. A coordenada continua sendo
+  atualizada no MESMO marcador.
+- **Custo:** um desenho por combinação (pessoa, foto, borda, densidade). Pontos
+  novos de GPS não redesenham nem baixam nada. O cache tem no máximo 24
+  entradas.
+- **Fallback:** sem o módulo (iOS, web, testes, build antigo) ou se o desenho
+  nativo falhar, volta o marcador por views anterior. O marcador nunca some.
+
+**Limite honesto.** Os testes JavaScript simulam o módulo nativo. O defeito só
+é considerado resolvido depois da homologação física no S26 com um build que
+contenha o módulo.
