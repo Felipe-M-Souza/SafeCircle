@@ -1,4 +1,4 @@
-import { and, countDistinct, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, countDistinct, eq, inArray, ne, sql } from "drizzle-orm";
 import type { Database } from "../../infrastructure/database/client.js";
 import {
   groupMemberships,
@@ -366,6 +366,27 @@ export async function transferOwnership(
     }
     const targetRole = await findMembershipRole(tx, groupId, targetUserId);
     if (!targetRole) {
+      throw errors.memberNotFound();
+    }
+
+    // Codex P2: trava as duas participações em ordem de id — a mesma ordem da
+    // exclusão do grupo — antes de alterar. Sem isso, transferir e excluir ao
+    // mesmo tempo podia dar deadlock (HTTP 500).
+    await tx
+      .select({ id: groupMemberships.id })
+      .from(groupMemberships)
+      .where(
+        and(
+          eq(groupMemberships.groupId, groupId),
+          inArray(groupMemberships.userId, [actorUserId, targetUserId]),
+        ),
+      )
+      .orderBy(asc(groupMemberships.id))
+      .for("update");
+    // Com o lock, confere de novo (uma exclusão ou outra transferência pode ter
+    // terminado enquanto esperávamos).
+    await requireGroupRole(tx, groupId, actorUserId, ["OWNER"]);
+    if (!(await findMembershipRole(tx, groupId, targetUserId))) {
       throw errors.memberNotFound();
     }
 

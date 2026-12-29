@@ -381,6 +381,46 @@ describe("exclusão do grupo", () => {
 });
 
 describe("Codex P2 — cache e atualização da foto do grupo", () => {
+  it("prévia aberta e outra pessoa troca a foto: salvar usa a versão VISTA (412, nunca sobrescreve)", async () => {
+    const getGroup = jest
+      .fn()
+      .mockResolvedValueOnce(group({ photoVersion: "versaoVistaPelaDona01" }))
+      .mockResolvedValue(group({ photoVersion: "versaoDeOutraPessoa01" }));
+    const api = createMockApi({
+      getGroup,
+      listMembers: jest.fn(async () => []),
+      listGroupInvitations: jest.fn(async () => []),
+    });
+    enablePhotos(api);
+    picker.launchImageLibraryAsync.mockResolvedValueOnce({
+      canceled: false,
+      assets: [{ uri: "file:///sintetica.jpg", width: 1200, height: 900 }],
+    } as never);
+    const realtime = createMockRealtime();
+    await renderWithAuth(<GroupDetailsScreen nav={createMockNav()} groupId="group-1" />, {
+      api,
+      realtime,
+    });
+    await fireEvent.press(await screen.findByTestId("group-photo-change"));
+    await fireEvent.press(screen.getByTestId("group-photo-gallery"));
+    await screen.findByTestId("group-photo-save");
+    await act(async () =>
+      realtime.emit({
+        version: 1,
+        type: "GROUP_UPDATED",
+        eventId: "evt-p",
+        occurredAt: "2026-12-29T12:00:00.000Z",
+        data: { groupId: "group-1" },
+      } as never),
+    );
+    await waitFor(() => expect(getGroup).toHaveBeenCalledTimes(2));
+    await fireEvent.press(screen.getByTestId("group-photo-save"));
+    await waitFor(() => expect(api.uploadGroupPhoto).toHaveBeenCalledTimes(1));
+    expect(jest.mocked(api.uploadGroupPhoto).mock.calls[0]![2]).toEqual({
+      replace: "versaoVistaPelaDona01",
+    });
+  });
+
   it("setLocal/removeLocal aceitam o id do grupo (setOwn não), só com conta configurada", () => {
     const api = createMockApi();
     enablePhotos(api);

@@ -57,6 +57,19 @@ export function GroupPhotoEditor({
   const mountedRef = useRef(true);
   const versionRef = useRef(currentVersion);
   versionRef.current = currentVersion;
+  // Versão VISTA quando a edição começou (Codex P2): se outra pessoa trocar a
+  // foto enquanto esta prévia está aberta, o envio usa a versão antiga e o
+  // servidor responde 412 — nunca sobrescreve sem querer a foto que esta
+  // pessoa não viu. `undefined` = sem edição em curso.
+  const editBaseRef = useRef<string | null | undefined>(undefined);
+  function beginEdit(next: State) {
+    editBaseRef.current = versionRef.current;
+    setState(next);
+  }
+  function baseVersion(): string | null {
+    if (editBaseRef.current === undefined) editBaseRef.current = versionRef.current;
+    return editBaseRef.current;
+  }
 
   useEffect(() => {
     mountedRef.current = true;
@@ -90,6 +103,9 @@ export function GroupPhotoEditor({
 
   function handleConflict(err: unknown) {
     if (err instanceof ApiError && err.code === "PROFILE_PHOTO_CONFLICT") {
+      // A pessoa foi avisada de que a foto mudou: tentar de novo agora é uma
+      // decisão explícita e usa a versão atual (recarregada por onChanged).
+      editBaseRef.current = undefined;
       setError(t.photoStale);
       onChanged();
       return true;
@@ -104,7 +120,7 @@ export function GroupPhotoEditor({
     setError(null);
     setState({ kind: "uploading", dataUri, base64, progress: 0 });
     try {
-      const version = versionRef.current;
+      const version = baseVersion();
       const summary = await api.uploadGroupPhoto(
         groupId,
         base64ToBytes(base64),
@@ -125,6 +141,7 @@ export function GroupPhotoEditor({
       );
       if (!mountedRef.current || controller.signal.aborted) return;
       groupPhotoStore.setLocal(groupId, dataUri, summary.version);
+      editBaseRef.current = undefined;
       setState({ kind: "idle" });
       setNotice(t.photoSaved);
       onChanged();
@@ -142,9 +159,10 @@ export function GroupPhotoEditor({
     setNotice(null);
     setState({ kind: "removing" });
     try {
-      await api.deleteGroupPhoto(groupId, versionRef.current);
+      await api.deleteGroupPhoto(groupId, baseVersion());
       if (!mountedRef.current) return;
       groupPhotoStore.removeLocal(groupId);
+      editBaseRef.current = undefined;
       setState({ kind: "idle" });
       setNotice(t.photoRemoved);
       onChanged();
@@ -158,6 +176,7 @@ export function GroupPhotoEditor({
   function cancel() {
     abortRef.current?.abort();
     abortRef.current = null;
+    editBaseRef.current = undefined;
     setError(null);
     setState({ kind: "idle" });
   }
@@ -248,7 +267,7 @@ export function GroupPhotoEditor({
           {uploadsEnabled ? (
             <SmallButton
               label={currentVersion ? t.changePhoto : t.addPhoto}
-              onPress={() => setState({ kind: "choosing" })}
+              onPress={() => beginEdit({ kind: "choosing" })}
               disabled={busy}
               testID="group-photo-change"
             />
@@ -256,7 +275,7 @@ export function GroupPhotoEditor({
           {currentVersion ? (
             <SmallButton
               label={t.removePhoto}
-              onPress={() => setState({ kind: "confirmRemove" })}
+              onPress={() => beginEdit({ kind: "confirmRemove" })}
               disabled={busy}
               danger
               testID="group-photo-remove"

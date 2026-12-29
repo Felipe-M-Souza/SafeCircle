@@ -269,6 +269,35 @@ describe("DELETE /groups/:groupId", () => {
     }
   });
 
+  it("Codex P2: transferir a propriedade AO MESMO TEMPO que excluir — sem deadlock nem 500", async () => {
+    const owner = await registerUser(app, { name: "Dona" });
+    const heir = await registerUser(app, { name: "Herdeira" });
+    // Várias rodadas: os ids das participações saem em ordens diferentes.
+    for (let round = 0; round < 10; round += 1) {
+      const name = `Transferência ${round}`;
+      const groupId = await createGroup(app, owner, name);
+      await addMember(app, owner, groupId, heir);
+      const [transfer, deletion] = await Promise.all([
+        app.inject({
+          method: "POST",
+          url: `/groups/${groupId}/transfer-ownership`,
+          headers: authHeaders(owner),
+          payload: { userId: heir.userId },
+        }),
+        del(owner, groupId, name),
+      ]);
+      expect(transfer.statusCode, transfer.payload).not.toBe(500);
+      expect(deletion.statusCode, deletion.payload).not.toBe(500);
+      if (deletion.statusCode === 204) {
+        expect(transfer.statusCode).toBe(404);
+      } else {
+        // A transferência venceu: quem pediu a exclusão já não é dona.
+        expect(transfer.statusCode).toBe(204);
+        expect(deletion.statusCode).toBe(403);
+      }
+    }
+  });
+
   it("deletion-preview: só OWNER (ADMIN 403, fora 404)", async () => {
     const { owner, admin, outsider, groupId } = await setup();
     const url = `/groups/${groupId}/deletion-preview`;
