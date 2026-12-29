@@ -227,6 +227,7 @@ export function JourneyLiveLocationSection({
             }
             now={clockNow}
             pointNow={pointNow}
+            latestIsLocal={latestIsOwn}
             isOwner={isOwner}
           />
           <MapStatusStrip

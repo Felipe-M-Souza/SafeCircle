@@ -31,6 +31,8 @@ interface JourneyMetricsProps {
    * Ponto do próprio aparelho → relógio local; ponto vindo da API → servidor.
    */
   pointNow?: number;
+  /** Último ponto gerado neste aparelho (horários no relógio local). */
+  latestIsLocal?: boolean;
   /** Dono do trajeto (mostra o aviso para não usar o celular dirigindo). */
   isOwner: boolean;
 }
@@ -66,10 +68,13 @@ export function JourneyMetrics({
   distance,
   now,
   pointNow,
+  latestIsLocal = false,
   isOwner,
 }: JourneyMetricsProps): React.JSX.Element {
   const m = strings.journeys.metrics;
-  const speed = estimateSpeed(latest, recent, stale, pointNow ?? now);
+  const speed = estimateSpeed(latest, recent, stale, pointNow ?? now, {
+    sameClock: latestIsLocal,
+  });
   const heading = estimateHeading(latest, speed);
   const speedApprox = speed.kind !== "unknown" && speed.imprecise;
   const running = journey.status === "ACTIVE" || journey.status === "OVERDUE";

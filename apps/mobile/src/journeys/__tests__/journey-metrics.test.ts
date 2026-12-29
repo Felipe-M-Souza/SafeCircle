@@ -70,6 +70,20 @@ describe("estimateSpeed (Trajeto Seguro 2.0)", () => {
     expect(speed).toMatchObject({ kind: "moving", kmh: 36 });
   });
 
+  it("Codex P2: ponto do próprio aparelho (relógio 60 s adiantado) + histórico da API — continua valendo", () => {
+    // Histórico da API: captura no relógio do aparelho (+60 s), recepção no servidor.
+    const api = (sec: number) =>
+      p(sec + 60, { speed: 10, receivedAt: new Date(T + sec * 1000 + 300).toISOString() });
+    // Ponto local: captura e envio no relógio do aparelho (+60 s).
+    const own = p(60, { speed: 10, receivedAt: new Date(T + 60_000 + 200).toISOString() });
+    const localNow = T + 60_000 + 1000;
+    expect(
+      estimateSpeed(own, [api(-5), api(-10)], false, localNow, { sameClock: true }),
+    ).toMatchObject({ kind: "moving" });
+    // Sem a marca, o histórico de outro relógio faria a leitura parecer velha.
+    expect(estimateSpeed(own, [api(-5), api(-10)], false, localNow).kind).toBe("unknown");
+  });
+
   it("sem ponto ou desatualizado: desconhecida — nunca uma medida antiga como atual", () => {
     expect(est(null, [], false)).toEqual({ kind: "unknown" });
     expect(est(p(0, { speed: 10 }), [], true)).toEqual({ kind: "unknown" });

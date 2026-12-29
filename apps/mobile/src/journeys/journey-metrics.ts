@@ -86,15 +86,21 @@ function recentWindow(latest: LiveLocationPoint, recent: LiveLocationPoint[]): L
  * sessão: a diferença entre os relógios se cancela e sobra só a demora real
  * (ex.: um reenvio depois de falta de sinal). Sem histórico não dá para
  * separar atraso de diferença de relógio: vale só o tempo desde a recepção.
+ *
+ * `sameClock`: ponto gerado NESTE aparelho (captura e envio no relógio local,
+ * igual ao `now`): a idade é exata, `now − capturedAt`, e o histórico da API
+ * (outro relógio) não entra na conta (Codex P2).
  */
 export function readingAgeMs(
   latest: LiveLocationPoint,
   recent: LiveLocationPoint[],
   now: number,
+  sameClock = false,
 ): number | null {
   const received = ms(latest.receivedAt);
   const captured = ms(latest.capturedAt);
   if (!Number.isFinite(received) || !Number.isFinite(captured)) return null;
+  if (sameClock) return Math.max(0, now - captured);
   const lag = received - captured;
   let baseline = lag;
   for (const point of recent) {
@@ -109,9 +115,10 @@ export function estimateSpeed(
   recent: LiveLocationPoint[],
   stale: boolean,
   now: number,
+  options: { sameClock?: boolean } = {},
 ): SpeedEstimate {
   if (!latest || stale) return { kind: "unknown" };
-  const age = readingAgeMs(latest, recent, now);
+  const age = readingAgeMs(latest, recent, now, options.sameClock ?? false);
   if (age === null || age > CAPTURE_MAX_AGE_MS) return { kind: "unknown" };
   const window = recentWindow(latest, recent);
   const imprecise = latest.accuracy === null || latest.accuracy > IMPRECISE_ACCURACY_M;
