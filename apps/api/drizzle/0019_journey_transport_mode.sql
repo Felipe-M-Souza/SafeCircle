@@ -1,0 +1,2 @@
+ALTER TABLE "safe_journeys" ADD COLUMN "transport_mode" text;--> statement-breakpoint
+ALTER TABLE "safe_journeys" ADD CONSTRAINT "safe_journeys_transport_mode_valid" CHECK ("safe_journeys"."transport_mode" is null or "safe_journeys"."transport_mode" in ('CAR', 'MOTORCYCLE', 'WALK', 'BICYCLE', 'PUBLIC_TRANSPORT', 'OTHER'));

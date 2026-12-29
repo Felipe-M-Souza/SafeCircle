@@ -8,6 +8,7 @@ import {
   trustedGroups,
   users,
   type JourneyStatus,
+  type JourneyTransportMode,
 } from "../../infrastructure/database/schema.js";
 import {
   enqueueJourneyCreatedEffects,
@@ -101,6 +102,8 @@ export interface JourneyView {
   overdueAt: string | null;
   /** Por que foi cancelado; nulo se não cancelado ou cancelado antes da coluna. */
   cancellationReason: JourneyCancellationReason | null;
+  /** Meio de transporte (opcional, missão 05.03). Só apresentação. */
+  transportMode: JourneyTransportMode | null;
   createdAt: string;
 }
 
@@ -121,6 +124,7 @@ const selection = {
   cancelledAt: safeJourneys.cancelledAt,
   overdueAt: safeJourneys.overdueAt,
   cancelReason: safeJourneys.cancelReason,
+  transportMode: safeJourneys.transportMode,
   createdAt: safeJourneys.createdAt,
 };
 
@@ -141,6 +145,7 @@ interface Row {
   cancelledAt: Date | null;
   overdueAt: Date | null;
   cancelReason: JourneyCancellationReason | null;
+  transportMode: JourneyTransportMode | null;
   createdAt: Date;
 }
 
@@ -168,6 +173,7 @@ function toView(row: Row, shown: JourneyGroupRef, groups: JourneyGroupRef[]): Jo
     cancelledAt: row.cancelledAt?.toISOString() ?? null,
     overdueAt: row.overdueAt?.toISOString() ?? null,
     cancellationReason: row.cancelReason,
+    transportMode: row.transportMode,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -372,6 +378,9 @@ export async function createJourney(
       durationMinutes: input.durationMinutes,
       liveLocationEnabled,
       ...(destinationSafePlaceId ? { destinationSafePlaceId } : {}),
+      // Só entra no hash quando escolhido: pedidos sem meio de transporte
+      // continuam com o mesmo hash de antes da coluna (retries antigos valem).
+      ...(input.transportMode ? { transportMode: input.transportMode } : {}),
     });
   } else {
     // Legado: horário absoluto enviado pelo cliente (validação de sempre).
@@ -382,6 +391,9 @@ export async function createJourney(
       expectedArrivalAt: expectedArrivalAt.toISOString(),
       liveLocationEnabled,
       ...(destinationSafePlaceId ? { destinationSafePlaceId } : {}),
+      // Só entra no hash quando escolhido: pedidos sem meio de transporte
+      // continuam com o mesmo hash de antes da coluna (retries antigos valem).
+      ...(input.transportMode ? { transportMode: input.transportMode } : {}),
     });
   }
 
@@ -423,6 +435,7 @@ export async function createJourney(
           destinationLatitude: place?.latitude ?? null,
           destinationLongitude: place?.longitude ?? null,
           destinationRadiusMeters: place?.radiusMeters ?? null,
+          transportMode: input.transportMode ?? null,
         })
         .returning({ id: safeJourneys.id });
       if (!created) throw new Error("Falha ao criar trajeto.");

@@ -14,6 +14,8 @@ import {
 } from "../live-location/useLiveLocation";
 import { colors } from "../theme/colors";
 import { LiveLocationMap } from "./LiveLocationMap";
+import { JourneyMetrics } from "./JourneyMetrics";
+import { useJourneyRoute } from "../journeys/useJourneyRoute";
 import { MapStatusStrip } from "./MapStatusStrip";
 import { PrimaryButton } from "./PrimaryButton";
 
@@ -86,6 +88,14 @@ export function JourneyLiveLocationSection({
   const latest = pickLatestPoint(view.state?.latest ?? null, ownPoint);
   const stale = latest ? isStale(latest.receivedAt, now) : false;
   const serverStatus = view.state?.status ?? "INACTIVE";
+  // Trajeto Seguro 2.0: rota percorrida e distância (recalculadas a cada ponto
+  // novo, no máximo a cada 30 s). API anterior → trilha recente de sempre.
+  const routeState = useJourneyRoute(journey.id, enabled, latest?.receivedAt ?? null);
+  const route = routeState.status === "ready" ? routeState.route : null;
+  const mapRoute = useMemo(
+    () => (route ? { segments: route.segments, start: route.start } : null),
+    [route],
+  );
 
   function statusLabel(): string {
     if (serverStatus === "ACTIVE") return stale ? t.statusStale : t.statusActive;
@@ -187,6 +197,17 @@ export function JourneyLiveLocationSection({
             trail={view.history?.points ?? []}
             stale={stale}
             person={person}
+            route={mapRoute}
+          />
+          <JourneyMetrics
+            journey={journey}
+            latest={latest}
+            recent={view.history?.points ?? []}
+            stale={stale}
+            secondsSinceUpdate={latest ? secondsSince(latest.receivedAt, now) : null}
+            distance={route ? { meters: route.distanceMeters, approximate: route.gaps > 0 } : null}
+            now={now}
+            isOwner={isOwner}
           />
           <MapStatusStrip
             status={
@@ -197,9 +218,7 @@ export function JourneyLiveLocationSection({
                   }
                 : null
             }
-            lastUpdate={latest ? t.lastUpdate(secondsSince(latest.receivedAt, now)) : null}
             stale={stale}
-            accuracy={latest && latest.accuracy !== null ? t.accuracy(latest.accuracy) : null}
           />
         </View>
       )}

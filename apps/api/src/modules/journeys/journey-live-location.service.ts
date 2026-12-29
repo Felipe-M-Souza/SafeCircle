@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { Database } from "../../infrastructure/database/client.js";
 import {
   journeyLocationSessions,
@@ -17,6 +17,7 @@ import {
   type DomainActionOptions,
 } from "../../outbox/effects.js";
 import { errors } from "../../shared/errors.js";
+import { buildJourneyRoute, type JourneyRouteView } from "./journey-route.js";
 import type { LiveLocationUpdateInput } from "../alerts/alerts.schemas.js";
 import {
   CAPTURED_AT_MAX_FUTURE_MS,
@@ -512,6 +513,45 @@ export async function getJourneyLiveLocationHistory(
     .orderBy(desc(journeyLocationUpdates.createdAt), desc(journeyLocationUpdates.id))
     .limit(LIVE_LOCATION_HISTORY_LIMIT);
   return { sessionId: session.id, points: rows.reverse().map(toPointView) };
+}
+
+/**
+ * Máximo de pontos lidos para montar a rota. Um trajeto de 24 h com um ponto a
+ * cada 5 s tem ~17 mil; acima disso só o começo entra e `truncated` avisa.
+ */
+export const ROUTE_MAX_SOURCE_POINTS = 20_000;
+
+/**
+ * Rota percorrida desde o início (Trajeto Seguro 2.0, missão 05.03).
+ *
+ * Mesmas regras de acesso do histórico: o dono e os membros atuais de um
+ * grupo do trajeto (anti-IDOR → 404). Usa SÓ os pontos já gravados, de todas
+ * as sessões do trajeto. Some junto com eles na retenção (30 dias após o
+ * encerramento). Nada é gravado aqui, e nenhum serviço externo de rotas é
+ * consultado.
+ */
+export async function getJourneyRoute(
+  db: Database,
+  userId: string,
+  journeyId: string,
+): Promise<JourneyRouteView> {
+  await loadAccessibleJourney(db, userId, journeyId);
+  const rows = await db
+    .select({
+      sessionId: journeyLocationUpdates.sessionId,
+      latitude: journeyLocationUpdates.latitude,
+      longitude: journeyLocationUpdates.longitude,
+      accuracy: journeyLocationUpdates.accuracy,
+      capturedAt: journeyLocationUpdates.capturedAt,
+    })
+    .from(journeyLocationUpdates)
+    .where(eq(journeyLocationUpdates.journeyId, journeyId))
+    .orderBy(asc(journeyLocationUpdates.capturedAt), asc(journeyLocationUpdates.id))
+    .limit(ROUTE_MAX_SOURCE_POINTS + 1);
+  const truncated = rows.length > ROUTE_MAX_SOURCE_POINTS;
+  return buildJourneyRoute(truncated ? rows.slice(0, ROUTE_MAX_SOURCE_POINTS) : rows, {
+    truncated,
+  });
 }
 
 // ------------------------------------------------------------------

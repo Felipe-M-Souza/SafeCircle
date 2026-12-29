@@ -134,6 +134,13 @@
       "when": 1798486836528,
       "tag": "0018_sos_notification_status",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798569904858,
+      "tag": "0019_journey_transport_mode",
+      "breakpoints": true
     }
   ]
 }

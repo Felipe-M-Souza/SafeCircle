@@ -7,8 +7,10 @@ import { TextField } from "../../components/TextField";
 import { strings, translateApiError } from "../../i18n/pt-BR";
 import {
   ApiError,
+  JOURNEY_TRANSPORT_MODES,
   type GroupSummary,
   type JourneyCapabilities,
+  type JourneyTransportMode,
   type SafePlaceSummary,
 } from "../../lib/api";
 import { generateIdempotencyKey } from "../../lib/idempotency";
@@ -74,6 +76,8 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
   const [duration, setDuration] = useState<number | typeof CUSTOM>(30);
   const [customMinutes, setCustomMinutes] = useState("");
   const [shareLocation, setShareLocation] = useState(false);
+  // Trajeto Seguro 2.0: opcional; nenhum selecionado por padrão.
+  const [transportMode, setTransportMode] = useState<JourneyTransportMode | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -168,6 +172,7 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
     selectedSafePlace?.id ?? null,
     minutes,
     shareLocation,
+    transportMode,
   ]);
   const estimatedDueAt = minutesValid ? new Date(now + minutes * 60_000) : null;
   const canSubmit = selectedGroups.length > 0 && minutesValid && destinationValid;
@@ -201,6 +206,7 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
               : {}),
           durationMinutes: minutes,
           liveLocationEnabled: shareLocation,
+          ...(transportMode ? { transportMode } : {}),
         },
         intent.key,
       );
@@ -426,6 +432,32 @@ export function NewJourneyScreen({ nav }: { nav: Nav }): React.JSX.Element {
             <Text style={styles.muted}>{t.safePlaceNeedsLocation}</Text>
           ) : null}
 
+          <Text style={styles.label}>{t.transportTitle}</Text>
+          <View style={styles.row} accessibilityRole="radiogroup" testID="journey-transport-picker">
+            {JOURNEY_TRANSPORT_MODES.map((mode) => {
+              const selected = transportMode === mode;
+              const label = t.transportModes[mode] ?? mode;
+              return (
+                <Pressable
+                  key={mode}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected, checked: selected }}
+                  accessibilityLabel={label}
+                  // Tocar de novo no escolhido desmarca: continua opcional.
+                  onPress={() => setTransportMode(selected ? null : mode)}
+                  style={[styles.chip, styles.transportChip, selected ? styles.chipSelected : null]}
+                  testID={`journey-transport-${mode}`}
+                >
+                  <Text style={styles.transportIcon} importantForAccessibility="no">
+                    {t.transportIcons[mode]}
+                  </Text>
+                  <Text style={styles.chipText}>{label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Text style={styles.muted}>{t.transportHint}</Text>
+
           {error ? <Text style={styles.error}>{error}</Text> : null}
 
           <PrimaryButton
@@ -452,6 +484,8 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   chipSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
+  transportChip: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44 },
+  transportIcon: { fontSize: 16 },
   chipText: { color: colors.primaryText, fontSize: 15, fontWeight: "600" },
   options: { gap: 8 },
   option: {

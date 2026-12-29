@@ -106,7 +106,9 @@ describe("JourneyLiveLocationSection", () => {
     await layoutLiveLocationMap();
     expect(await screen.findByTestId("live-location-map")).toBeOnTheScreen();
     expect(screen.getByText("Ativa")).toBeOnTheScreen();
-    expect(screen.getByText("Precisão aproximada: 12 m")).toBeOnTheScreen();
+    // Trajeto Seguro 2.0: a precisão fica nos indicadores ("Mais indicadores").
+    await fireEvent.press(screen.getByTestId("journey-metrics-more"));
+    expect(screen.getByTestId("journey-metric-accuracy-value")).toHaveTextContent("± 12 m");
   });
 
   it("posição antiga é sinalizada como desatualizada", async () => {

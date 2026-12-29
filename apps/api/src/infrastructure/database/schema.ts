@@ -599,6 +599,17 @@ export const safetyCheckins = pgTable(
 // Phase 8 — Trajeto Seguro
 // ------------------------------------------------------------------
 
+/** Meios de transporte do Trajeto Seguro 2.0 (missão 05.03). */
+export const JOURNEY_TRANSPORT_MODES = [
+  "CAR",
+  "MOTORCYCLE",
+  "WALK",
+  "BICYCLE",
+  "PUBLIC_TRANSPORT",
+  "OTHER",
+] as const;
+export type JourneyTransportMode = (typeof JOURNEY_TRANSPORT_MODES)[number];
+
 export const journeyStatus = pgEnum("journey_status", [
   "ACTIVE",
   "ARRIVED",
@@ -661,10 +672,18 @@ export const safeJourneys = pgTable(
     // pessoa saiu ou foi removida do último grupo). Nulo nos cancelamentos
     // anteriores à coluna e em qualquer outro estado.
     cancelReason: text("cancel_reason", { enum: ["OWNER", "NO_GROUPS"] }),
+    // Trajeto Seguro 2.0 (missão 05.03): meio de transporte OPCIONAL, escolhido
+    // na criação. Só apresentação (ícone/rótulo); nunca decide alerta. Nulo nos
+    // trajetos anteriores à coluna e quando a pessoa não escolhe.
+    transportMode: text("transport_mode", { enum: JOURNEY_TRANSPORT_MODES }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
+    check(
+      "safe_journeys_transport_mode_valid",
+      sql`${table.transportMode} is null or ${table.transportMode} in ('CAR', 'MOTORCYCLE', 'WALK', 'BICYCLE', 'PUBLIC_TRANSPORT', 'OTHER')`,
+    ),
     check(
       "safe_journeys_cancel_reason_valid",
       sql`${table.cancelReason} is null or (${table.status} = 'CANCELLED' and ${table.cancelReason} in ('OWNER', 'NO_GROUPS'))`,

@@ -8,6 +8,7 @@ import { parseIdempotencyKey } from "../../shared/idempotency.js";
 import { liveLocationUpdateSchema } from "../alerts/alerts.schemas.js";
 import {
   getJourneyLiveLocationHistory,
+  getJourneyRoute,
   getJourneyLiveLocationState,
   sendJourneyLiveLocationUpdate,
   startJourneyLiveLocation,
@@ -220,5 +221,10 @@ export async function journeysRoutes(
 
   app.get("/journeys/:journeyId/live-location/history", async (request) => {
     return getJourneyLiveLocationHistory(app.db, request.auth.userId, journeyIdOf(request));
+  });
+
+  // Trajeto Seguro 2.0 (missão 05.03): rota percorrida e distância.
+  app.get("/journeys/:journeyId/live-location/route", async (request) => {
+    return getJourneyRoute(app.db, request.auth.userId, journeyIdOf(request));
   });
 }
