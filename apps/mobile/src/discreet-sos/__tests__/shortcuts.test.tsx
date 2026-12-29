@@ -360,6 +360,32 @@ describe("Perfil › SOS discreto › atalhos", () => {
     expect(nativeStatus.sideKeyEntryEnabled).toBe(true);
   });
 
+  it("regressão (Codex P1): treino só aparece ligado se ficou salvo", async () => {
+    prefs({ discreet: true });
+    jest.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => {
+      if (key.endsWith(".training") || key.endsWith(".emergencyGroup")) {
+        throw new Error("SecureStore indisponível");
+      }
+      store.set(key, value);
+    });
+    await renderWithAuth(<DiscreetSosSettingsScreen nav={createMockNav()} />, {
+      api: createMockApi({ listGroups: jest.fn(async () => [familia, trabalho]) }),
+    });
+    await fireEvent.press(await screen.findByTestId("training-toggle"));
+    expect(
+      await screen.findByText("Não foi possível salvar. A configuração anterior continua valendo."),
+    ).toBeOnTheScreen();
+    expect(screen.getByTestId("training-status")).toHaveTextContent("Desativado");
+    expect(store.has(`${base}.training`)).toBe(false);
+
+    await fireEvent.press(screen.getByTestId("emergency-group-group-2"));
+    await waitFor(() =>
+      expect(screen.getByTestId("emergency-group-group-2").props.accessibilityState).toMatchObject({
+        selected: false,
+      }),
+    );
+  });
+
   it("grupo de emergência e treinamento ficam salvos por usuário", async () => {
     prefs({ discreet: true });
     await renderWithAuth(<DiscreetSosSettingsScreen nav={createMockNav()} />, {

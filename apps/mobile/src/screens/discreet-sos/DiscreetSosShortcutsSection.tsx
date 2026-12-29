@@ -94,8 +94,13 @@ export function DiscreetSosShortcutsSection({
 
   async function chooseGroup(groupId: string | null) {
     if (!user?.id) return;
-    setEmergencyGroup(groupId);
-    await setEmergencyGroupId(user.id, groupId);
+    // A tela só muda depois de salvar: nunca mostrar uma escolha que não vale.
+    try {
+      await setEmergencyGroupId(user.id, groupId);
+      setEmergencyGroup(groupId);
+    } catch {
+      setMessage(t.saveError);
+    }
   }
 
   function toggleShortcuts() {
@@ -123,8 +128,13 @@ export function DiscreetSosShortcutsSection({
   async function toggleTraining() {
     if (!user?.id) return;
     const next = !training;
-    setTraining(next);
-    await setTrainingMode(user.id, next);
+    // Treino só aparece como ligado se ficou salvo; senão o atalho abriria o envio real.
+    try {
+      await setTrainingMode(user.id, next);
+      setTraining(next);
+    } catch {
+      setMessage(t.saveError);
+    }
   }
 
   const shortcutsOn = discreetEnabled === true && status.available && status.enabled;
