@@ -180,10 +180,40 @@ jest.mock("react-native-maps", () => {
     Component.displayName = name;
     return Component;
   };
+  // Marcador com `redraw()` imperativo (captura explícita do bitmap, como o
+  // comando nativo). Os testes contam as chamadas em `__markerRedraws`.
+  const markerRedraws: Array<string | undefined> = [];
+  interface MockMarkerProps {
+    children?: React.ReactNode;
+    testID?: string;
+    tracksViewChanges?: boolean;
+    coordinate?: unknown;
+    title?: string;
+    pinColor?: string;
+  }
+  const Marker = React.forwardRef<unknown, MockMarkerProps>(function MockMarker(props, ref) {
+    React.useImperativeHandle(ref, () => ({
+      redraw: () => {
+        markerRedraws.push(props.testID);
+      },
+    }));
+    return React.createElement(
+      View,
+      {
+        testID: props.testID ?? "map-marker",
+        tracksViewChanges: props.tracksViewChanges,
+        coordinate: props.coordinate,
+        title: props.title,
+        pinColor: props.pinColor,
+      } as object,
+      props.children,
+    );
+  });
   return {
     __esModule: true,
     default: MapView,
-    Marker: stub("map-marker"),
+    Marker,
+    __markerRedraws: markerRedraws,
     Circle: stub("map-circle"),
     Polyline: stub("map-polyline"),
     __maps: maps,

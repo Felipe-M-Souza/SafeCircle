@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { LiveLocationMap } from "../LiveLocationMap.native";
-import { MAX_REDRAW_MS, RENDERED_GRACE_MS } from "../AvatarMarker";
+import { EXPLICIT_REDRAW_DELAYS_MS, MAX_REDRAW_MS, RENDERED_GRACE_MS } from "../AvatarMarker";
 import { profilePhotoStore } from "../../profile-photo/ProfilePhotoStore";
 import type { DownloadResult } from "../../profile-photo/photo-transport";
 import { layoutLiveLocationMap } from "../../test-utils/liveLocationMap";
@@ -151,6 +151,152 @@ describe("LiveLocationMap — marcador com avatar", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  /**
+   * Regressão do aparelho (0.1.0 (7)): anel sem foto. No react-native-maps
+   * (Android/Fabric) religar `tracksViewChanges` depois que o contador nativo
+   * zerou NÃO redesenha nada; só `redraw()` captura a foto que decodificou
+   * tarde. Estes testes travam esse contrato.
+   */
+  describe("captura explícita do bitmap (redraw)", () => {
+    const redraws = (): Array<string | undefined> =>
+      (jest.requireMock("react-native-maps") as { __markerRedraws: Array<string | undefined> })
+        .__markerRedraws;
+
+    beforeEach(() => {
+      redraws().length = 0;
+    });
+
+    it("foto que carrega DEPOIS do rastreamento parar ainda é capturada", async () => {
+      jest.useFakeTimers();
+      try {
+        enable(async () => ({ status: 200, dataUri: PHOTO, version: null }));
+        await render(<LiveLocationMap latest={at(0)} trail={[at(0)]} stale={false} person={bia} />);
+        await layoutLiveLocationMap();
+        await act(async () => undefined);
+        await act(async () => {
+          jest.advanceTimersByTime(MAX_REDRAW_MS + 100);
+        });
+        expect(screen.getByTestId("live-location-marker")).toHaveProp("tracksViewChanges", false);
+        redraws().length = 0;
+
+        // Decodificação tardia (Fresco): o onLoad chega bem depois.
+        await fireEvent(screen.getByTestId("live-location-marker-avatar-image"), "load");
+        await act(async () => {
+          jest.advanceTimersByTime(EXPLICIT_REDRAW_DELAYS_MS.at(-1)! + 10);
+        });
+        expect(redraws()).toHaveLength(EXPLICIT_REDRAW_DELAYS_MS.length);
+        expect(redraws().every((id) => id === "live-location-marker")).toBe(true);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("mudança só da borda (desatualizado) também é capturada", async () => {
+      jest.useFakeTimers();
+      try {
+        enable(async () => ({ status: 404 }));
+        const view = await render(
+          <LiveLocationMap latest={at(0)} trail={[at(0)]} stale={false} person={bia} />,
+        );
+        await layoutLiveLocationMap();
+        await act(async () => {
+          jest.advanceTimersByTime(MAX_REDRAW_MS + 100);
+        });
+        redraws().length = 0;
+        await view.rerender(<LiveLocationMap latest={at(0)} trail={[at(0)]} stale person={bia} />);
+        await act(async () => {
+          jest.advanceTimersByTime(EXPLICIT_REDRAW_DELAYS_MS.at(-1)! + 10);
+        });
+        expect(redraws().length).toBeGreaterThanOrEqual(EXPLICIT_REDRAW_DELAYS_MS.length);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("foto removida (404): as iniciais também são capturadas", async () => {
+      jest.useFakeTimers();
+      try {
+        const results: DownloadResult[] = [
+          { status: 200, dataUri: PHOTO, version: "a".repeat(22) },
+          { status: 404 },
+        ];
+        enable(async () => results.shift() ?? { status: 404 });
+        await render(<LiveLocationMap latest={at(0)} trail={[at(0)]} stale={false} person={bia} />);
+        await layoutLiveLocationMap();
+        await act(async () => undefined);
+        await act(async () => {
+          jest.advanceTimersByTime(MAX_REDRAW_MS + 100);
+        });
+        redraws().length = 0;
+        await act(async () => {
+          profilePhotoStore.invalidateAll();
+        });
+        await act(async () => {
+          jest.advanceTimersByTime(EXPLICIT_REDRAW_DELAYS_MS.at(-1)! + 10);
+        });
+        expect(screen.getByTestId("live-location-marker-avatar-initials")).toBeOnTheScreen();
+        expect(redraws().length).toBeGreaterThanOrEqual(EXPLICIT_REDRAW_DELAYS_MS.length);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("pontos novos de GPS não disparam capturas nem downloads", async () => {
+      jest.useFakeTimers();
+      try {
+        const api = enable(async () => ({ status: 200, dataUri: PHOTO, version: null }));
+        const view = await render(
+          <LiveLocationMap latest={at(0)} trail={[at(0)]} stale={false} person={bia} />,
+        );
+        await layoutLiveLocationMap();
+        await act(async () => undefined);
+        await fireEvent(screen.getByTestId("live-location-marker-avatar-image"), "load");
+        await act(async () => {
+          jest.advanceTimersByTime(MAX_REDRAW_MS + 100);
+        });
+        redraws().length = 0;
+        for (let i = 1; i <= 5; i += 1) {
+          await view.rerender(
+            <LiveLocationMap
+              latest={at(i)}
+              trail={[at(0), at(i)]}
+              stale={false}
+              person={{ ...bia }}
+            />,
+          );
+        }
+        await act(async () => {
+          jest.advanceTimersByTime(2_000);
+        });
+        expect(redraws()).toHaveLength(0);
+        expect(api.downloadProfilePhoto).toHaveBeenCalledTimes(1);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("sair da tela cancela as capturas pendentes", async () => {
+      jest.useFakeTimers();
+      try {
+        enable(async () => ({ status: 200, dataUri: PHOTO, version: null }));
+        const view = await render(
+          <LiveLocationMap latest={at(0)} trail={[at(0)]} stale={false} person={bia} />,
+        );
+        await layoutLiveLocationMap();
+        await act(async () => undefined);
+        await fireEvent(screen.getByTestId("live-location-marker-avatar-image"), "load");
+        await view.unmount();
+        redraws().length = 0;
+        await act(async () => {
+          jest.advanceTimersByTime(2_000);
+        });
+        expect(redraws()).toHaveLength(0);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
   });
 
   it("perda de acesso (404 na revalidação): volta às iniciais", async () => {
