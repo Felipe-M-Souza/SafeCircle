@@ -94,7 +94,8 @@
           "resizeMode": "contain",
           "backgroundColor": "#FFFFFF"
         }
-      ]
+      ],
+      "./plugins/with-optional-camera"
     ],
     "extra": {
       "eas": {
