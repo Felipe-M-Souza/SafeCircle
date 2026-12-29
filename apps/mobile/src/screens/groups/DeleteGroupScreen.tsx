@@ -77,8 +77,12 @@ export function DeleteGroupScreen({
     }
   }
 
+  // Codex P2: o grupo pode ser renomeado com a tela aberta. Vale o nome ATUAL
+  // vindo do resumo (recarregado por GROUP_UPDATED e após recusa do nome).
+  const currentName = preview?.name || groupName;
+
   async function submit() {
-    if (deleting || !confirmationMatches(groupName, typed)) return;
+    if (deleting || !confirmationMatches(currentName, typed)) return;
     setDeleting(true);
     setError(null);
     try {
@@ -88,15 +92,20 @@ export function DeleteGroupScreen({
     } catch (e) {
       setDeleting(false);
       setError(translateApiError(e, strings.common.genericError));
-      // Bloqueio surgiu agora (ex.: SOS acabou de começar): atualiza o resumo.
-      if (e instanceof ApiError && e.code === "GROUP_DELETION_BLOCKED_BY_ACTIVE_RESOURCES") {
+      // Bloqueio surgiu agora (ex.: SOS acabou de começar) ou o grupo foi
+      // renomeado: atualiza o resumo (e o nome a digitar).
+      if (
+        e instanceof ApiError &&
+        (e.code === "GROUP_DELETION_BLOCKED_BY_ACTIVE_RESOURCES" ||
+          e.code === "GROUP_DELETE_CONFIRMATION_MISMATCH")
+      ) {
         void load();
       }
     }
   }
 
   const blocked = preview !== null && !preview.canDelete;
-  const matches = confirmationMatches(groupName, typed);
+  const matches = confirmationMatches(currentName, typed);
 
   return (
     <Screen title={t.title} onBack={() => nav.goBack()}>
@@ -110,7 +119,7 @@ export function DeleteGroupScreen({
         )
       ) : (
         <>
-          <Text style={styles.title}>{t.intro(groupName)}</Text>
+          <Text style={styles.title}>{t.intro(currentName)}</Text>
           <Text style={styles.danger}>{t.permanent}</Text>
           <Text style={styles.subtitle}>{t.consequencesTitle}</Text>
           <View style={styles.list} testID="delete-group-consequences">

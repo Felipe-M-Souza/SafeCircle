@@ -81,6 +81,8 @@ export async function countActiveGroupResources(
 }
 
 export interface GroupDeletionPreview {
+  /** Nome ATUAL (a confirmação é por ele; pode ter sido renomeado). */
+  name: string;
   memberCount: number;
   pendingInvitations: number;
   active: GroupActiveResources;
@@ -94,6 +96,10 @@ export async function getGroupDeletionPreview(
   groupId: string,
 ): Promise<GroupDeletionPreview> {
   await requireGroupRole(db, groupId, userId, ["OWNER"]);
+  const [group] = await db
+    .select({ name: trustedGroups.name })
+    .from(trustedGroups)
+    .where(eq(trustedGroups.id, groupId));
   const [members] = await db
     .select({ total: count() })
     .from(groupMemberships)
@@ -104,6 +110,7 @@ export async function getGroupDeletionPreview(
     .where(and(eq(groupInvitations.groupId, groupId), eq(groupInvitations.status, "PENDING")));
   const active = await countActiveGroupResources(db, groupId);
   return {
+    name: group?.name ?? "",
     memberCount: Number(members?.total ?? 0),
     pendingInvitations: Number(invitations?.total ?? 0),
     active,

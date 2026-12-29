@@ -244,6 +244,8 @@ export interface GroupSummary {
 
 /** O que a exclusão do grupo faria agora (só OWNER). */
 export interface GroupDeletionPreview {
+  /** Nome atual (API da missão 05.03 em diante). */
+  name?: string;
   memberCount: number;
   pendingInvitations: number;
   active: { alerts: number; checkins: number; journeys: number };

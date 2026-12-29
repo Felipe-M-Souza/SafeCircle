@@ -248,6 +248,7 @@ describe("DELETE /groups/:groupId", () => {
     const url = `/groups/${groupId}/deletion-preview`;
     const asOwner = await app.inject({ method: "GET", url, headers: authHeaders(owner) });
     expect(asOwner.json()).toEqual({
+      name: "Família Teste",
       memberCount: 3,
       pendingInvitations: 0,
       active: { alerts: 0, checkins: 0, journeys: 0 },

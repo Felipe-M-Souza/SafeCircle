@@ -269,6 +269,40 @@ describe("exclusão do grupo", () => {
     expect(screen.queryByTestId("delete-group-blocked")).not.toBeOnTheScreen();
   });
 
+  it("Codex P2: grupo renomeado com a tela aberta → confirma pelo nome NOVO", async () => {
+    const base = {
+      memberCount: 2,
+      pendingInvitations: 0,
+      active: { alerts: 0, checkins: 0, journeys: 0 },
+      canDelete: true,
+    };
+    const preview = jest
+      .fn()
+      .mockResolvedValueOnce({ ...base, name: "Família Teste" })
+      .mockResolvedValue({ ...base, name: "Família Nova" });
+    const api = createMockApi({ getGroupDeletionPreview: preview });
+    const realtime = createMockRealtime();
+    await renderWithAuth(
+      <DeleteGroupScreen nav={createMockNav()} groupId="group-1" groupName="Família Teste" />,
+      { api, realtime },
+    );
+    await screen.findByTestId("delete-group-name");
+    await act(async () =>
+      realtime.emit({
+        version: 1,
+        type: "GROUP_UPDATED",
+        eventId: "evt-r",
+        occurredAt: "2026-12-29T12:00:00.000Z",
+        data: { groupId: "group-1" },
+      } as never),
+    );
+    await waitFor(() => expect(preview).toHaveBeenCalledTimes(2));
+    await fireEvent.changeText(screen.getByTestId("delete-group-name"), "Família Teste");
+    expect(screen.getByTestId("delete-group-submit")).toBeDisabled();
+    await fireEvent.changeText(screen.getByTestId("delete-group-name"), "família nova");
+    expect(screen.getByTestId("delete-group-submit")).toBeEnabled();
+  });
+
   it("corrida: SOS começou entre a tela e o envio → erro honesto e resumo recarregado", async () => {
     const preview = jest
       .fn()
