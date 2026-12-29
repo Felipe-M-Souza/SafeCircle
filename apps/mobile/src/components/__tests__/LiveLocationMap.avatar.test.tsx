@@ -1,6 +1,6 @@
-import { act, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { LiveLocationMap } from "../LiveLocationMap.native";
-import { MAX_REDRAW_MS } from "../AvatarMarker";
+import { MAX_REDRAW_MS, RENDERED_GRACE_MS } from "../AvatarMarker";
 import { profilePhotoStore } from "../../profile-photo/ProfilePhotoStore";
 import type { DownloadResult } from "../../profile-photo/photo-transport";
 import { layoutLiveLocationMap } from "../../test-utils/liveLocationMap";
@@ -89,7 +89,7 @@ describe("LiveLocationMap — marcador com avatar", () => {
       await layoutLiveLocationMap();
       expect(screen.getByTestId("live-location-marker")).toHaveProp("tracksViewChanges", true);
       await act(async () => {
-        jest.advanceTimersByTime(200);
+        jest.advanceTimersByTime(RENDERED_GRACE_MS + 100);
       });
       expect(screen.getByTestId("live-location-marker")).toHaveProp("tracksViewChanges", false);
     } finally {
@@ -114,6 +114,38 @@ describe("LiveLocationMap — marcador com avatar", () => {
       expect(screen.getByTestId("live-location-marker")).toHaveProp("tracksViewChanges", true);
       await act(async () => {
         jest.advanceTimersByTime(MAX_REDRAW_MS + 100);
+      });
+      expect(screen.getByTestId("live-location-marker")).toHaveProp("tracksViewChanges", false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("foto no marcador: sem transição e redesenho até a imagem aparecer (Android)", async () => {
+    jest.useFakeTimers();
+    try {
+      enable(async () => ({ status: 200, dataUri: PHOTO, version: null }));
+      await render(<LiveLocationMap latest={at(0)} trail={[at(0)]} stale={false} person={bia} />);
+      await layoutLiveLocationMap();
+      await act(async () => undefined);
+      const image = screen.getByTestId("live-location-marker-avatar-image");
+      // Com o fade padrão (300 ms) o bitmap capturava a foto ainda transparente.
+      expect(image).toHaveProp("fadeDuration", 0);
+      await act(async () => {
+        jest.advanceTimersByTime(MAX_REDRAW_MS + 100);
+      });
+      expect(screen.getByTestId("live-location-marker")).toHaveProp("tracksViewChanges", false);
+
+      // A imagem avisa que carregou: o marcador continua redesenhando por um
+      // tempo (onLoad chega antes de a foto aparecer) e depois para.
+      await fireEvent(screen.getByTestId("live-location-marker-avatar-image"), "load");
+      expect(screen.getByTestId("live-location-marker")).toHaveProp("tracksViewChanges", true);
+      await act(async () => {
+        jest.advanceTimersByTime(RENDERED_GRACE_MS - 100);
+      });
+      expect(screen.getByTestId("live-location-marker")).toHaveProp("tracksViewChanges", true);
+      await act(async () => {
+        jest.advanceTimersByTime(200);
       });
       expect(screen.getByTestId("live-location-marker")).toHaveProp("tracksViewChanges", false);
     } finally {

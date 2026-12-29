@@ -21,7 +21,12 @@ interface AvatarMarkerProps {
 export const AVATAR_MARKER_SIZE = 44;
 /** Prazo máximo de redesenho por mudança visual (nunca fica ligado para sempre). */
 export const MAX_REDRAW_MS = 1_000;
-const RENDERED_GRACE_MS = 50;
+/**
+ * Depois que a imagem avisa que carregou, o bitmap continua sendo redesenhado
+ * por este tempo. No Android, `onLoad` chega antes de a foto aparecer na tela;
+ * com 50 ms o Google Maps guardava o marcador vazio (só o anel).
+ */
+export const RENDERED_GRACE_MS = 500;
 const BORDER = 3;
 
 /**
@@ -70,7 +75,7 @@ export const AvatarMarker = memo(function AvatarMarker({
     [],
   );
 
-  // Imagem/iniciais desenhadas: um quadro extra para o bitmap capturar e para.
+  // Imagem/iniciais desenhadas: alguns quadros extras para o bitmap capturar e para.
   // Se a imagem chegar depois do prazo, isto religa por um instante.
   const onRendered = useCallback(() => redrawFor(RENDERED_GRACE_MS), [redrawFor]);
 
@@ -89,6 +94,7 @@ export const AvatarMarker = memo(function AvatarMarker({
           size={AVATAR_MARKER_SIZE}
           borderColor={stale ? colors.mutedText : colors.danger}
           borderWidth={BORDER}
+          instant
           onRendered={onRendered}
           testID={`${testID}-avatar`}
         />
