@@ -25,26 +25,51 @@ export function useJourneyRoute(
   refreshMs: number = ROUTE_REFRESH_MS,
 ): RouteState {
   const { api } = useAuth();
-  const [state, setState] = useState<RouteState>({ status: "loading" });
+  // O estado guarda de QUAL trajeto ele é: a tela de detalhes pode ser
+  // reaproveitada para outro trajeto (ex.: toque numa notificação) e a rota
+  // de A nunca pode aparecer em B (Codex P2).
+  const [state, setState] = useState<{ journeyId: string; value: RouteState }>({
+    journeyId,
+    value: { status: "loading" },
+  });
   const lastFetchRef = useRef(0);
   const pendingRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const unsupportedRef = useRef(false);
   const activeRef = useRef(true);
+  const journeyRef = useRef(journeyId);
+
+  // Trocou de trajeto: zera limite de frequência, cancela o agendado e o
+  // "API sem suporte" (vale por trajeto/resposta, não para sempre).
+  if (journeyRef.current !== journeyId) {
+    journeyRef.current = journeyId;
+    lastFetchRef.current = 0;
+    unsupportedRef.current = false;
+    if (pendingRef.current) {
+      clearTimeout(pendingRef.current);
+      pendingRef.current = null;
+    }
+  }
 
   const load = useCallback(async () => {
     if (unsupportedRef.current) return;
     lastFetchRef.current = Date.now();
+    const requested = journeyId;
+    const current = () => activeRef.current && journeyRef.current === requested;
     try {
-      const route = await api.getJourneyRoute(journeyId);
-      if (activeRef.current) setState({ status: "ready", route });
+      const route = await api.getJourneyRoute(requested);
+      if (current()) setState({ journeyId: requested, value: { status: "ready", route } });
     } catch (error) {
-      if (!activeRef.current) return;
+      if (!current()) return;
       if (error instanceof ApiError && error.status === 404) {
         unsupportedRef.current = true;
-        setState({ status: "unsupported" });
+        setState({ journeyId: requested, value: { status: "unsupported" } });
         return;
       }
-      setState((previous) => (previous.status === "ready" ? previous : { status: "error" }));
+      setState((previous) =>
+        previous.journeyId === requested && previous.value.status === "ready"
+          ? previous
+          : { journeyId: requested, value: { status: "error" } },
+      );
     }
   }, [api, journeyId]);
 
@@ -70,5 +95,5 @@ export function useJourneyRoute(
     }, refreshMs - since);
   }, [enabled, latestReceivedAt, load, refreshMs]);
 
-  return state;
+  return state.journeyId === journeyId ? state.value : { status: "loading" };
 }
