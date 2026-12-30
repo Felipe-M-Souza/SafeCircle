@@ -36,7 +36,7 @@
       <div class="container">
         <h1>Política de privacidade</h1>
         <p class="updated">
-          Versão do aplicativo 0.1.0 · Última atualização: 28 de dezembro de 2026
+          Versão do aplicativo 0.1.0 · Última atualização: 30 de dezembro de 2026
         </p>
 
         <h2>1. Quem é responsável pelos seus dados</h2>
@@ -101,6 +101,11 @@
                 <td>Os membros dos seus grupos reconhecerem você nas listas e no mapa</td>
               </tr>
               <tr>
+                <td>Foto do grupo (opcional)</td>
+                <td>Quando quem é dono ou administrador escolhe ou tira uma foto para o grupo</td>
+                <td>Os membros reconhecerem o grupo nas listas</td>
+              </tr>
+              <tr>
                 <td>Alertas de emergência</td>
                 <td>Ao acionar</td>
                 <td>Avisar seu grupo e registrar quando começou e terminou</td>
@@ -114,6 +119,11 @@
                 <td>Check-ins e trajetos, incluindo os grupos escolhidos para cada trajeto</td>
                 <td>Ao criar</td>
                 <td>Avisar seu grupo se o prazo passar sem confirmação</td>
+              </tr>
+              <tr>
+                <td>Meio de transporte do trajeto (opcional)</td>
+                <td>Quando você informa como vai se deslocar ao criar um trajeto</td>
+                <td>Dar contexto a quem acompanha você</td>
               </tr>
               <tr>
                 <td>Locais Seguros (nome, ponto no mapa e raio)</td>
@@ -205,6 +215,26 @@
             um grupo do trajeto, os membros desse grupo deixam de ver o trajeto na hora; os demais
             grupos continuam vendo.
           </li>
+          <li>
+            <strong>O que vai junto com cada posição.</strong> Além da latitude e da longitude, cada
+            posição enviada durante um compartilhamento leva o horário da leitura e, quando o GPS do
+            aparelho informa, a <strong>precisão</strong>, a <strong>altitude</strong>, a
+            <strong>velocidade</strong> e a <strong>direção</strong> do movimento. Esses campos são
+            guardados junto com a posição, com o mesmo acesso e o mesmo prazo (seção 7).
+          </li>
+          <li>
+            <strong>Caminho e indicadores do trajeto.</strong> Enquanto você compartilha a
+            localização durante um Trajeto Seguro, quem acompanha vê no mapa o
+            <strong>caminho que você percorreu desde o início do trajeto</strong>, além da
+            velocidade aproximada, da direção, da distância percorrida e do tempo de trajeto. A
+            velocidade mostrada vem das velocidades informadas pelo GPS nas leituras mais recentes;
+            quando o GPS não informa, ela é estimada pela distância entre duas posições. A direção é
+            a informada pelo GPS e só aparece em movimento. A distância e o caminho são calculados a
+            partir das posições. Não existe um histórico separado de velocidade ou de direção: tudo
+            sai das mesmas posições que você já compartilha. São estimativas do GPS, não medições
+            oficiais, e não disparam alertas. O caminho segue as mesmas regras de acesso e o mesmo
+            prazo das posições (seção 7).
+          </li>
           <li>Você pode parar o compartilhamento a qualquer momento, com um toque.</li>
           <li>
             <strong>Locais Seguros</strong> (como "Casa") ficam visíveis só para você. Quando um
@@ -215,7 +245,7 @@
           </li>
         </ul>
 
-        <h2>4. Foto de perfil</h2>
+        <h2>4. Fotos de perfil e do grupo</h2>
         <ul>
           <li>A foto é <strong>opcional</strong>. Sem foto, o aplicativo mostra suas iniciais.</li>
           <li>
@@ -249,9 +279,19 @@
           </li>
           <li>
             Você pode <strong>trocar ou remover</strong> a foto quando quiser. Removida, ela sai do
-            banco de dados na hora. Cópias de segurança seguem o prazo descrito na seção 6.
+            banco de dados na hora. Cópias de segurança seguem o prazo descrito na seção 7.
           </li>
-          <li>Não fazemos reconhecimento facial nem análise do conteúdo da foto.</li>
+          <li>
+            <strong>Foto do grupo.</strong> Também é opcional; sem ela, o aplicativo mostra um
+            ícone. Só quem é dono ou administrador do grupo pode escolher, trocar ou remover a foto,
+            que recebe o mesmo tratamento da foto de perfil: o aplicativo acessa só a imagem
+            escolhida ou tirada na hora, e o servidor gera uma nova versão de 256 × 256 pixels, sem
+            metadados nem localização. Só quem é membro do grupo naquele momento vê a foto; não
+            existe link público. A foto é do grupo, não de uma pessoa: não entra no arquivo de
+            exportação individual e continua no grupo se a conta de quem a enviou for excluída (o
+            registro de quem a enviou é apagado).
+          </li>
+          <li>Não fazemos reconhecimento facial nem análise do conteúdo das fotos.</li>
         </ul>
 
         <h2>5. Bateria e conexão durante alertas e trajetos</h2>
@@ -300,8 +340,11 @@
         <p>
           Não vendemos seus dados e não os cedemos para publicidade. Os dados de que você escolhe
           compartilhar (nome, foto, localização, bateria, alertas e trajetos) ficam visíveis para os
-          membros dos seus grupos, nas condições descritas acima. Além deles, há apenas estes
-          prestadores de serviço, necessários para o aplicativo e o site funcionarem:
+          membros dos seus grupos, nas condições descritas acima. Além deles, recebem dados apenas
+          os serviços abaixo, necessários para o aplicativo e o site funcionarem. Eles atuam como
+          prestadores de serviço, tratando os dados para nos atender; a exceção é o Google, que pode
+          usar os dados técnicos do SDK do Google Maps também para finalidades próprias, como
+          descrito na tabela:
         </p>
         <div class="table-wrap">
           <table>
@@ -336,10 +379,19 @@
               <tr>
                 <td>Google Maps (Android) e Apple Maps (iPhone)</td>
                 <td>
-                  As requisições que o seu próprio aparelho faz para desenhar o mapa, como acontece
-                  em qualquer aplicativo de mapas
+                  As requisições que o seu próprio aparelho faz para desenhar o mapa. No Android, o
+                  SDK do Google Maps também envia ao Google, por conta própria, dados técnicos:
+                  modelo e versão do sistema do aparelho, endereço IP, um identificador pseudônimo
+                  do SDK, registros de falhas do mapa e eventos de interação com o mapa (como mover
+                  e aproximar). O SafeCircle não envia ao Google o seu nome nem o seu e-mail; o
+                  marcador e o caminho são desenhados no próprio aparelho, e o mapa carrega a região
+                  exibida na tela
                 </td>
-                <td>Mostrar o mapa da localização ao vivo</td>
+                <td>
+                  Mostrar o mapa da localização ao vivo. O Google informa que também usa esses dados
+                  técnicos para manter e melhorar os próprios serviços, medir o uso do SDK e
+                  melhorar a estabilidade, conforme a política de privacidade do Google
+                </td>
               </tr>
               <tr>
                 <td>Resend (envio de e-mail)</td>
@@ -371,8 +423,9 @@
           transferência internacional acontece só para executar o serviço que você usa.
         </p>
         <p>
-          Não usamos ferramentas de análise de uso, de atribuição de instalação nem de relatório de
-          falhas nesta versão.
+          O SafeCircle não usa ferramentas próprias de análise de uso, de atribuição de instalação
+          nem de relatório de falhas nesta versão (os dados técnicos do SDK do Google Maps estão
+          descritos acima).
         </p>
 
         <h2>7. Por quanto tempo guardamos</h2>
@@ -386,14 +439,17 @@
             </thead>
             <tbody>
               <tr>
-                <td>Localização, de alertas e de compartilhamentos</td>
+                <td>
+                  Localização, de alertas e de compartilhamentos (inclui o caminho do trajeto
+                  mostrado no mapa)
+                </td>
                 <td>
                   30 dias após o encerramento. Num trajeto em que a chegada não foi confirmada, a
                   localização é apagada junto com o trajeto, 90 dias depois do prazo
                 </td>
               </tr>
               <tr>
-                <td>Check-ins e trajetos finalizados</td>
+                <td>Check-ins e trajetos finalizados, com o meio de transporte informado</td>
                 <td>90 dias</td>
               </tr>
               <tr>
@@ -403,6 +459,10 @@
               <tr>
                 <td>Foto de perfil</td>
                 <td>Até você remover a foto ou excluir a conta</td>
+              </tr>
+              <tr>
+                <td>Foto do grupo</td>
+                <td>Até ser removida ou até o grupo ser excluído</td>
               </tr>
               <tr>
                 <td>Última leitura de bateria</td>
@@ -462,6 +522,17 @@
             grupos em que você era a única pessoa.
           </li>
           <li>
+            <strong>Excluir um grupo.</strong> Quem é dono do grupo pode excluí-lo pelo aplicativo,
+            confirmando o nome do grupo. A exclusão é definitiva e apaga o grupo, a foto do grupo,
+            os convites pendentes, as participações e
+            <strong>os alertas, check-ins e trajetos já encerrados daquele grupo</strong>, com as
+            localizações deles, inclusive os criados por outros membros. Um trajeto que também foi
+            compartilhado com outro grupo continua disponível para esse outro grupo. A exclusão fica
+            bloqueada enquanto houver alerta, trajeto ou check-in em andamento no grupo, e o
+            aplicativo mostra antes quantas pessoas e convites serão afetados. Se você quiser
+            guardar seu histórico, exporte seus dados antes.
+          </li>
+          <li>
             <strong>Apagar sua conta sem o aplicativo.</strong> Se você não tem mais o aplicativo ou
             não consegue entrar, veja
             <a href="/exclusao-conta">como solicitar a exclusão da conta fora do app</a>, por
@@ -473,8 +544,8 @@
           </li>
           <li>
             <strong>Retirar consentimentos.</strong> Você pode parar o compartilhamento de
-            localização ou de bateria e remover a foto de perfil a qualquer momento, pelo próprio
-            aplicativo.
+            localização ou de bateria e remover a foto de perfil (ou, se você administra o grupo, a
+            foto do grupo) a qualquer momento, pelo próprio aplicativo.
           </li>
           <li>
             <strong>Outros direitos da LGPD</strong>, como confirmação do tratamento, correção,

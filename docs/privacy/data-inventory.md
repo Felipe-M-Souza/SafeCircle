@@ -190,8 +190,12 @@ CASCADE`), e a prévia da exclusão informa `profilePhoto`. Cópias em backup
 
 ### Trajeto Seguro 2.0 (missão 05.03) — o que muda
 
-- **Nada novo é coletado no GPS.** Velocidade, direção e precisão já faziam
-  parte de cada ponto (`journey_location_updates.speed/heading/accuracy`).
+- **Nada novo é coletado no GPS.** Velocidade, direção, precisão e altitude
+  (quando o GPS informa) já faziam parte de cada ponto
+  (`journey_location_updates` e `alert_location_updates`:
+  `speed/heading/accuracy/altitude`) e são guardadas com ele (30 dias).
+  A velocidade exibida é a mediana das velocidades do GPS nas leituras
+  recentes; sem elas, a distância entre duas posições.
   Velocidade estimada, direção, distância percorrida e tempo de trajeto são
   **calculados na hora** (aparelho ou servidor) e **não são gravados** como
   histórico próprio.
@@ -227,8 +231,9 @@ CASCADE`), e a prévia da exclusão informa `profilePhoto`. Cópias em backup
   - Some ao ser removida ou com o grupo.
   - É processada no servidor (recorte, redução, JPEG novo **sem EXIF, GPS, XMP
     ou ICC**).
-  - **Data Safety:** "Fotos" já é declarado para a foto de perfil (enviada pela
-    pessoa, compartilhada com os grupos). A foto do grupo cabe na mesma
-    declaração. Recomenda-se citar "foto do grupo" na política de privacidade.
+  - **Data Safety:** a foto do grupo cabe no mesmo tipo "Fotos" da foto de
+    perfil. **Atenção (conferido na Play Console em 30/12/2026):** a ficha de
+    Data Safety ainda **não foi preenchida**, então nenhum tipo está declarado,
+    nem "Fotos". A proposta completa aguarda aprovação (missão 05.05).
   - Nenhuma permissão Android nova: o seletor de fotos do sistema dispensa
     acesso ao armazenamento; a câmera é pedida só no toque.
