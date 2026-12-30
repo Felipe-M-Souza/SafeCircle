@@ -687,6 +687,21 @@ pergunta de rename). Se reprovar por schema: `pnpm --filter @safecircle/api
 db:generate` localmente, revisar e versionar a migration. Nunca editar uma
 migration já aplicada para "passar" na verificação.
 
+**Fim de linha das migrations.** O migrador grava em
+`drizzle.__drizzle_migrations` o SHA-256 do `.sql` como ele está no disco de
+quem faz o deploy. A regra `*.sql text eol=lf` do `.gitattributes` garante LF
+em qualquer sistema. Antes dela, deploys feitos de um checkout do Windows
+(`core.autocrlf=true`) gravaram o hash da versão CRLF da 0018, 0019 e 0020:
+em produção esses três hashes não batem com o `sha256sum` do arquivo do Git, e
+está tudo certo. O drizzle decide o que aplicar pela data (`created_at` contra
+o `when` do journal), não pelo hash, então não há efeito funcional. Nunca
+"corrigir" esses registros no banco nem editar as migrations para casar os
+hashes. Para conferir uma migration aplicada, compare a data, ou o hash da
+versão CRLF (`perl -pe 's/\n/\r\n/' arquivo.sql | sha256sum`, que reproduz
+os hashes gravados: 0018 `d3e677b6…`, 0019 `8811dd74…`, 0020 `742f1b87…`). Num checkout antigo,
+depois de puxar a regra, recrie os `.sql` uma vez (`rm apps/api/drizzle/*.sql
+&& git checkout -- apps/api/drizzle/`) para que saiam com LF.
+
 Depois de cada deploy/RC: `SMOKE_API_URL=https://<host> pnpm smoke:api`. Ele
 cria e apaga uma conta sintética (`smoke.*@safecircle.test`) — não deixa
 resíduo. Bloqueadores, evidências, plano de aparelho e rollback vivem em
