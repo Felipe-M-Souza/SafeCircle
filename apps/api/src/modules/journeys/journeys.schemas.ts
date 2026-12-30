@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { JOURNEY_TRANSPORT_MODES } from "../../infrastructure/database/schema.js";
 
 /**
  * Validação do Trajeto Seguro (Phase 8).
@@ -59,6 +60,13 @@ export const createJourneySchema = z
      */
     destinationSafePlaceId: z.string().uuid("Local Seguro inválido.").optional(),
     liveLocationEnabled: z.boolean().optional().default(false),
+    /**
+     * Trajeto Seguro 2.0 (missão 05.03): meio de transporte OPCIONAL. Clientes
+     * antigos não enviam; API antiga ignora (objeto não estrito).
+     */
+    transportMode: z
+      .enum(JOURNEY_TRANSPORT_MODES, { message: "Meio de transporte inválido." })
+      .optional(),
   })
   .superRefine((value, ctx) => {
     if ((value.groupId === undefined) === (value.groupIds === undefined)) {

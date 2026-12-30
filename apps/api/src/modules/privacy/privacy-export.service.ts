@@ -98,6 +98,8 @@ export interface PrivacyExport {
     destinationAreaEnteredAt: string | null;
     expectedArrivalAt: string;
     liveLocationEnabled: boolean;
+    /** Meio de transporte escolhido (missão 05.03), se houver. */
+    transportMode: string | null;
     startedAt: string;
     arrivedAt: string | null;
     cancelledAt: string | null;
@@ -270,6 +272,7 @@ export async function buildPrivacyExport(
       arrivedAt: safeJourneys.arrivedAt,
       cancelledAt: safeJourneys.cancelledAt,
       overdueAt: safeJourneys.overdueAt,
+      transportMode: safeJourneys.transportMode,
     })
     .from(safeJourneys)
     .where(eq(safeJourneys.userId, userId))
@@ -434,6 +437,7 @@ export async function buildPrivacyExport(
       destinationAreaEnteredAt: iso(row.destinationAreaEnteredAt),
       expectedArrivalAt: isoRequired(row.expectedArrivalAt),
       liveLocationEnabled: row.liveLocationEnabled,
+      transportMode: row.transportMode ?? null,
       startedAt: isoRequired(row.startedAt),
       arrivedAt: iso(row.arrivedAt),
       cancelledAt: iso(row.cancelledAt),

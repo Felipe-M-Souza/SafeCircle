@@ -22,6 +22,13 @@ interface LiveLocationMapProps {
   stale: boolean;
   /** Pessoa já autorizada nesta tela: marcador com avatar (ADR 0022). */
   person?: MapPerson | null;
+  /** Trajeto Seguro 2.0: rota percorrida e início (ver `LiveLocationMap.d.ts`). */
+  route?: MapRoute | null;
+}
+
+export interface MapRoute {
+  segments: Array<Array<{ latitude: number; longitude: number }>>;
+  start: { latitude: number; longitude: number } | null;
 }
 
 const DEFAULT_DELTA = 0.005;
@@ -53,6 +60,7 @@ export function LiveLocationMap({
   trail,
   stale,
   person = null,
+  route = null,
 }: LiveLocationMapProps): React.JSX.Element {
   if (!latest) {
     return (
@@ -79,7 +87,9 @@ export function LiveLocationMap({
     );
   }
 
-  return <NativeMapHost latest={latest} trail={trail} stale={stale} person={person} />;
+  return (
+    <NativeMapHost latest={latest} trail={trail} stale={stale} person={person} route={route} />
+  );
 }
 
 /** Sem `onMapLoaded` (tiles desenhados) nesse prazo, o mapa é considerado vazio. */
@@ -92,6 +102,7 @@ interface NativeMapProps {
   trail: LiveLocationPoint[];
   stale: boolean;
   person: MapPerson | null;
+  route: MapRoute | null;
 }
 
 /**
@@ -128,7 +139,7 @@ export function supportsTileLoadedSignal(): boolean {
   return Platform.OS === "android";
 }
 
-function NativeMapHost({ latest, trail, stale, person }: NativeMapProps): React.JSX.Element {
+function NativeMapHost({ latest, trail, stale, person, route }: NativeMapProps): React.JSX.Element {
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const [generation, setGeneration] = useState(0);
   const [loaded, setLoaded] = useState(false);
@@ -214,6 +225,7 @@ function NativeMapHost({ latest, trail, stale, person }: NativeMapProps): React.
           trail={trail}
           stale={stale}
           person={person}
+          route={route}
           onMounted={() => {
             mountedAtRef.current = Date.now();
             logMapEvent("map_mounted", { generation });
@@ -241,6 +253,7 @@ function NativeMap({
   trail,
   stale,
   person,
+  route,
   onMounted,
   onReady,
   onLoaded,
@@ -290,7 +303,37 @@ function NativeMap({
         showsBuildings={false}
         toolbarEnabled={false}
       >
-        {trail.length > 1 ? (
+        {route
+          ? route.segments.map((segment, index) =>
+              segment.length > 1 ? (
+                <Polyline
+                  // Trechos sem dados entre si NUNCA são ligados (sem caminho inventado).
+                  key={`route-${index}`}
+                  testID={`live-location-route-${index}`}
+                  coordinates={segment}
+                  strokeColor={colors.primary}
+                  strokeWidth={4}
+                  lineCap="round"
+                  lineJoin="round"
+                />
+              ) : null,
+            )
+          : null}
+        {route?.start ? (
+          <Circle
+            testID="live-location-route-start"
+            center={route.start}
+            radius={12}
+            strokeColor={colors.onAccent}
+            strokeWidth={2}
+            fillColor={colors.success}
+            zIndex={2}
+          />
+        ) : null}
+        {/* Com a rota do servidor (filtrada e em trechos), a trilha crua dos
+            últimos 15 min NÃO é desenhada: ela religaria saltos e interrupções
+            que a rota removeu (Codex P2). Só aparece como alternativa. */}
+        {trail.length > 1 && !(route && route.segments.length > 0) ? (
           <Polyline
             testID="live-location-trail"
             coordinates={trail.map((point) => ({

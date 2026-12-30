@@ -163,6 +163,7 @@ Vencimento (`OVERDUE`) é do **system** (scheduler), nunca de um usuário.
 | `POST /journeys/:journeyId/live-location/stop`    | 401  | ✅      | 403   | 403    | 404             |
 | `GET /journeys/:journeyId/live-location`          | 401  | ✅      | ✅    | ✅     | 404             |
 | `GET /journeys/:journeyId/live-location/history`  | 401  | ✅      | ✅    | ✅     | 404             |
+| `GET /journeys/:journeyId/live-location/route`    | 401  | ✅      | ✅    | ✅     | 404             |
 | `DELETE /journeys/:journeyId/groups/:groupId`     | 401  | ✅⁷     | 403   | 403    | 404             |
 | `GET /journeys/capabilities`                      | 401  | ✅      | ✅    | ✅     | ✅              |
 

@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { strings } from "../i18n/pt-BR";
 import type { SafeJourney } from "../lib/api";
+import { serverNow } from "../lib/server-clock";
 import {
   FIRST_FIX_HINT_AFTER_MS,
   isStale,
@@ -15,6 +16,8 @@ import {
 } from "../live-location/useLiveLocation";
 import { colors } from "../theme/colors";
 import { LiveLocationMap } from "./LiveLocationMap";
+import { JourneyMetrics } from "./JourneyMetrics";
+import { useJourneyRoute } from "../journeys/useJourneyRoute";
 import { MapStatusStrip } from "./MapStatusStrip";
 import { PrimaryButton } from "./PrimaryButton";
 
@@ -85,8 +88,26 @@ export function JourneyLiveLocationSection({
   }
 
   const latest = pickLatestPoint(view.state?.latest ?? null, ownPoint);
-  const stale = latest ? isStale(latest.receivedAt, now) : false;
+  // Horários do servidor (receivedAt, startedAt) comparados com o relógio do
+  // SERVIDOR estimado: um celular adiantado/atrasado não muda "há X s", o
+  // tempo de trajeto nem o "desatualizado" (Codex P2; mesmo ajuste do
+  // contador de prazo em JourneyDetailsScreen).
+  const clockNow = serverNow(now);
+  // Exceção (Codex P2): o ponto do PRÓPRIO aparelho, recém-enviado, tem
+  // horários do relógio local (`sentAt`/captura). Compará-lo com o relógio do
+  // servidor somaria a diferença à idade dele; usa o relógio local.
+  const latestIsOwn = latest !== null && latest === ownPoint;
+  const pointNow = latestIsOwn ? now : clockNow;
+  const stale = latest ? isStale(latest.receivedAt, pointNow) : false;
   const serverStatus = view.state?.status ?? "INACTIVE";
+  // Trajeto Seguro 2.0: rota percorrida e distância (recalculadas a cada ponto
+  // novo, no máximo a cada 30 s). API anterior → trilha recente de sempre.
+  const routeState = useJourneyRoute(journey.id, enabled, latest?.receivedAt ?? null);
+  const route = routeState.status === "ready" ? routeState.route : null;
+  const mapRoute = useMemo(
+    () => (route ? { segments: route.segments, start: route.start } : null),
+    [route],
+  );
   useStaleRecheck(stale && serverStatus === "ACTIVE", view.reload);
 
   function statusLabel(): string {
@@ -189,6 +210,27 @@ export function JourneyLiveLocationSection({
             trail={view.history?.points ?? []}
             stale={stale}
             person={person}
+            route={mapRoute}
+          />
+          <JourneyMetrics
+            journey={journey}
+            latest={latest}
+            recent={view.history?.points ?? []}
+            stale={stale}
+            secondsSinceUpdate={latest ? secondsSince(latest.receivedAt, pointNow) : null}
+            distance={
+              route
+                ? {
+                    meters: route.distanceMeters,
+                    approximate: route.gaps > 0,
+                    partial: route.truncated,
+                  }
+                : null
+            }
+            now={clockNow}
+            pointNow={pointNow}
+            latestIsLocal={latestIsOwn}
+            isOwner={isOwner}
           />
           <MapStatusStrip
             status={
@@ -199,9 +241,7 @@ export function JourneyLiveLocationSection({
                   }
                 : null
             }
-            lastUpdate={latest ? t.lastUpdate(secondsSince(latest.receivedAt, now)) : null}
             stale={stale}
-            accuracy={latest && latest.accuracy !== null ? t.accuracy(latest.accuracy) : null}
           />
         </View>
       )}

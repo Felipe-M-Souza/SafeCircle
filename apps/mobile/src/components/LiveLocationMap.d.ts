@@ -11,6 +11,16 @@ export interface LiveLocationMapProps {
    * (foto ou iniciais, ADR 0022); sem ela, o alfinete padrão.
    */
   person?: { userId: string; name: string } | null;
+  /**
+   * Trajeto Seguro 2.0: rota realmente percorrida desde o início (trechos
+   * contínuos, nunca ligados entre si) e o ponto de início em destaque.
+   */
+  route?: MapRoute | null;
+}
+
+export interface MapRoute {
+  segments: Array<Array<{ latitude: number; longitude: number }>>;
+  start: { latitude: number; longitude: number } | null;
 }
 
 /**

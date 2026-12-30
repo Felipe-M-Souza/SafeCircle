@@ -141,6 +141,13 @@
       "when": 1798570728671,
       "tag": "0019_group_photos",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798632287971,
+      "tag": "0020_journey_transport_mode",
+      "breakpoints": true
     }
   ]
 }

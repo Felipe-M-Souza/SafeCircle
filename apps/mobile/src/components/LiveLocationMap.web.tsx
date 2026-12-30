@@ -9,6 +9,8 @@ interface LiveLocationMapProps {
   stale: boolean;
   /** Sem mapa na web: a pessoa não é usada aqui. */
   person?: { userId: string; name: string } | null;
+  /** Sem mapa na web: a rota não é desenhada aqui. */
+  route?: unknown;
 }
 
 /**

@@ -109,6 +109,7 @@ dono e durante SOS `ACTIVE` ou trajeto `ACTIVE`/`OVERDUE`.
 | Destino textual              | `safe_journeys.destination_label`               | Contexto do trajeto ("casa da mãe")       | Membros do grupo; dono (export)                                        | Junto com o trajeto                                                                              | idem                         | **alta** (é endereço em texto livre) | **Nunca** em push, realtime, outbox, audit ou log         |
 | Grupos do trajeto (ADR 0021) | `safe_journey_groups` (trajeto, grupo, horário) | Quem pode acompanhar o trajeto            | Dono (todos); cada membro só os grupos dele; dono (export: `groupIds`) | Junto com o trajeto; apagada na hora ao tirar o grupo; só vale enquanto o dono é membro do grupo | cascade de `journey:cleanup` | baixa                                | Push/realtime: só o `groupId` de um grupo do destinatário |
 | Motivo do cancelamento       | `safe_journeys.cancel_reason`                   | `OWNER` ou `NO_GROUPS` (ficou sem grupos) | Dono e quem vê o trajeto                                               | Junto com o trajeto                                                                              | idem                         | baixa                                | Nunca em push                                             |
+| Meio de transporte (05.03)   | `safe_journeys.transport_mode`                  | Contexto para quem acompanha (opcional)   | Dono e quem vê o trajeto; dono (export)                                | Junto com o trajeto                                                                              | idem                         | baixa                                | Nunca em push, realtime, outbox ou log                    |
 
 ## Locais Seguros (v1 — ADR 0017)
 
@@ -186,6 +187,27 @@ CASCADE`), e a prévia da exclusão informa `profilePhoto`. Cópias em backup
 - **Prestadores**: hospedagem da API e do banco na Railway (região
   `us-west2`, Estados Unidos); push via Expo e Firebase Cloud Messaging; e-mail
   via Resend; site na Cloudflare; mapas pelo SDK do Google Maps no aparelho.
+
+### Trajeto Seguro 2.0 (missão 05.03) — o que muda
+
+- **Nada novo é coletado no GPS.** Velocidade, direção e precisão já faziam
+  parte de cada ponto (`journey_location_updates.speed/heading/accuracy`).
+  Velocidade estimada, direção, distância percorrida e tempo de trajeto são
+  **calculados na hora** (aparelho ou servidor) e **não são gravados** como
+  histórico próprio.
+- **Rota percorrida** (`GET /journeys/:id/live-location/route`): devolve os
+  pontos já gravados, simplificados (até 500), em trechos, só com latitude,
+  longitude e horário da captura. **Exposição maior:** antes, quem acompanhava
+  via só os últimos 15 min (100 pontos). Agora vê o caminho desde o início do
+  trajeto. São o mesmo público (dono e membros atuais dos grupos do trajeto) e
+  os mesmos dados já compartilhados por opt-in. A rota some junto com os
+  pontos, 30 dias após o encerramento.
+- **Meio de transporte:** campo opcional, só apresentação. Entra na
+  exportação. Some com o trajeto (90 dias após finalizar).
+- **Data Safety:** sem tipo de dado novo. "Localização precisa" já é declarada
+  como compartilhada com os grupos durante o trajeto. A política de
+  privacidade deve mencionar que o grupo vê o **caminho percorrido durante o
+  trajeto** (texto sugerido no relatório da missão; nada publicado).
 
 ### Exclusão de grupo e foto do grupo (missão 05.03)
 

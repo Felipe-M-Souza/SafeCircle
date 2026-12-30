@@ -229,3 +229,41 @@ duplicação.
 Negativas: mais um processo periódico dentro da API (instância única);
 latência de até 15 s no vencimento; a retenção depende de um cron externo,
 como as das Phases 6 e 7; a localização segue limitada a primeiro plano.
+
+## Adendo (missão 05.03) — Trajeto Seguro 2.0
+
+- **Meio de transporte opcional** (`safe_journeys.transport_mode`, migration
+  0019, aditiva e nula): carro, moto, a pé, bicicleta, transporte coletivo ou
+  outro.
+  - Só apresentação: nunca decide alerta, prazo ou SOS.
+  - Clientes antigos não enviam. A API anterior ignora o campo (objeto não
+    estrito) e continua funcionando com a coluna, o que foi ensaiado no
+    PostgreSQL 18.
+- **Rota percorrida** (`GET /journeys/:id/live-location/route`): função pura
+  sobre os pontos gravados (`journey-route.ts`).
+  - Ordena pela captura.
+  - Descarta pontos imprecisos (> 100 m), coordenadas inválidas e saltos
+    impossíveis (> ~250 km/h).
+  - Filtra o ruído parado: só soma quando a pessoa se afasta mais de 10 m ou
+    mais que a precisão, até 50 m.
+  - Abre um trecho novo após 2 min sem pontos ou em outra sessão. A linha
+    nunca liga trechos; a distância conta a reta entre eles (mínimo
+    comprovado) e marca "aproximada".
+  - Limite de 500 pontos para desenho.
+  - Sem serviço de rotas, sem Google Directions, sem custo novo.
+- **Indicadores no app** (`journey-metrics.ts`):
+  - **velocidade estimada:** mediana das leituras do GPS nos últimos 30 s,
+    descartando valores negativos, impossíveis ou imprecisos. "Parado" é
+    diferente de "—" (desconhecido). Posição desatualizada → "—";
+  - **direção:** só em movimento (> ~5 km/h) e com rumo do GPS. O marcador
+    (foto) não gira: a direção aparece como seta discreta em "Mais
+    indicadores";
+  - **distância percorrida:** vem do servidor;
+  - **tempo de trajeto:** pelos horários da API, com início e prazo;
+  - **última atualização e precisão.**
+
+  Velocidade e distância são apresentadas como estimativas, nunca como
+  medição oficial. Nada dispara SOS ou alerta por velocidade.
+
+- **Condução:** quem compartilha vê o aviso "Se estiver dirigindo, não use o
+  celular". Nenhuma interação é exigida durante o trajeto.

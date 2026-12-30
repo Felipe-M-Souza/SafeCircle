@@ -92,6 +92,15 @@ plano.
 - A pessoa pode parar o compartilhamento a qualquer momento; ele também para
   quando o alerta/trajeto encerra.
 - Coordenadas vêm do GPS do aparelho e não são verificadas pelo servidor.
+- **Trajeto Seguro 2.0 (missão 05.03):**
+  - O meio de transporte (carro, moto, a pé, bicicleta, transporte coletivo ou
+    outro) é **opcional**, informado pela pessoa, e só aparece para quem
+    acompanha.
+  - Velocidade, direção, distância percorrida e a linha do caminho são
+    **calculadas a partir dos pontos já compartilhados**. Nenhum dado novo é
+    coletado, e não há histórico próprio de velocidade ou direção.
+  - O caminho segue o mesmo acesso e os mesmos 30 dias dos pontos.
+  - São estimativas do GPS, não medições oficiais, e nunca disparam alertas.
 
 ## 4. Compartilhamento com terceiros
 

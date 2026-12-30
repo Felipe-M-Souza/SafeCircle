@@ -503,7 +503,41 @@ export interface SafeJourney {
   arrivedAt: string | null;
   cancelledAt: string | null;
   overdueAt: string | null;
+  /** Meio de transporte (Trajeto Seguro 2.0). Ausente em APIs anteriores. */
+  transportMode?: JourneyTransportMode | null;
   createdAt: string;
+}
+
+/** Meios de transporte do Trajeto Seguro 2.0 (opcional, só apresentação). */
+export const JOURNEY_TRANSPORT_MODES = [
+  "CAR",
+  "MOTORCYCLE",
+  "WALK",
+  "BICYCLE",
+  "PUBLIC_TRANSPORT",
+  "OTHER",
+] as const;
+export type JourneyTransportMode = (typeof JOURNEY_TRANSPORT_MODES)[number];
+
+/** Ponto da rota percorrida (só posição e horário da captura). */
+export interface JourneyRoutePoint {
+  latitude: number;
+  longitude: number;
+  capturedAt: string;
+}
+
+/**
+ * Rota realmente percorrida (Trajeto Seguro 2.0): trechos contínuos (nunca
+ * ligados entre si), ponto de início e distância percorrida desde o início.
+ */
+export interface JourneyRoute {
+  segments: JourneyRoutePoint[][];
+  start: JourneyRoutePoint | null;
+  distanceMeters: number;
+  /** Interrupções sem dados: > 0 → a distância é aproximada. */
+  gaps: number;
+  pointCount: number;
+  truncated: boolean;
 }
 
 /**
@@ -522,6 +556,8 @@ export interface CreateJourneyInput {
   /** Inteiro, 10..1440. */
   durationMinutes: number;
   liveLocationEnabled?: boolean;
+  /** Opcional; só enviado quando a pessoa escolhe (API antiga ignora). */
+  transportMode?: JourneyTransportMode;
 }
 
 /** O que a API permite na criação de trajetos (ADR 0021). */
@@ -873,6 +909,10 @@ export function createApiClient(bridge?: AuthBridge) {
     },
     getJourneyLiveLocationHistory(journeyId: string): Promise<LiveLocationHistory> {
       return authed<LiveLocationHistory>("GET", `/journeys/${journeyId}/live-location/history`);
+    },
+    /** Trajeto Seguro 2.0. API anterior → 404 (o app volta à trilha recente). */
+    getJourneyRoute(journeyId: string): Promise<JourneyRoute> {
+      return authed<JourneyRoute>("GET", `/journeys/${journeyId}/live-location/route`);
     },
 
     // --- Status de bateria e conectividade (ADR 0020) ---

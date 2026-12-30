@@ -258,6 +258,14 @@ export function JourneyDetailsScreen({
           value={groups.map((group) => group.name).join(", ")}
         />
         <Row label={t.destinationRow} value={journey.destinationLabel ?? t.noDestination} />
+        {journey.transportMode ? (
+          <Row
+            label={t.transportRow}
+            value={`${t.transportIcons[journey.transportMode] ?? ""} ${
+              t.transportModes[journey.transportMode] ?? journey.transportMode
+            }`.trim()}
+          />
+        ) : null}
         <Row label={t.expectedAt} value={formatTime(journey.expectedArrivalAt)} />
         {journey.arrivedAt ? (
           <Row label={t.arrivedAt} value={formatTime(journey.arrivedAt)} />
