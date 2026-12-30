@@ -2,6 +2,11 @@ name: Manifest Android
 
 # Mescla o manifest da variante release e confere as permissões. NÃO gera APK
 # nem AAB e não usa credencial: para na tarefa de manifest do Gradle.
+#
+# Missão 05.05: os módulos nativos locais (apps/mobile/modules/**) também
+# entram no manifest final (ex.: TileService e Activity dos atalhos do SOS) e
+# não disparavam esta verificação nos PRs #92 e #93. Agora disparam, e a main
+# é conferida a cada push nesses caminhos (base = commit anterior do push).
 on:
   pull_request:
     paths:
@@ -9,6 +14,18 @@ on:
       - "apps/mobile/package.json"
       - "apps/mobile/android-permissions.json"
       - "apps/mobile/plugins/**"
+      - "apps/mobile/modules/**"
+      - "pnpm-lock.yaml"
+      - "scripts/android-permissions-check.mjs"
+      - ".github/workflows/android-manifest.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/mobile/app.json"
+      - "apps/mobile/package.json"
+      - "apps/mobile/android-permissions.json"
+      - "apps/mobile/plugins/**"
+      - "apps/mobile/modules/**"
       - "pnpm-lock.yaml"
       - "scripts/android-permissions-check.mjs"
       - ".github/workflows/android-manifest.yml"
@@ -56,7 +73,7 @@ jobs:
       - name: Manifest da base
         working-directory: apps/mobile
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           cp app.json "$RUNNER_TEMP/app.head.json"
           git show "$BASE_SHA:apps/mobile/app.json" > app.json
