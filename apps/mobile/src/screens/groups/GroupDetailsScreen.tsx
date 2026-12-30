@@ -5,11 +5,17 @@ import { PrimaryButton } from "../../components/PrimaryButton";
 import { Screen } from "../../components/Screen";
 import { TextField } from "../../components/TextField";
 import { strings, translateApiError } from "../../i18n/pt-BR";
-import { type GroupInvitation, type GroupMember, type GroupSummary } from "../../lib/api";
+import { ApiError, type GroupInvitation, type GroupMember, type GroupSummary } from "../../lib/api";
 import { colors } from "../../theme/colors";
 import type { Nav } from "../../navigation/types";
 import { PersonName } from "../../components/PersonName";
 import { GroupNotificationReadinessNotice } from "../../components/GroupNotificationReadinessNotice";
+import { GroupPhotoEditor } from "../../components/GroupPhotoEditor";
+import { SectionHeader } from "../../components/ui/primitives";
+import { groupPhotoStore } from "../../profile-photo/ProfilePhotoStore";
+import { useProfilePhotosEnabled } from "../../profile-photo/useProfilePhoto";
+import { useRealtimeEvents } from "../../realtime/RealtimeProvider";
+import type { RealtimeEvent } from "../../realtime/events";
 
 interface Confirm {
   message: string;
@@ -34,6 +40,8 @@ export function GroupDetailsScreen({
   const [busy, setBusy] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [newName, setNewName] = useState("");
+  const [gone, setGone] = useState(false);
+  const photosEnabled = useProfilePhotosEnabled(groupPhotoStore);
 
   const canManage = group?.role === "OWNER" || group?.role === "ADMIN";
   const isOwner = group?.role === "OWNER";
@@ -51,6 +59,13 @@ export function GroupDetailsScreen({
         setPending([]);
       }
     } catch (e) {
+      // Grupo excluído (ou acesso removido) enquanto a tela estava aberta.
+      if (e instanceof ApiError && e.code === "GROUP_NOT_FOUND") {
+        setGone(true);
+        setGroup(null);
+        groupPhotoStore.removeLocal(groupId);
+        return;
+      }
       setError(translateApiError(e, strings.common.genericError));
     }
   }, [api, groupId]);
@@ -58,6 +73,23 @@ export function GroupDetailsScreen({
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Missão 05.03: exclusão do grupo, saída, remoção ou papel alterado chegam
+  // por realtime — a tela recarrega e, se o grupo sumiu, avisa.
+  const onEvent = useCallback(
+    (event: RealtimeEvent) => {
+      // GROUP_UPDATED: nome ou foto trocados por outra pessoa (missão 05.03).
+      if (
+        (event.type === "GROUP_MEMBERSHIP_CHANGED" || event.type === "GROUP_UPDATED") &&
+        event.data.groupId === groupId
+      ) {
+        void load();
+      }
+    },
+    [groupId, load],
+  );
+  const onResync = useCallback(() => void load(), [load]);
+  useRealtimeEvents(onEvent, onResync);
 
   async function runAction(action: () => Promise<void>) {
     setBusy(true);
@@ -84,7 +116,11 @@ export function GroupDetailsScreen({
   if (!group) {
     return (
       <Screen title="" onBack={() => nav.goBack()}>
-        {error ? (
+        {gone ? (
+          <Text style={styles.subtitle} testID="group-gone">
+            {t.groupGone}
+          </Text>
+        ) : error ? (
           <Text style={styles.error}>{error}</Text>
         ) : (
           <ActivityIndicator color={colors.primary} />
@@ -99,6 +135,15 @@ export function GroupDetailsScreen({
         {t.membersTitle(group.memberCount)} · {strings.roles[group.role]}
       </Text>
       <GroupNotificationReadinessNotice readiness={group.notificationReadiness} />
+
+      <GroupPhotoEditor
+        groupId={groupId}
+        groupName={group.name}
+        currentVersion={group.photoVersion ?? null}
+        canEdit={canManage && group.photoVersion !== undefined}
+        uploadsEnabled={photosEnabled}
+        onChanged={() => void load()}
+      />
 
       <Pressable
         style={styles.secondaryButton}
@@ -116,6 +161,7 @@ export function GroupDetailsScreen({
         <Text style={styles.secondaryText}>{strings.journeys.viewGroupJourneys}</Text>
       </Pressable>
 
+      {canManage ? <SectionHeader title={t.manageTitle} /> : null}
       {canManage ? (
         renaming ? (
           <View style={styles.renameRow}>
@@ -143,6 +189,18 @@ export function GroupDetailsScreen({
             <Pressable style={styles.secondaryButton} onPress={() => setRenaming(true)}>
               <Text style={styles.secondaryText}>{t.rename}</Text>
             </Pressable>
+            {isOwner ? (
+              <Pressable
+                style={[styles.secondaryButton, styles.dangerButton]}
+                onPress={() =>
+                  nav.navigate({ name: "deleteGroup", groupId, groupName: group.name })
+                }
+                accessibilityRole="button"
+                testID="group-delete"
+              >
+                <Text style={styles.dangerText}>{t.deleteGroup}</Text>
+              </Pressable>
+            ) : null}
           </View>
         )
       ) : null}
@@ -299,6 +357,8 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   secondaryText: { color: colors.primaryText, fontWeight: "600" },
+  dangerButton: { borderColor: colors.danger },
+  dangerText: { color: colors.danger, fontWeight: "700" },
   renameRow: { gap: 10 },
   inlineActions: { flexDirection: "row", alignItems: "center", gap: 14 },
   link: { color: colors.primary, fontWeight: "700" },

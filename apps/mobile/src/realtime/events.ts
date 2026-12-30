@@ -44,6 +44,8 @@ export const REALTIME_EVENT_TYPES = [
   // Encaminhamento das notificações do SOS (issue #82) — só para quem criou e
   // só com o alertId; o estado vem do REST.
   "ALERT_NOTIFICATION_STATUS_CHANGED",
+  // Missão 05.03 — nome ou foto do grupo mudou. Só o groupId; o estado vem do REST.
+  "GROUP_UPDATED",
 ] as const;
 
 export type RealtimeEventType = (typeof REALTIME_EVENT_TYPES)[number];

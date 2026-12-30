@@ -188,6 +188,73 @@ export const ptBR = {
     detailsBadge: "Acionado em modo discreto",
     listBadge: "Modo discreto",
   },
+  // Missão 05.02: atalhos do SOS discreto (só abrem o fluxo; nunca enviam sozinhos).
+  discreetShortcuts: {
+    groupTitle: "Grupo de emergência",
+    groupHint:
+      "Usado quando você abre o SOS discreto por um atalho. Você ainda pode trocar antes de enviar.",
+    groupFirst: "Primeiro grupo da lista",
+    groupsLoadError: "Não foi possível carregar seus grupos.",
+    methodsTitle: "Formas de abrir o SOS discreto",
+    methodsIntro:
+      "Os atalhos só ABREM o SOS discreto. O pedido continua exigindo o gesto de 2 segundos e pode ser cancelado por 3 segundos. Nenhum atalho liga para a emergência.",
+    shortcutsToggleOn: "DESATIVAR ATALHOS",
+    shortcutsToggleOff: "ATIVAR ATALHOS",
+    shortcutsNeedDiscreet: "Ative o SOS discreto acima para usar os atalhos.",
+    shortcutsUnavailable:
+      "Atalhos do sistema indisponíveis neste aparelho ou nesta versão do app. O acionamento dentro do app continua funcionando.",
+    shortcutsEnabledMessage: "Atalhos ativados neste aparelho.",
+    shortcutsDisabledMessage: "Atalhos desativados. Nenhum atalho abre mais o SOS discreto.",
+    statusAvailable: "Disponível",
+    statusOn: "Ativado",
+    statusOff: "Desativado",
+    statusAdded: "Adicionado",
+    statusNotAdded: "Não adicionado",
+    statusUnknown: "Não confirmado",
+    statusUnsupported: "Indisponível neste aparelho",
+    inAppTitle: "Dentro do app",
+    inAppBody: "Área discreta na Início e na Central de SOS. Sempre disponível.",
+    tileTitle: "Configurações rápidas",
+    tileBody:
+      "Puxe a barra do topo e toque no bloco “SafeCircle”. Com o aparelho bloqueado, o Android pede o desbloqueio antes de abrir o app.",
+    tileAdd: "ADICIONAR ÀS CONFIGURAÇÕES RÁPIDAS",
+    tileManual:
+      "Para adicionar: puxe a barra do topo duas vezes, toque no lápis (Editar) e arraste o bloco “SafeCircle”.",
+    tileResult: {
+      added: "Bloco adicionado.",
+      already: "O bloco já estava adicionado.",
+      declined: "O bloco não foi adicionado.",
+      unsupported: "Este Android não oferece o pedido automático. Siga as instruções acima.",
+      error: "Não foi possível pedir ao sistema. Siga as instruções acima.",
+    },
+    iconTitle: "Atalho no ícone do app",
+    iconBody:
+      "Toque e segure o ícone do SafeCircle e escolha “Atalho rápido”. Também é possível fixá-lo na tela inicial.",
+    iconPin: "FIXAR NA TELA INICIAL",
+    iconPinRequested: "Confirme na janela do sistema para fixar o atalho.",
+    iconPinUnsupported: "A tela inicial deste aparelho não aceita atalhos fixados.",
+    sideKeyTitle: "Botão lateral (Samsung)",
+    sideKeyBody:
+      "Cria a entrada “Atalho SafeCircle” na lista de apps. Depois, em Configurações › Recursos avançados › Botão lateral › Pressionar duas vezes › Abrir app, escolha “Atalho SafeCircle”.",
+    sideKeyLimits:
+      "O botão lateral só abre o app; o pedido continua exigindo o gesto. Com o aparelho bloqueado, a Samsung pode pedir o desbloqueio primeiro. Disponibilidade varia por modelo e versão da One UI.",
+    sideKeyEnable: "CRIAR ENTRADA “ATALHO SAFECIRCLE”",
+    sideKeyDisable: "REMOVER ENTRADA",
+    trainingTitle: "Modo de treinamento",
+    trainingBody:
+      "Enquanto estiver ligado, os atalhos abrem o SOS discreto em treino: o gesto e a contagem funcionam, mas nada é enviado e ninguém é avisado.",
+    trainingOn: "DESLIGAR TREINAMENTO",
+    trainingOff: "LIGAR TREINAMENTO",
+    trainingBanner: "Modo de treinamento: nada será enviado.",
+    prefsLoadError:
+      "Não foi possível ler as preferências do atalho. Por segurança, o SOS discreto não será enviado por aqui; use o SOS normal acima ou abra o atalho de novo.",
+    saveError: "Não foi possível salvar. A configuração anterior continua valendo.",
+    prefsReadError:
+      "Não foi possível ler o grupo de emergência e o modo de treinamento salvos. Confira e salve de novo.",
+    disabledFromShortcut:
+      "O SOS discreto está desativado. Ative em Perfil › Preferências de segurança › SOS discreto.",
+    openSettings: "Abrir configuração",
+  },
   sos: {
     holdLabel: "SEGURE PARA PEDIR AJUDA",
     holdHint: "Mantenha pressionado para ativar.",
@@ -834,6 +901,67 @@ export const ptBR = {
       `Tornar ${name} proprietário do grupo? Você passa a ser administrador.`,
     cancel: "Cancelar",
     confirm: "Confirmar",
+    // Missão 05.03 — gestão do grupo
+    manageTitle: "Gerenciar grupo",
+    groupPhotoLabel: (name: string) => `Foto do grupo ${name}`,
+    genericGroupIcon: (name: string) => `Grupo ${name}, sem foto`,
+    addPhoto: "Adicionar foto do grupo",
+    changePhoto: "Alterar foto do grupo",
+    removePhoto: "Remover foto do grupo",
+    confirmRemovePhoto: "Remover a foto do grupo? Todos os membros voltam a ver o ícone padrão.",
+    photoFromGallery: "Escolher da galeria",
+    photoFromCamera: "Tirar foto",
+    photoPreviewHint: "Assim a foto vai aparecer para os membros do grupo.",
+    photoSave: "Salvar foto",
+    photoUploading: (percent: number) => `Enviando… ${percent}%`,
+    photoSaved: "Foto do grupo atualizada.",
+    photoRemoved: "Foto do grupo removida.",
+    photoPrivacy:
+      "Só os membros do grupo veem esta foto. Ela é recortada e reduzida, e dados como localização e data são removidos antes de salvar.",
+    photoStale: "A foto foi alterada por outra pessoa. Mostrando a versão atual.",
+    deleteGroup: "Excluir grupo",
+    groupGone: "Este grupo não existe mais ou você não participa mais dele.",
+  },
+  deleteGroup: {
+    title: "Excluir grupo",
+    intro: (name: string) => `Você está prestes a excluir o grupo "${name}".`,
+    permanent: "Esta ação é permanente e não pode ser desfeita.",
+    consequencesTitle: "O que acontece:",
+    consequences: (members: number, invitations: number) => [
+      members <= 1
+        ? "Você é o único membro: o grupo deixa de existir."
+        : `As ${members} pessoas do grupo, incluindo você, perdem o acesso a ele imediatamente.`,
+      "O histórico de alertas, check-ins e trajetos deste grupo é apagado.",
+      "Trajetos que também foram compartilhados com outros grupos continuam nesses grupos.",
+      invitations > 0
+        ? `${invitations === 1 ? "1 convite pendente deixa" : `${invitations} convites pendentes deixam`} de valer.`
+        : "Convites pendentes deixam de valer.",
+      "A foto do grupo é apagada.",
+      "Se este era seu grupo do SOS discreto, escolha outro em Perfil → Preferências de segurança.",
+      "Seus outros grupos não mudam.",
+    ],
+    blockedTitle: "Não é possível excluir agora",
+    blocked: (alerts: number, checkins: number, journeys: number) =>
+      [
+        alerts > 0
+          ? `${alerts === 1 ? "1 alerta de SOS ativo" : `${alerts} alertas de SOS ativos`}`
+          : null,
+        checkins > 0
+          ? `${checkins === 1 ? "1 check-in em andamento" : `${checkins} check-ins em andamento`}`
+          : null,
+        journeys > 0
+          ? `${journeys === 1 ? "1 trajeto em andamento" : `${journeys} trajetos em andamento`}`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(", ") + ". Aguarde o encerramento e tente de novo.",
+    recheck: "Verificar de novo",
+    rechecking: "Verificando…",
+    typeNameLabel: "Para confirmar, digite o nome do grupo",
+    submit: "Excluir grupo definitivamente",
+    deleting: "Excluindo…",
+    deleted: "Grupo excluído.",
+    onlyOwner: "Só quem é proprietário do grupo pode excluí-lo.",
   },
   invite: {
     title: (groupName: string) => `Convidar para ${groupName}`,
@@ -1040,6 +1168,13 @@ export const ptBR = {
     PROFILE_PHOTO_INVALID: "Não foi possível usar esta imagem. Escolha outra foto.",
     PROFILE_PHOTO_PRECONDITION_REQUIRED: "Atualize a tela e tente de novo.",
     PROFILE_PHOTO_CONFLICT: "Sua foto mudou em outro aparelho. Atualize e tente de novo.",
+    // Missão 05.03 — exclusão e foto do grupo
+    GROUP_DELETE_CONFIRMATION_MISMATCH:
+      "O nome digitado não confere com o nome do grupo. Confira e tente de novo.",
+    CONCURRENT_UPDATE_CONFLICT: "Outra alteração aconteceu ao mesmo tempo. Tente de novo.",
+    GROUP_DELETION_BLOCKED_BY_ACTIVE_RESOURCES:
+      "Há um alerta, check-in ou trajeto em andamento neste grupo. Aguarde o encerramento para excluir.",
+    GROUP_PHOTO_NOT_FOUND: "Foto do grupo não encontrada.",
     PROFILE_PHOTO_BUSY: "Muitas fotos sendo enviadas agora. Tente novamente em instantes.",
   } as Record<string, string>,
 } as const;

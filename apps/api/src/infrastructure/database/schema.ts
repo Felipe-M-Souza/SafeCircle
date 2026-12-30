@@ -1160,6 +1160,47 @@ export const userProfilePhotos = pgTable(
   ],
 );
 
+/**
+ * Foto do grupo (missão 05.03): mesma infraestrutura da foto de perfil
+ * (ADR 0022) — JPEG normalizado no servidor, sem metadados, até 128 KiB, lido
+ * só por membros (nunca URL pública). Some com o grupo (cascade).
+ */
+export const trustedGroupPhotos = pgTable(
+  "trusted_group_photos",
+  {
+    groupId: uuid("group_id")
+      .primaryKey()
+      .references(() => trustedGroups.id, { onDelete: "cascade" }),
+    content: bytea("content").notNull(),
+    mediaType: text("media_type").notNull(),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    byteSize: integer("byte_size").notNull(),
+    version: text("version").notNull(),
+    /** Quem enviou por último (OWNER/ADMIN). Conta excluída → nulo. */
+    updatedByUserId: uuid("updated_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check("trusted_group_photos_media_type", sql`${table.mediaType} = 'image/jpeg'`),
+    check(
+      "trusted_group_photos_dimensions",
+      sql`${table.width} between 1 and 1024 and ${table.height} between 1 and 1024`,
+    ),
+    check(
+      "trusted_group_photos_byte_size",
+      sql`${table.byteSize} between 1 and 131072 and ${table.byteSize} = octet_length(${table.content})`,
+    ),
+    check(
+      "trusted_group_photos_version_length",
+      sql`char_length(${table.version}) between 16 and 64`,
+    ),
+  ],
+);
+
 export const userProfilePhotosRelations = relations(userProfilePhotos, ({ one }) => ({
   user: one(users, { fields: [userProfilePhotos.userId], references: [users.id] }),
 }));

@@ -43,6 +43,10 @@ export const AUDIT_EVENT_TYPES = [
   "GROUP_INVITATION_CREATED",
   "GROUP_MEMBER_REMOVED",
   "GROUP_MEMBER_ROLE_CHANGED",
+  // Missão 05.03: exclusão do grupo e foto do grupo.
+  "GROUP_DELETED",
+  "GROUP_PHOTO_UPDATED",
+  "GROUP_PHOTO_DELETED",
   // Alerta de emergência
   "ALERT_CREATED",
   "ALERT_RESOLVED",
@@ -126,6 +130,8 @@ export const ALLOWED_METADATA_KEYS = [
   "stepsStopped",
   // Trajeto multigrupos (ADR 0021): QUANTOS grupos (número, nunca ids ou nomes).
   "groupCount",
+  // Exclusão de grupo (05.03): QUANTOS convites pendentes caíram (número).
+  "invitationsRevoked",
 ] as const;
 
 export type AuditMetadataKey = (typeof ALLOWED_METADATA_KEYS)[number];

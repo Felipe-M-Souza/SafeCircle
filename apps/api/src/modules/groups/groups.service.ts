@@ -1,8 +1,9 @@
-import { and, countDistinct, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, countDistinct, eq, inArray, ne, sql } from "drizzle-orm";
 import type { Database } from "../../infrastructure/database/client.js";
 import {
   groupMemberships,
   pushDevices,
+  trustedGroupPhotos,
   trustedGroups,
   userProfilePhotos,
   users,
@@ -10,6 +11,7 @@ import {
 } from "../../infrastructure/database/schema.js";
 import {
   enqueueAudit,
+  enqueueGroupUpdatedEffect,
   enqueueMembershipChangedEffects,
   enqueueRealtime,
   type DomainActionOptions,
@@ -34,6 +36,11 @@ export interface GroupSummary {
   memberCount: number;
   createdAt: string;
   notificationReadiness: NotificationReadiness;
+  /**
+   * Foto do grupo (missão 05.03): só a VERSÃO (ou `null`). A imagem sai em
+   * `GET /groups/:id/photo`, autorizada a cada leitura.
+   */
+  photoVersion: string | null;
 }
 
 function readiness(others: number, reachable: number): NotificationReadiness {
@@ -117,6 +124,7 @@ export async function createGroup(
       createdAt: group.createdAt.toISOString(),
       // Grupo recém-criado: ainda não há mais ninguém para avisar.
       notificationReadiness: "NONE" as const,
+      photoVersion: null,
     };
   });
 }
@@ -128,9 +136,11 @@ export async function listMyGroups(db: Database, userId: string): Promise<GroupS
       name: trustedGroups.name,
       role: groupMemberships.role,
       createdAt: trustedGroups.createdAt,
+      photoVersion: trustedGroupPhotos.version,
     })
     .from(groupMemberships)
     .innerJoin(trustedGroups, eq(trustedGroups.id, groupMemberships.groupId))
+    .leftJoin(trustedGroupPhotos, eq(trustedGroupPhotos.groupId, trustedGroups.id))
     .where(eq(groupMemberships.userId, userId));
 
   if (rows.length === 0) {
@@ -156,6 +166,7 @@ export async function listMyGroups(db: Database, userId: string): Promise<GroupS
       memberCount,
       createdAt: row.createdAt.toISOString(),
       notificationReadiness: readiness(memberCount - 1, reachableByGroup.get(row.id) ?? 0),
+      photoVersion: row.photoVersion ?? null,
     };
   });
 }
@@ -168,8 +179,14 @@ export async function getGroupDetails(
   const role = await requireMembership(db, groupId, userId);
 
   const [group] = await db
-    .select({ id: trustedGroups.id, name: trustedGroups.name, createdAt: trustedGroups.createdAt })
+    .select({
+      id: trustedGroups.id,
+      name: trustedGroups.name,
+      createdAt: trustedGroups.createdAt,
+      photoVersion: trustedGroupPhotos.version,
+    })
     .from(trustedGroups)
+    .leftJoin(trustedGroupPhotos, eq(trustedGroupPhotos.groupId, trustedGroups.id))
     .where(eq(trustedGroups.id, groupId))
     .limit(1);
 
@@ -186,6 +203,7 @@ export async function getGroupDetails(
     memberCount,
     createdAt: group.createdAt.toISOString(),
     notificationReadiness: readiness(memberCount - 1, reachable),
+    photoVersion: group.photoVersion ?? null,
   };
 }
 
@@ -196,10 +214,14 @@ export async function updateGroupName(
   name: string,
 ): Promise<GroupSummary> {
   await requireGroupRole(db, groupId, userId, ["OWNER", "ADMIN"]);
-  await db
-    .update(trustedGroups)
-    .set({ name, updatedAt: new Date() })
-    .where(eq(trustedGroups.id, groupId));
+  await db.transaction(async (tx) => {
+    await tx
+      .update(trustedGroups)
+      .set({ name, updatedAt: new Date() })
+      .where(eq(trustedGroups.id, groupId));
+    // Missão 05.03: quem está com o grupo aberto vê o nome novo na hora.
+    await enqueueGroupUpdatedEffect(tx, { groupId });
+  });
   return getGroupDetails(db, userId, groupId);
 }
 
@@ -344,6 +366,27 @@ export async function transferOwnership(
     }
     const targetRole = await findMembershipRole(tx, groupId, targetUserId);
     if (!targetRole) {
+      throw errors.memberNotFound();
+    }
+
+    // Codex P2: trava as duas participações em ordem de id — a mesma ordem da
+    // exclusão do grupo — antes de alterar. Sem isso, transferir e excluir ao
+    // mesmo tempo podia dar deadlock (HTTP 500).
+    await tx
+      .select({ id: groupMemberships.id })
+      .from(groupMemberships)
+      .where(
+        and(
+          eq(groupMemberships.groupId, groupId),
+          inArray(groupMemberships.userId, [actorUserId, targetUserId]),
+        ),
+      )
+      .orderBy(asc(groupMemberships.id))
+      .for("update");
+    // Com o lock, confere de novo (uma exclusão ou outra transferência pode ter
+    // terminado enquanto esperávamos).
+    await requireGroupRole(tx, groupId, actorUserId, ["OWNER"]);
+    if (!(await findMembershipRole(tx, groupId, targetUserId))) {
       throw errors.memberNotFound();
     }
 

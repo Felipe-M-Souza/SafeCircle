@@ -1,0 +1,42 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!--
+    Atalhos do SOS discreto (missão 05.02). NENHUMA permissão nova (<uses-permission>):
+    BIND_QUICK_SETTINGS_TILE abaixo protege o serviço (só o sistema pode se ligar a ele);
+    não é uma permissão pedida pelo app.
+  -->
+  <application>
+    <!-- A. Bloco das configurações rápidas. Só fica utilizável depois de ativado no app. -->
+    <service
+      android:name=".DiscreetSosTileService"
+      android:exported="true"
+      android:icon="@drawable/sc_tile_icon"
+      android:label="@string/sc_tile_label"
+      android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+      <intent-filter>
+        <action android:name="android.service.quicksettings.action.QS_TILE" />
+      </intent-filter>
+    </service>
+
+    <!--
+      B. Entrada de inicializador para o botão lateral (Samsung: "Pressionar duas vezes →
+      Abrir app"). DESLIGADA por padrão (android:enabled="false"): só aparece na lista de
+      apps quando o usuário ativa essa opção no SafeCircle. Abre o fluxo do SOS discreto;
+      nunca envia nada sozinha.
+    -->
+    <activity
+      android:name=".ShortcutLauncherActivity"
+      android:enabled="false"
+      android:excludeFromRecents="true"
+      android:exported="true"
+      android:icon="@drawable/sc_launcher_icon"
+      android:label="@string/sc_launcher_label"
+      android:noHistory="true"
+      android:taskAffinity=""
+      android:theme="@android:style/Theme.Translucent.NoTitleBar">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>

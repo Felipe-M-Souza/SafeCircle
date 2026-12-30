@@ -18,6 +18,7 @@ import { AuthenticatedHomeScreen } from "./AuthenticatedHomeScreen";
 import { GroupsListScreen } from "./groups/GroupsListScreen";
 import { CreateGroupScreen } from "./groups/CreateGroupScreen";
 import { GroupDetailsScreen } from "./groups/GroupDetailsScreen";
+import { DeleteGroupScreen } from "./groups/DeleteGroupScreen";
 import { InviteScreen } from "./groups/InviteScreen";
 import { ReceivedInvitationsScreen } from "./groups/ReceivedInvitationsScreen";
 import { ActiveAlertsScreen } from "./alerts/ActiveAlertsScreen";
@@ -42,7 +43,17 @@ function screenFor(target: PendingTarget): Screen {
   if (target.kind === "alert") return { name: "alertDetails", alertId: target.alertId };
   if (target.kind === "journey") return { name: "journeyDetails", journeyId: target.journeyId };
   if (target.kind === "invitations") return { name: "invitations" };
+  if (target.kind === "discreetSos") return { name: "sos", shortcutAt: Date.now() };
   return { name: "checkinDetails", checkinId: target.checkinId };
+}
+
+/**
+ * Aplica uma intenção externa à pilha. O atalho do SOS discreto abre a aba SOS
+ * (raiz: Início embaixo, nada empilhado por cima); as demais empilham o detalhe.
+ */
+function stackWith(prev: Screen[], target: PendingTarget): Screen[] {
+  if (target.kind === "discreetSos") return [{ name: "home" }, screenFor(target)];
+  return [...prev, screenFor(target)];
 }
 
 /**
@@ -78,7 +89,7 @@ export function AuthenticatedApp(): React.JSX.Element {
   const photoCapability = useProfilePhotoCapability();
   const [stack, setStack] = useState<Screen[]>(() => {
     const pending = consumePendingTarget();
-    return pending ? [{ name: "home" }, screenFor(pending)] : [{ name: "home" }];
+    return pending ? stackWith([{ name: "home" }], pending) : [{ name: "home" }];
   });
 
   // Etapa OPCIONAL de foto logo após o cadastro (ADR 0022): só quando o
@@ -104,7 +115,7 @@ export function AuthenticatedApp(): React.JSX.Element {
           deferredTargetRef.current = target;
           return;
         }
-        setStack((prev) => [...prev, screenFor(target)]);
+        setStack((prev) => stackWith(prev, target));
       }),
     [],
   );
@@ -113,7 +124,7 @@ export function AuthenticatedApp(): React.JSX.Element {
     if (tabsLocked || !deferredTargetRef.current) return;
     const target = deferredTargetRef.current;
     deferredTargetRef.current = null;
-    setStack((prev) => [...prev, screenFor(target)]);
+    setStack((prev) => stackWith(prev, target));
   }, [tabsLocked]);
 
   const selectTab = useCallback((tab: TabRoot) => {
@@ -190,7 +201,7 @@ export function AuthenticatedApp(): React.JSX.Element {
 function renderScreen(current: Screen, nav: Nav): React.JSX.Element {
   switch (current.name) {
     case "sos":
-      return <SosCenterScreen nav={nav} />;
+      return <SosCenterScreen nav={nav} shortcutAt={current.shortcutAt} />;
     case "activities":
       return <ActivitiesScreen nav={nav} />;
     case "groups":
@@ -199,6 +210,10 @@ function renderScreen(current: Screen, nav: Nav): React.JSX.Element {
       return <CreateGroupScreen nav={nav} />;
     case "groupDetails":
       return <GroupDetailsScreen nav={nav} groupId={current.groupId} />;
+    case "deleteGroup":
+      return (
+        <DeleteGroupScreen nav={nav} groupId={current.groupId} groupName={current.groupName} />
+      );
     case "invite":
       return <InviteScreen nav={nav} groupId={current.groupId} groupName={current.groupName} />;
     case "invitations":

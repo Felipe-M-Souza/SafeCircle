@@ -12,6 +12,7 @@ import {
   useJourneyLiveLocationView,
   useNow,
   useReconcileOnOwnUpdate,
+  useStaleRecheck,
 } from "../live-location/useLiveLocation";
 import { colors } from "../theme/colors";
 import { LiveLocationMap } from "./LiveLocationMap";
@@ -107,6 +108,7 @@ export function JourneyLiveLocationSection({
     () => (route ? { segments: route.segments, start: route.start } : null),
     [route],
   );
+  useStaleRecheck(stale && serverStatus === "ACTIVE", view.reload);
 
   function statusLabel(): string {
     if (serverStatus === "ACTIVE") return stale ? t.statusStale : t.statusActive;

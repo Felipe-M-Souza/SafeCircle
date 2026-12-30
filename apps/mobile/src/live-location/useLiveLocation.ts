@@ -19,6 +19,32 @@ export const STALE_AFTER_MS = 30_000;
  */
 export const OWN_RECONCILE_MIN_INTERVAL_MS = 15_000;
 
+/**
+ * Posição desatualizada com a sessão ainda ativa: a tela confere via REST
+ * neste intervalo, sem depender só do realtime (missão 05.03, Frente E).
+ */
+export const STALE_RECHECK_MS = 20_000;
+
+/**
+ * Quem acompanha recebia pontos novos SÓ por eventos realtime (e pela
+ * ressincronização ao reconectar). Uma conexão "meio aberta" — troca de rede,
+ * Wi-Fi → 4G — não fecha o socket por minutos: a tela ficava parada em
+ * "sem atualização recente" mesmo com a outra pessoa enviando. Enquanto a
+ * posição estiver desatualizada e a sessão ativa, confere a cada
+ * {@link STALE_RECHECK_MS}. Nada é inventado: só o que o servidor gravou.
+ */
+export function useStaleRecheck(
+  active: boolean,
+  reload: () => Promise<void>,
+  intervalMs: number = STALE_RECHECK_MS,
+): void {
+  useEffect(() => {
+    if (!active) return undefined;
+    const timer = setInterval(() => void reload(), intervalMs);
+    return () => clearInterval(timer);
+  }, [active, reload, intervalMs]);
+}
+
 /** Sem nenhum ponto depois disso, a tela avisa que o GPS ainda não respondeu. */
 export const FIRST_FIX_HINT_AFTER_MS = 30_000;
 

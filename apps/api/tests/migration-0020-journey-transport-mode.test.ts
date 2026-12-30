@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getTestDatabaseUrl } from "./helpers/test-db.js";
 
 /**
- * Migration 0019 (Trajeto Seguro 2.0, missão 05.03) sobre trajetos já
+ * Migration 0020 (Trajeto Seguro 2.0, missão 05.03) sobre trajetos já
  * existentes — o estado de produção com a versão 0.1.0 (9).
  *
  * Aditiva: só a coluna `transport_mode` (nula) e um CHECK. Trajetos antigos
@@ -25,14 +25,14 @@ function databaseUrl(name: string): string {
   return parsed.toString();
 }
 
-const dbName = `${new URL(getTestDatabaseUrl()).pathname.slice(1)}_mig0019`;
+const dbName = `${new URL(getTestDatabaseUrl()).pathname.slice(1)}_mig0020`;
 let admin: postgres.Sql;
 let sql: postgres.Sql;
 const ids = { user: "", group: "", journey: "" };
 let journeyBefore: Record<string, unknown>;
 
 async function migrateBefore(target: postgres.Sql, tag: string): Promise<void> {
-  const dir = mkdtempSync(join(tmpdir(), "mig0019-"));
+  const dir = mkdtempSync(join(tmpdir(), "mig0020-"));
   try {
     cpSync(MIGRATIONS, dir, { recursive: true });
     const journalPath = join(dir, "meta", "_journal.json");
@@ -53,7 +53,7 @@ beforeAll(async () => {
   await admin.unsafe(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
   await admin.unsafe(`CREATE DATABASE "${dbName}"`);
   sql = postgres(databaseUrl(dbName), { max: 2, onnotice: () => undefined });
-  await migrateBefore(sql, "0019");
+  await migrateBefore(sql, "0020");
 
   // Estado anterior (sintético): uma pessoa, um grupo e um trajeto ativo.
   const [user] = await sql`
@@ -81,7 +81,7 @@ afterAll(async () => {
   await admin?.end({ timeout: 5 });
 });
 
-describe("0019 sobre trajetos existentes", () => {
+describe("0020 sobre trajetos existentes", () => {
   it("trajeto antigo fica igual, com transport_mode nulo", async () => {
     const [row] = await sql`SELECT * FROM safe_journeys WHERE id = ${ids.journey}`;
     const { transport_mode: mode, ...rest } = row as Record<string, unknown>;

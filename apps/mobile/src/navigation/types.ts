@@ -1,12 +1,16 @@
 export type Screen =
   | { name: "home" }
   // Navegação inferior (design system v2): raízes das abas SOS e Atividades.
-  | { name: "sos" }
+  // `shortcutAt`: aberta por um atalho do SOS discreto (missão 05.02) — o
+  // valor (instante) distingue aberturas seguidas; nunca dispara envio.
+  | { name: "sos"; shortcutAt?: number }
   | { name: "activities" }
   | { name: "groups" }
   | { name: "createGroup" }
   | { name: "groupDetails"; groupId: string }
   | { name: "invite"; groupId: string; groupName: string }
+  // Missão 05.03 — exclusão do grupo (só OWNER)
+  | { name: "deleteGroup"; groupId: string; groupName: string }
   | { name: "invitations" }
   // Phase 3 — Alerta de Emergência
   | { name: "activeAlerts" }

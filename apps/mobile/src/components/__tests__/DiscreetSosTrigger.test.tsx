@@ -109,6 +109,20 @@ describe("DiscreetSosTrigger (SOS discreto v1)", () => {
     expect(screen.getByText("Solicitação enviada.")).toBeOnTheScreen();
   });
 
+  it("regressão (Codex P2): 'Tentar novamente' não envia enquanto o gatilho está desabilitado", async () => {
+    const onSend = jest
+      .fn<Promise<DiscreetSendResult>, []>()
+      .mockResolvedValueOnce({ ok: false, message: "Não foi possível enviar. Tente novamente." });
+    const view = await render(<DiscreetSosTrigger mode="live" onSend={onSend} />);
+    await hold();
+    await advance(DISCREET_COUNTDOWN_MS);
+    expect(await screen.findByTestId("discreet-sos-retry")).toBeOnTheScreen();
+
+    await view.rerender(<DiscreetSosTrigger mode="live" onSend={onSend} disabled />);
+    await fireEvent.press(screen.getByTestId("discreet-sos-retry"));
+    expect(onSend).toHaveBeenCalledTimes(1);
+  });
+
   it("toques repetidos não disparam envios concorrentes", async () => {
     const pending = deferred();
     const onSend = jest.fn(() => pending.promise);
