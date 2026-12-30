@@ -56,7 +56,7 @@ código não determina foi preenchido e os avisos de rascunho saíram:
 | Controlador | FELIPE DE MELO SOUZA TECNOLOGIA DA INFORMACAO LTDA, CNPJ 61.927.710/0001-56, São Paulo/SP | whois de `softechconsulting.com.br` e cadastro público da Receita Federal |
 | Encarregado (LGPD art. 41) | Felipe de Melo Souza, `privacidade@softechconsulting.com.br` | definido pelo proprietário |
 | Contatos | `suporte@`, `privacidade@`, `seguranca@` em `softechconsulting.com.br` | definido pelo proprietário |
-| Idade mínima | não há; conta de criança até 12 anos exige consentimento de quem responde por ela (LGPD art. 14) | definido pelo proprietário |
+| Idade mínima | 18 anos, por autodeclaração (sem data de nascimento nem documentos); menores e dependentes ficam para uma evolução futura | definido pelo proprietário (30/12/2026) |
 | Foro | Comarca de São Paulo/SP, ressalvado o domicílio do consumidor (CDC art. 101) | redigido aqui |
 
 ### Duas coisas que merecem revisão de advogado

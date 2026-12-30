@@ -171,22 +171,21 @@ de perfil. **Não muda permissões** e cabe no mesmo tipo de dado já previsto
 funcionalidade do app). Na revisão da Data Safety da versão 10, conferir que a
 descrição cita "foto de perfil **ou do grupo**".
 
-## Público-alvo — decisão PENDENTE
+## Público-alvo — decidido: adultos (18+)
 
-`PENDING — decidir antes do preenchimento da Play Console se o SafeCircle será realmente restrito a adultos ou se continuará sendo destinado também a famílias/menores.`
+Decisão do proprietário em 30/12/2026 (missão 05.05.1): o SafeCircle é um app
+de **segurança pessoal e familiar para maiores de 18 anos**.
 
-- Hoje a política de privacidade (seção "Crianças e adolescentes") diz que o
-  SafeCircle **não exige idade mínima** e contempla crianças e adolescentes,
-  com conta de criança de até 12 anos incompletos criada e acompanhada por um
-  responsável. A faixa etária da Play Console precisa refletir essa decisão de
-  produto, não ser escolhida para evitar regras.
-- **Se a decisão for 18+:** antes de publicar, alinhar Termos de Uso, Política
-  de Privacidade (remover/ajustar a seção de crianças), onboarding (aceite de
-  idade) e a ficha da loja.
-- **Se continuar para famílias/menores:** a faixa etária incluirá menores de
-  13 e o app entra nas exigências da Política de Famílias da Play (SDKs
-  permitidos, divulgações e conteúdo adequados) — revisar isso antes do envio,
-  inclusive o Maps SDK.
+- Política de privacidade (seção 10) e Termos de uso (seção 3) dizem 18+,
+  por **autodeclaração**: sem data de nascimento nem documentos.
+- Contas existentes **não** são bloqueadas nem excluídas. Um caso de conta de
+  menor é tratado individualmente, pelo canal de privacidade.
+- Play Console → Público-alvo: faixa **18 e mais**; o app não é destinado a
+  crianças nem tem apelo infantil.
+- Cadastro no app: aviso de maioridade e de aceite dos termos na tela "Crie sua
+  conta" proposto em PR separado do app (só texto e links; sem campo novo, sem
+  mudança na API).
+- Evolução futura: [`docs/product/menores-e-dependentes.md`](../product/menores-e-dependentes.md).
 
 ## Apple — App Privacy (nutrition label)
 
