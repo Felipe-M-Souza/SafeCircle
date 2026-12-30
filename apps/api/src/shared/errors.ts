@@ -28,6 +28,10 @@ export type ErrorCode =
   // Phase 2 — Grupos de Confiança
   | "GROUP_NOT_FOUND"
   | "GROUP_NAME_INVALID"
+  | "GROUP_DELETE_CONFIRMATION_MISMATCH"
+  | "GROUP_DELETION_BLOCKED_BY_ACTIVE_RESOURCES"
+  | "CONCURRENT_UPDATE_CONFLICT"
+  | "GROUP_PHOTO_NOT_FOUND"
   | "INSUFFICIENT_GROUP_ROLE"
   | "ALREADY_GROUP_MEMBER"
   | "CANNOT_INVITE_SELF"
@@ -152,6 +156,29 @@ export const errors = {
   // Phase 2 — Grupos de Confiança
   groupNotFound: () => new AppError("GROUP_NOT_FOUND", 404, "Grupo não encontrado."),
   groupNameInvalid: () => new AppError("GROUP_NAME_INVALID", 400, "Nome de grupo inválido."),
+  // Missão 05.03 — exclusão e foto do grupo
+  groupDeleteConfirmationMismatch: () =>
+    new AppError(
+      "GROUP_DELETE_CONFIRMATION_MISMATCH",
+      400,
+      "Digite o nome do grupo exatamente como aparece para confirmar a exclusão.",
+    ),
+  /** Duas operações colidiram no banco (deadlock/serialização): pode tentar de novo. */
+  concurrentUpdateConflict: () =>
+    new AppError(
+      "CONCURRENT_UPDATE_CONFLICT",
+      409,
+      "Outra alteração aconteceu ao mesmo tempo. Tente de novo.",
+    ),
+  groupDeletionBlockedByActiveResources: (details: unknown) =>
+    new AppError(
+      "GROUP_DELETION_BLOCKED_BY_ACTIVE_RESOURCES",
+      409,
+      "Há um alerta, check-in ou trajeto em andamento neste grupo. Aguarde o encerramento para excluir.",
+      details,
+    ),
+  groupPhotoNotFound: () =>
+    new AppError("GROUP_PHOTO_NOT_FOUND", 404, "Foto do grupo não encontrada."),
   insufficientGroupRole: () =>
     new AppError("INSUFFICIENT_GROUP_ROLE", 403, "Permissão insuficiente no grupo."),
   alreadyGroupMember: () =>

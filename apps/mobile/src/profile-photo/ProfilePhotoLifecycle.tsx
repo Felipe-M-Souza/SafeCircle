@@ -1,9 +1,9 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { useRealtimeEvents } from "../realtime/RealtimeProvider";
 import type { RealtimeEvent } from "../realtime/events";
 import { markerBitmapCache, type MarkerBitmapCache } from "./marker-bitmap-cache";
-import { profilePhotoStore, type ProfilePhotoStore } from "./ProfilePhotoStore";
+import { groupPhotoStore, profilePhotoStore, type ProfilePhotoStore } from "./ProfilePhotoStore";
 
 /**
  * Liga o cache de fotos à conta autenticada (ADR 0022):
@@ -20,13 +20,24 @@ import { profilePhotoStore, type ProfilePhotoStore } from "./ProfilePhotoStore";
  */
 export function ProfilePhotoLifecycle({
   store = profilePhotoStore,
+  groupStore = groupPhotoStore,
   markers = markerBitmapCache,
 }: {
   store?: ProfilePhotoStore;
+  /** Fotos de grupo (missão 05.03): mesmo ciclo de vida e mesmo interruptor. */
+  groupStore?: ProfilePhotoStore;
   markers?: MarkerBitmapCache;
 }): null {
   const { user, api } = useAuth();
   const accountId = user?.id ?? null;
+  // A loja chama `downloadProfilePhoto(id, …)`; para grupos, o id é o do grupo.
+  const groupDownloader = useMemo(
+    () => ({
+      downloadProfilePhoto: (groupId: string, known: string | null, signal?: AbortSignal) =>
+        api.downloadGroupPhoto(groupId, known, signal),
+    }),
+    [api],
+  );
 
   // Foto mudou/saiu (inclusive por expiração ou perda de acesso): PNGs antigos saem.
   useEffect(
@@ -37,29 +48,40 @@ export function ProfilePhotoLifecycle({
   useEffect(() => {
     markers.clear();
     store.configure(accountId, accountId ? api : null);
+    groupStore.configure(accountId, accountId ? groupDownloader : null);
     if (!accountId) return undefined;
     let active = true;
     api.getProfilePhotoCapabilities().then(
       (caps) => {
-        if (active) store.setEnabled(accountId, caps.enabled === true);
+        if (!active) return;
+        store.setEnabled(accountId, caps.enabled === true);
+        groupStore.setEnabled(accountId, caps.enabled === true);
       },
       () => {
-        if (active) store.setEnabled(accountId, false);
+        if (!active) return;
+        store.setEnabled(accountId, false);
+        groupStore.setEnabled(accountId, false);
       },
     );
     return () => {
       active = false;
     };
-  }, [accountId, api, store, markers]);
+  }, [accountId, api, store, groupStore, groupDownloader, markers]);
 
   const onEvent = useCallback(
     (event: RealtimeEvent) => {
-      if (event.type === "GROUP_MEMBERSHIP_CHANGED") store.invalidateAll();
+      if (event.type === "GROUP_MEMBERSHIP_CHANGED") {
+        store.invalidateAll();
+        groupStore.invalidateAll();
+      }
     },
-    [store],
+    [store, groupStore],
   );
   // Reconexão do realtime: eventos podem ter sido perdidos.
-  const onResync = useCallback(() => store.invalidateAll(), [store]);
+  const onResync = useCallback(() => {
+    store.invalidateAll();
+    groupStore.invalidateAll();
+  }, [store, groupStore]);
   useRealtimeEvents(onEvent, onResync);
 
   return null;

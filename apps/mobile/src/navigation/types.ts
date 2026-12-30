@@ -9,6 +9,8 @@ export type Screen =
   | { name: "createGroup" }
   | { name: "groupDetails"; groupId: string }
   | { name: "invite"; groupId: string; groupName: string }
+  // Missão 05.03 — exclusão do grupo (só OWNER)
+  | { name: "deleteGroup"; groupId: string; groupName: string }
   | { name: "invitations" }
   // Phase 3 — Alerta de Emergência
   | { name: "activeAlerts" }

@@ -15,6 +15,21 @@ interface ErrorResponse {
   errorId?: string;
 }
 
+/** Erro do PostgreSQL (direto ou embrulhado pelo Drizzle em `cause`). */
+function postgresErrorOf(error: unknown): { code?: string; detail?: string } | null {
+  for (let current: unknown = error, depth = 0; current && depth < 3; depth += 1) {
+    if (typeof current === "object" && "code" in current) {
+      const code = (current as { code?: unknown }).code;
+      if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) {
+        const detail = (current as { detail?: unknown }).detail;
+        return { code, detail: typeof detail === "string" ? detail : undefined };
+      }
+    }
+    current = (current as { cause?: unknown }).cause;
+  }
+  return null;
+}
+
 /**
  * Tratamento de erros centralizado (README §16, Phase 9).
  *
@@ -116,6 +131,26 @@ export const errorHandlerPlugin = fp(
           message: "Requisição inválida.",
           requestId,
         } satisfies ErrorResponse);
+      }
+
+      // Corridas com a exclusão de grupo (missão 05.03, revisão Codex): o grupo
+      // sumiu no meio do pedido (FK para trusted_groups) → o mesmo 404 de um
+      // grupo inexistente; deadlock/serialização → 409 que pode ser repetido.
+      // Nunca ecoa o detalhe do banco.
+      const pg = postgresErrorOf(error);
+      if (pg?.code === "23503" && /"trusted_groups"/.test(pg.detail ?? "")) {
+        request.log.debug({ event: "request_group_vanished" }, "Grupo excluído durante o pedido");
+        const gone = errors.groupNotFound();
+        return reply
+          .status(gone.statusCode)
+          .send({ code: gone.code, message: gone.message, requestId });
+      }
+      if (pg?.code === "40P01" || pg?.code === "40001") {
+        request.log.warn({ event: "request_concurrency_conflict", pgCode: pg.code }, "Conflito");
+        const conflict = errors.concurrentUpdateConflict();
+        return reply
+          .status(conflict.statusCode)
+          .send({ code: conflict.code, message: conflict.message, requestId });
       }
 
       // Qualquer outro erro é interno: logar completo com errorId, responder genérico.

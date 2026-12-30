@@ -238,6 +238,18 @@ export interface GroupSummary {
   memberCount: number;
   createdAt: string;
   notificationReadiness?: NotificationReadiness;
+  /** Missão 05.03: versão da foto do grupo (`null` = sem foto; ausente = API anterior). */
+  photoVersion?: string | null;
+}
+
+/** O que a exclusão do grupo faria agora (só OWNER). */
+export interface GroupDeletionPreview {
+  /** Nome atual (API da missão 05.03 em diante). */
+  name?: string;
+  memberCount: number;
+  pendingInvitations: number;
+  active: { alerts: number; checkins: number; journeys: number };
+  canDelete: boolean;
 }
 
 export interface GroupMember {
@@ -683,6 +695,14 @@ export function createApiClient(bridge?: AuthBridge) {
     updateGroup(groupId: string, name: string): Promise<GroupSummary> {
       return authed<GroupSummary>("PATCH", `/groups/${groupId}`, { name });
     },
+    /** Missão 05.03: consequências da exclusão (só OWNER). */
+    getGroupDeletionPreview(groupId: string): Promise<GroupDeletionPreview> {
+      return authed<GroupDeletionPreview>("GET", `/groups/${groupId}/deletion-preview`);
+    },
+    /** Exclui o grupo. `confirmName`: o nome digitado pela pessoa. */
+    async deleteGroup(groupId: string, confirmName: string): Promise<void> {
+      await authed<void>("DELETE", `/groups/${groupId}`, { confirmName });
+    },
     listMembers(groupId: string): Promise<GroupMember[]> {
       return authed<GroupMember[]>("GET", `/groups/${groupId}/members`);
     },
@@ -994,6 +1014,61 @@ export function createApiClient(bridge?: AuthBridge) {
       }
       const code = (result.body as { code?: string } | undefined)?.code ?? "INTERNAL_ERROR";
       throw new ApiError(code, "Falha ao enviar a foto.", result.status);
+    },
+
+    // --- Foto do grupo (missão 05.03) — mesma infraestrutura da foto de perfil ---
+    downloadGroupPhoto(
+      groupId: string,
+      knownVersion: string | null,
+      signal?: AbortSignal,
+    ): Promise<DownloadResult> {
+      return authedBinary((authorization) =>
+        photoTransport().download({
+          url: `${API_BASE_URL}/groups/${encodeURIComponent(groupId)}/photo`,
+          headers: {
+            ...authorization,
+            ...(knownVersion ? { "If-None-Match": `"${knownVersion}"` } : {}),
+          },
+          signal,
+        }),
+      );
+    },
+    async uploadGroupPhoto(
+      groupId: string,
+      body: Uint8Array,
+      precondition: ProfilePhotoPrecondition,
+      options: { onProgress?: (fraction: number) => void; signal?: AbortSignal } = {},
+    ): Promise<ProfilePhotoSummary> {
+      const result = await authedBinary((authorization) =>
+        photoTransport().upload({
+          url: `${API_BASE_URL}/groups/${encodeURIComponent(groupId)}/photo`,
+          headers: {
+            ...authorization,
+            "Content-Type": "image/jpeg",
+            ...(precondition === "create"
+              ? { "If-None-Match": "*" }
+              : { "If-Match": `"${precondition.replace}"` }),
+          },
+          body,
+          onProgress: options.onProgress,
+          signal: options.signal,
+        }),
+      );
+      if (result.status >= 200 && result.status < 300) {
+        const summary = (result.body as { photo?: ProfilePhotoSummary })?.photo;
+        if (summary && typeof summary.version === "string") return summary;
+        throw new ApiError("INTERNAL_ERROR", "Resposta inesperada.", result.status);
+      }
+      const code = (result.body as { code?: string } | undefined)?.code ?? "INTERNAL_ERROR";
+      throw new ApiError(code, "Falha ao enviar a foto.", result.status);
+    },
+    async deleteGroupPhoto(groupId: string, version?: string | null): Promise<void> {
+      await authed<void>(
+        "DELETE",
+        `/groups/${groupId}/photo`,
+        undefined,
+        version ? { headers: { "If-Match": `"${version}"` } } : {},
+      );
     },
 
     // --- Notificações Push (Phase 4) ---

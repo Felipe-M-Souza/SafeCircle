@@ -306,6 +306,23 @@ export async function enqueueMembershipChangedEffects(
 }
 
 /**
+ * Nome ou foto do grupo mudou (missão 05.03): aviso a todos os membros atuais
+ * (`publishToGroup` na entrega), só com o id — o app busca o estado via REST.
+ */
+export async function enqueueGroupUpdatedEffect(
+  tx: Transaction,
+  input: { groupId: string; requestId?: string | null },
+): Promise<void> {
+  await enqueueRealtime(tx, "REALTIME_GROUP_UPDATED", {
+    aggregateType: "GROUP",
+    aggregateId: input.groupId,
+    groupId: input.groupId,
+    requestId: input.requestId ?? null,
+    payload: { groupId: input.groupId },
+  });
+}
+
+/**
  * Convite criado (Phase 13): avisa quem foi convidado por push (se já tiver
  * conta e aparelho) e por e-mail, além da auditoria. Antes disso, o convite só
  * era descoberto se a pessoa abrisse o app por conta própria.

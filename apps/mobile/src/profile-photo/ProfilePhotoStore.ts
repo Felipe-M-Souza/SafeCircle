@@ -246,6 +246,31 @@ export class ProfilePhotoStore {
     this.set(userId, { kind: "none", confirmedAt: this.now(), retryAt: 0 });
   }
 
+  /**
+   * Fotos de GRUPO (missão 05.03): a chave é o id do grupo, não o da conta,
+   * então `setOwn`/`removeOwn` (que só aceitam a própria conta) não servem.
+   * Mesmo efeito — invalida downloads em andamento (geração) e mostra o novo
+   * estado na hora — e só com uma conta configurada (logout já limpou tudo).
+   */
+  setLocal(key: string, dataUri: string, version: string): void {
+    if (!this.accountId || !key) return;
+    this.bumpGeneration(key);
+    this.set(key, {
+      kind: "photo",
+      dataUri,
+      version,
+      bytes: dataUri.length,
+      confirmedAt: this.now(),
+      retryAt: 0,
+    });
+  }
+
+  removeLocal(key: string): void {
+    if (!this.accountId || !key) return;
+    this.bumpGeneration(key);
+    this.set(key, { kind: "none", confirmedAt: this.now(), retryAt: 0 });
+  }
+
   // --- assinatura (React) ---
 
   subscribe(userId: string, listener: Listener): () => void {
@@ -435,3 +460,10 @@ export class ProfilePhotoStore {
 
 /** Instância única do app (como os controladores de localização). */
 export const profilePhotoStore = new ProfilePhotoStore();
+
+/**
+ * Fotos de GRUPO (missão 05.03): a mesma loja — só em memória, com TTL,
+ * limites, downloads concorrentes limitados e descarte no logout — com a
+ * chave sendo o id do grupo e o download apontando para `/groups/:id/photo`.
+ */
+export const groupPhotoStore = new ProfilePhotoStore();

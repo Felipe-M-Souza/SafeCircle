@@ -165,6 +165,12 @@ galeria usa o seletor de fotos do sistema, **sem** permissão de armazenamento
 false`). Enquanto a versão com foto não for publicada, a declaração atual da
 Play continua valendo. **Nada foi alterado na Play Console.**
 
+**Foto do grupo (missão 05.03):** usa o mesmo seletor e a mesma câmera da foto
+de perfil. **Não muda permissões** e cabe no mesmo tipo de dado já previsto
+(Fotos e vídeos → Fotos: coletado, não compartilhado com terceiros, opcional,
+funcionalidade do app). Na revisão da Data Safety da versão 10, conferir que a
+descrição cita "foto de perfil **ou do grupo**".
+
 ## Público-alvo — decisão PENDENTE
 
 `PENDING — decidir antes do preenchimento da Play Console se o SafeCircle será realmente restrito a adultos ou se continuará sendo destinado também a famílias/menores.`
@@ -306,6 +312,9 @@ um "alerta de emergência" falso.
 - **Foto de perfil (ADR 0022):** apagada junto com a conta e incluída na
   exportação. Remover a foto no app a apaga do servidor na hora. Backups seguem
   a retenção do banco.
+- **Foto do grupo (missão 05.03):** apagada quando OWNER/ADMIN a remove ou
+  quando o grupo é excluído. É dado do grupo (não entra na exportação
+  individual).
 
 ## Diagnóstico
 

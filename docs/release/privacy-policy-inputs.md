@@ -57,6 +57,23 @@ plano.
 - **Direitos:** a foto está na exportação dos dados e é apagada na exclusão de
   conta.
 
+### 2.x Foto do grupo (missão 05.03) — texto a incluir quando o recurso for publicado
+
+- **Opcional.** Quem é dono (OWNER) ou administrador (ADMIN) do grupo pode
+  escolher uma foto; sem ela aparece um ícone genérico.
+- **Mesmo tratamento da foto de perfil:** galeria pelo seletor do sistema ou
+  câmera só no toque; o servidor reduz para 256×256 e remove metadados (GPS,
+  câmera, data). Nenhuma permissão nova.
+- **Quem vê:** só os membros atuais do grupo, autenticados. Nunca há link
+  público.
+- **Retenção:** até ser removida, ou até o grupo ser excluído. A foto é dado do
+  grupo: não entra na exportação individual; continua disponível a todos os
+  membros enquanto existir. Se a conta de quem a enviou for excluída, a foto
+  fica e o registro de autoria é anulado.
+- **Exclusão de grupo:** só o dono, com confirmação pelo nome. Apaga o grupo, a
+  foto, os convites pendentes e as participações. Fica bloqueada enquanto houver
+  SOS, trajeto ou check-in em andamento.
+
 > Texto de insumo. **A política publicada no site não foi alterada.**
 
 ## 3. Localização — detalhes que a política deve refletir
