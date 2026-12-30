@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
-import { Keyboard, Pressable, StyleSheet, Text, View, type TextInput } from "react-native";
+import { Keyboard, Linking, Pressable, StyleSheet, Text, View, type TextInput } from "react-native";
 import { BrandLogo } from "../components/BrandLogo";
 import { useAuth } from "../auth/AuthContext";
+import { PRIVACY_POLICY_URL, TERMS_URL } from "../config";
 import { KeyboardAwareScrollView } from "../components/KeyboardAwareScrollView";
 import { PasswordField } from "../components/PasswordField";
 import { PrimaryButton } from "../components/PrimaryButton";
@@ -136,6 +137,28 @@ export function RegisterScreen({
 
         {formError ? <Text style={styles.formError}>{formError}</Text> : null}
 
+        <Text style={styles.legal} testID="register-legal-notice">
+          {t.legalNotice}{" "}
+          <Text
+            style={styles.legalLink}
+            accessibilityRole="link"
+            onPress={() => void Linking.openURL(TERMS_URL)}
+            testID="register-terms-link"
+          >
+            {t.termsLink}
+          </Text>{" "}
+          {t.legalAnd}{" "}
+          <Text
+            style={styles.legalLink}
+            accessibilityRole="link"
+            onPress={() => void Linking.openURL(PRIVACY_POLICY_URL)}
+            testID="register-privacy-link"
+          >
+            {t.privacyLink}
+          </Text>
+          .
+        </Text>
+
         <PrimaryButton
           label={submitting ? t.submitting : t.submit}
           onPress={handleSubmit}
@@ -171,6 +194,8 @@ const styles = StyleSheet.create({
   match: { color: colors.accent, fontSize: 13 },
   mismatch: { color: colors.mutedText, fontSize: 13 },
   formError: { color: colors.danger, fontSize: 14, textAlign: "center" },
+  legal: { color: colors.mutedText, fontSize: 13, lineHeight: 19, textAlign: "center" },
+  legalLink: { color: colors.primary, fontWeight: "700", textDecorationLine: "underline" },
   footer: { flexDirection: "row", justifyContent: "center", gap: 6, marginTop: 4 },
   footerText: { color: colors.mutedText, fontSize: 14 },
   link: { color: colors.primary, fontSize: 14, fontWeight: "700" },

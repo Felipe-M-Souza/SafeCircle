@@ -111,6 +111,13 @@ export const ptBR = {
     submitting: "Criando conta...",
     passwordsMatch: "As senhas coincidem.",
     passwordsDiffer: "As senhas ainda não coincidem.",
+    // Público-alvo 18+ (missão 05.05.1): autodeclaração, sem data de
+    // nascimento nem documentos.
+    legalNotice:
+      "O SafeCircle é para maiores de 18 anos. Ao criar a conta, você declara ter 18 anos ou mais e concorda com os",
+    termsLink: "Termos de uso",
+    legalAnd: "e a",
+    privacyLink: "Política de privacidade",
   },
   passwordField: {
     show: "Mostrar senha",

@@ -1,4 +1,4 @@
-import { Keyboard } from "react-native";
+import { Keyboard, Linking } from "react-native";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { AuthContext } from "../../auth/AuthContext";
 import { createAuthValue, createMockApi } from "../../test-utils/renderWithAuth";
@@ -147,6 +147,28 @@ describe("Criar conta: senhas", () => {
     await renderRegister();
     expect(field("register-password").props.autoComplete).toBe("password-new");
     expect(field("register-email").props.autoComplete).toBe("email");
+  });
+});
+
+describe("Criar conta: maioridade e termos", () => {
+  it("informa 18+ e o aceite dos termos, sem campo de data de nascimento", async () => {
+    await renderRegister();
+    const notice = screen.getByTestId("register-legal-notice");
+    expect(notice).toHaveTextContent(/maiores de 18 anos/);
+    expect(notice).toHaveTextContent(/declara ter 18 anos ou mais/);
+    expect(screen.queryByText(/nascimento/i)).toBeNull();
+  });
+
+  it("os links abrem os termos e a política no site", async () => {
+    const open = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
+    await renderRegister();
+    await fireEvent.press(screen.getByTestId("register-terms-link"));
+    await fireEvent.press(screen.getByTestId("register-privacy-link"));
+    expect(open).toHaveBeenNthCalledWith(1, "https://safecircle.softechconsulting.com.br/termos");
+    expect(open).toHaveBeenNthCalledWith(
+      2,
+      "https://safecircle.softechconsulting.com.br/privacidade",
+    );
   });
 });
 
