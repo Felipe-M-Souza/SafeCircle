@@ -190,8 +190,12 @@ CASCADE`), e a prévia da exclusão informa `profilePhoto`. Cópias em backup
 
 ### Trajeto Seguro 2.0 (missão 05.03) — o que muda
 
-- **Nada novo é coletado no GPS.** Velocidade, direção e precisão já faziam
-  parte de cada ponto (`journey_location_updates.speed/heading/accuracy`).
+- **Nada novo é coletado no GPS.** Velocidade, direção, precisão e altitude
+  (quando o GPS informa) já faziam parte de cada ponto
+  (`journey_location_updates` e `alert_location_updates`:
+  `speed/heading/accuracy/altitude`) e são guardadas com ele (30 dias).
+  A velocidade exibida é a mediana das velocidades do GPS nas leituras
+  recentes; sem elas, a distância entre duas posições.
   Velocidade estimada, direção, distância percorrida e tempo de trajeto são
   **calculados na hora** (aparelho ou servidor) e **não são gravados** como
   histórico próprio.

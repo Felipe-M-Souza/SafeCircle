@@ -216,15 +216,24 @@
             grupos continuam vendo.
           </li>
           <li>
+            <strong>O que vai junto com cada posição.</strong> Além da latitude e da longitude, cada
+            posição enviada durante um compartilhamento leva o horário da leitura e, quando o GPS do
+            aparelho informa, a <strong>precisão</strong>, a <strong>altitude</strong>, a
+            <strong>velocidade</strong> e a <strong>direção</strong> do movimento. Esses campos são
+            guardados junto com a posição, com o mesmo acesso e o mesmo prazo (seção 7).
+          </li>
+          <li>
             <strong>Caminho e indicadores do trajeto.</strong> Enquanto você compartilha a
             localização durante um Trajeto Seguro, quem acompanha vê no mapa o
             <strong>caminho que você percorreu desde o início do trajeto</strong>, além da
-            velocidade aproximada, da direção, da distância percorrida e do tempo de trajeto. Esses
-            indicadores são <strong>calculados a partir das mesmas posições</strong> que você já
-            compartilha: o aplicativo não coleta nada a mais do GPS nem guarda um histórico próprio
-            de velocidade ou de direção. São estimativas do GPS, não medições oficiais, e não
-            disparam alertas. O caminho segue as mesmas regras de acesso e o mesmo prazo das
-            posições (seção 7).
+            velocidade aproximada, da direção, da distância percorrida e do tempo de trajeto. A
+            velocidade mostrada vem das velocidades informadas pelo GPS nas leituras mais recentes;
+            quando o GPS não informa, ela é estimada pela distância entre duas posições. A direção é
+            a informada pelo GPS e só aparece em movimento. A distância e o caminho são calculados a
+            partir das posições. Não existe um histórico separado de velocidade ou de direção: tudo
+            sai das mesmas posições que você já compartilha. São estimativas do GPS, não medições
+            oficiais, e não disparam alertas. O caminho segue as mesmas regras de acesso e o mesmo
+            prazo das posições (seção 7).
           </li>
           <li>Você pode parar o compartilhamento a qualquer momento, com um toque.</li>
           <li>
@@ -331,8 +340,11 @@
         <p>
           Não vendemos seus dados e não os cedemos para publicidade. Os dados de que você escolhe
           compartilhar (nome, foto, localização, bateria, alertas e trajetos) ficam visíveis para os
-          membros dos seus grupos, nas condições descritas acima. Além deles, há apenas estes
-          prestadores de serviço, necessários para o aplicativo e o site funcionarem:
+          membros dos seus grupos, nas condições descritas acima. Além deles, recebem dados apenas
+          os serviços abaixo, necessários para o aplicativo e o site funcionarem. Eles atuam como
+          prestadores de serviço, tratando os dados para nos atender; a exceção é o Google, que pode
+          usar os dados técnicos do SDK do Google Maps também para finalidades próprias, como
+          descrito na tabela:
         </p>
         <div class="table-wrap">
           <table>
@@ -375,7 +387,11 @@
                   marcador e o caminho são desenhados no próprio aparelho, e o mapa carrega a região
                   exibida na tela
                 </td>
-                <td>Mostrar o mapa da localização ao vivo</td>
+                <td>
+                  Mostrar o mapa da localização ao vivo. O Google informa que também usa esses dados
+                  técnicos para manter e melhorar os próprios serviços, medir o uso do SDK e
+                  melhorar a estabilidade, conforme a política de privacidade do Google
+                </td>
               </tr>
               <tr>
                 <td>Resend (envio de e-mail)</td>
