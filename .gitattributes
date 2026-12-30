@@ -1,0 +1,9 @@
+# Migrations SQL sempre com LF na cópia de trabalho, em qualquer sistema.
+#
+# O migrador do drizzle grava em __drizzle_migrations o SHA-256 do arquivo
+# como ele está no disco. Num checkout do Windows com core.autocrlf=true os
+# .sql iam para o deploy com CRLF e o hash gravado diferia do arquivo do Git.
+# O conteúdo versionado já é LF; esta regra só fixa o fim de linha da cópia
+# de trabalho. Os hashes já gravados em produção não mudam (o migrador decide
+# pela data da migration, não pelo hash). Ver docs/operations/runbook.md.
+*.sql text eol=lf
